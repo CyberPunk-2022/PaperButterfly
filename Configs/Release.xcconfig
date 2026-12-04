@@ -1,0 +1,3 @@
+SWIFT_COMPILATION_MODE = wholemodule
+SWIFT_OPTIMIZATION_LEVEL = -O
+#include? "LocalSigning.xcconfig"

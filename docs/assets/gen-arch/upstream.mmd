@@ -1,0 +1,87 @@
+flowchart TB
+    subgraph APP["应用层（Next.js 16 App Router，src/app）"]
+        direction TB
+        CHAT["聊天页 page.tsx<br/>AgentInterface + 欢迎页/示例提示"]
+        API["API 路由<br/>/api/chat · /api/wiki<br/>/api/image-search · /api/street-route"]
+        GALLERY["/gallery 设计预览 · /preview 基准截图<br/>/clash · /chess 教练子应用"]
+    end
+
+    subgraph EXT["应用扩展层（src/lib，library.extend）"]
+        direction TB
+        LIBEXT["library.ts<br/>注册应用专属组件与动作"]
+        SI["SearchImage<br/>照片检索组件"]
+        MAP["MapView + MapMarker<br/>MapLibre GL 地图/路线"]
+        CLIP["@CopyToClipboard 动作"]
+        PROMPT["prompt-options.ts<br/>规则 + 16 个手写范例程序"]
+        BENCH["scripts/bench<br/>24 条语料 · 解析校验 · 双宽双主题截图"]
+        DEMO["demo-data.ts<br/>get_orders/get_tickets/get_traffic 数据工具"]
+    end
+
+    subgraph OUI["OpenUI 组件库层（npm，纯 DOM / React 19）"]
+        direction TB
+        IUL["@openuidev/intelligent-ui-library@0.0.3<br/>约 45 个组件 + 59 个 @functions 注册"]
+        RC["@openuidev/react-components@0.0.5<br/>基础原语视觉实现"]
+        COMPONENTS["布局 Col/Row/Grid/Card/Carousel/Popover<br/>文本 Title/Text/Markdown/Code/Math/Quote<br/>输入 Button/Input/Select/Slider/Checkbox/DatePicker/Form<br/>媒体 Image/Icon/Table/Chart 六型/Svg/HtmlView/Flashcard"]
+    end
+
+    subgraph RT["OpenUI 运行时层（1.x，框架无关 + Web 渲染）"]
+        direction TB
+        RL["@openuidev/react-lang@1.2<br/>Renderer · 流式解析 · 响应式 store · 动作/Query 上下文"]
+        LC["@openuidev/lang-core@1.2<br/>解析器 · 求值器 · 59 个 @functions · 状态/动作/Query 引擎 · 系统提示生成"]
+        CLOUD["lang-core/cloud（可选）<br/>Gateway 输出校验与自动纠错"]
+    end
+
+    subgraph WEB["Web 平台与第三方依赖层"]
+        direction TB
+        DOM["react-dom 19 · Next.js 16"]
+        RADIX["Radix UI 套件（14 个 primitives）<br/>select/slider/checkbox/tabs/tooltip…"]
+        D3["d3-scale · d3-shape · d3-selection（图表）"]
+        KATEX["KaTeX + remark-math + rehype-katex（数学）"]
+        MD["react-markdown + remark-gfm（富文本）"]
+        MAPLIBRE["maplibre-gl@6（WebGL 地图）"]
+        LUCIDE["lucide-react · goober · date-fns<br/>tanstack-table · floating-ui · syntax-highlighter"]
+    end
+
+    subgraph SVC["外部服务层（仅服务端调用，带缓存）"]
+        direction TB
+        MODEL["OpenAI 兼容模型 / Gateway<br/>默认 gpt-6.1-sol，可接本地模型服务"]
+        WIKI["Wikipedia + Wikimedia Commons（照片）"]
+        OSRM["OSRM 公共演示服（街道几何）"]
+    end
+
+    APP --> EXT
+    CHAT --> LIBEXT
+    API --> MODEL
+    LIBEXT --> IUL
+    SI --> WIKI
+    MAP --> MAPLIBRE
+    MAP --> OSRM
+    IUL --> RC
+    IUL --> RL
+    RC --> COMPONENTS
+    RL --> LC
+    RL -. 可选 .-> CLOUD
+    CLOUD --> MODEL
+    RC --> WEB
+    COMPONENTS --> RADIX
+    COMPONENTS --> D3
+    COMPONENTS --> KATEX
+    COMPONENTS --> MD
+    COMPONENTS --> LUCIDE
+    RL --> DOM
+    PROMPT --> IUL
+    BENCH --> RL
+    DEMO --> LC
+
+    classDef appCls fill:#e8f0fe,stroke:#4285f4,color:#101013
+    classDef extCls fill:#e6f4ea,stroke:#34a853,color:#101013
+    classDef ouiCls fill:#fef7e0,stroke:#f9ab00,color:#101013
+    classDef rtCls fill:#f3e8fd,stroke:#a142f4,color:#101013
+    classDef webCls fill:#fce8e6,stroke:#ea4335,color:#101013
+    classDef svcCls fill:#e0f7fa,stroke:#00838f,color:#101013
+    class CHAT,API,GALLERY appCls
+    class LIBEXT,SI,MAP,CLIP,PROMPT,BENCH,DEMO extCls
+    class IUL,RC,COMPONENTS ouiCls
+    class RL,LC,CLOUD rtCls
+    class DOM,RADIX,D3,KATEX,MD,MAPLIBRE,LUCIDE webCls
+    class MODEL,WIKI,OSRM svcCls

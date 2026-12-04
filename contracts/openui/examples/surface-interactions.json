@@ -1,0 +1,100 @@
+[
+  {
+    "name": "棋盘悔棋",
+    "program": "root = Col([ChessBoard($moves,null,\"free\",\"white\")])\n$moves = [\"e4\",\"e5\"]",
+    "ready": "document.querySelectorAll('[data-square]').length===64 && document.querySelector('.ch-board').getAttribute('aria-label').includes(' w ')",
+    "action": "Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Undo')).click()",
+    "after": "document.querySelector('.ch-board').getAttribute('aria-label').includes(' b ')"
+  },
+  {
+    "name": "倒计时",
+    "program": "root = Col([Timer($t,\"休息\")])\n$t = 2",
+    "ready": "document.querySelector(\".clock\")?.textContent===\"0:02\"",
+    "action": "document.querySelector(\"button\").click()",
+    "after": "document.querySelector(\".clock\")?.textContent===\"0:00\""
+  },
+  {
+    "name": "日期写回",
+    "program": "root = Col([DatePicker($day,\"日期\",\"2026-12-01\",\"2027-02-01\")])\n$day = \"2026-12-03\"",
+    "ready": "document.querySelector('input')?.min==='2026-12-01'",
+    "action": "const input=document.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'2027-01-05');input.dispatchEvent(new Event('change',{bubbles:true}));",
+    "after": "document.querySelector('input')?.defaultValue==='2027-01-05'"
+  },
+  {
+    "name": "地图选点",
+    "program": "root = Col([Map([MapMarker(\"起点\",48.8565,2.3522),MapMarker(\"终点\",48.8606,2.3376)],false,$place,160)])\n$place = \"起点\"",
+    "ready": "document.querySelectorAll('.places button').length===2",
+    "action": "document.querySelectorAll('.places button')[1].click()",
+    "after": "document.querySelectorAll('.places button')[1].getAttribute('aria-pressed')==='true'"
+  },
+  {
+    "name": "隔离页面自适应",
+    "program": "root = Col([HtmlView(\"<div id=\\\"plot\\\"></div><script>document.getElementById(\\\"plot\\\").style.height=\\\"168px\\\"</script>\")])",
+    "ready": "document.querySelector('iframe')?.sandbox.value==='allow-scripts'",
+    "action": "void 0",
+    "after": "Math.abs(document.querySelector('iframe').offsetHeight-168)<4"
+  },
+  {
+    "name": "竞技场下牌",
+    "program": "root = Col([Arena([\"Hog Rider\",\"Ice Golem\",\"Musketeer\",\"Cannon\",\"Fireball\",\"The Log\",\"Skeletons\",\"Ice Spirit\"])])",
+    "ready": "document.querySelector('canvas')?.width>50",
+    "action": "const c=document.querySelector('canvas'),r=c.getBoundingClientRect();const fire=(type,x,y)=>c.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:1,clientX:r.x+x*r.width/360,clientY:r.y+y*r.height/808}));fire('pointerdown',75,752);fire('pointerup',75,752);fire('pointerdown',84,520);fire('pointerup',84,520);",
+    "after": "document.querySelector('canvas')?.getAttribute('aria-label')?.includes('deployed')===true"
+  },
+  {
+    "name": "中国象棋当头炮",
+    "program": "root = Col([XiangqiBoard($moves)])\n$moves = []",
+    "ready": "document.querySelectorAll('.xq [data-square]').length===90 && document.querySelector('.xq-board').dataset.ply==='0'",
+    "action": "document.querySelector('[data-square=\"h2\"]').click();setTimeout(()=>document.querySelector('[data-square=\"e2\"]').click(),80)",
+    "after": "document.querySelector('[data-square=\"e2\"]').dataset.piece==='炮' && document.querySelector('.xq-score').textContent.includes('炮二平五') && document.querySelector('.xq-status').textContent.includes('黑方')"
+  },
+  {
+    "name": "中国象棋悔棋",
+    "program": "root = Col([XiangqiBoard($moves,null,\"free\",\"black\")])\n$moves = [\"炮二平五\"]",
+    "ready": "document.querySelectorAll('.xq [data-square]').length===90 && document.querySelector('[data-square]').dataset.square==='i0' && document.querySelector('.xq-score').textContent.includes('炮二平五') && document.querySelector('.xq-board').dataset.ply==='1'",
+    "action": "Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='悔棋').click()",
+    "after": "document.querySelector('[data-square=\"h2\"]').dataset.piece==='炮' && document.querySelector('.xq-board').dataset.ply==='0' "
+  },
+  {
+    "name": "中国象棋只读复盘与黑方视角",
+    "program": "root = Col([XiangqiBoard($moves,null,\"view\",\"black\")])\n$moves = [\"炮二平五\",\"马8进7\"]",
+    "ready": "document.querySelectorAll('.xq [data-square]').length===90 && document.querySelector('[data-square]').dataset.square==='i0' && document.querySelector('.xq-board').dataset.ply==='2'",
+    "action": "Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='上一着').click()",
+    "after": "document.querySelector('.xq-board').dataset.ply==='1' && document.querySelector('[data-square=\"h9\"]').dataset.piece==='马' && !Array.from(document.querySelectorAll('button')).some(b=>b.textContent==='悔棋')"
+  },
+  {
+    "name": "中国象棋困毙",
+    "program": "root = Col([XiangqiBoard($moves,\"4k4/R4R3/9/9/9/9/9/9/9/5K3 w - - 0 1\")])\n$moves = []",
+    "ready": "document.querySelector('[data-square=\"a8\"]')?.dataset.piece==='车' && document.querySelector('.xq-board').dataset.ply==='0' ",
+    "action": "document.querySelector('[data-square=\"a8\"]').click();setTimeout(()=>document.querySelector('[data-square=\"d8\"]').click(),80)",
+    "after": "document.querySelector('.xq-status').textContent.includes('黑方困毙，红方胜') && document.querySelector('.xq-score').textContent.includes('车九平六') && document.querySelector('[data-square=\"e9\"]').getAttribute('aria-disabled')==='true' "
+  },
+  {
+    "name": "中国象棋困毙后悔棋",
+    "program": "root = Col([XiangqiBoard($moves,\"4k4/R4R3/9/9/9/9/9/9/9/5K3 w - - 0 1\",null,\"black\")])\n$moves = [\"车九平六\"]",
+    "ready": "document.querySelector('.xq-status')?.textContent.includes('黑方困毙，红方胜') && document.querySelector('[data-square]').dataset.square==='i0' ",
+    "action": "Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='悔棋').click()",
+    "after": "document.querySelector('.xq-status').textContent.includes('红方行棋') && document.querySelector('[data-square=\"a8\"]').dataset.piece==='车' && document.querySelector('.xq-board').dataset.ply==='0' "
+  },
+  {
+    "name": "双车错交替将军至将死",
+    "program": "root = Col([XiangqiBoard($moves,\"双车错\")])\n$moves = []",
+    "ready": "document.querySelectorAll('.xq-point').length===90 && document.querySelector('.xq-lesson')?.textContent.includes('车九进二')",
+    "action": "const moves=['a5a7','e7e8','b6b8','e8e9','a7a9'];let last=-1,retries=0;const tick=setInterval(()=>{const ply=Number(document.querySelector('.xq-board')?.dataset.ply);if(++retries>80||ply===moves.length){clearInterval(tick);return;}if(ply===last||!moves[ply])return;last=ply;const m=moves[ply];document.querySelector('[data-square=\"'+m.slice(0,2)+'\"]').click();setTimeout(()=>document.querySelector('[data-square=\"'+m.slice(2)+'\"]').click(),45)},100)",
+    "after": "document.querySelector('.xq-status')?.textContent.includes('黑方被将死，红方胜') && document.querySelector('.xq-board').dataset.ply==='5'"
+  },
+  {
+    "name": "旧消息缺帅时另开双车错练习",
+    "program": "root = Col([XiangqiBoard($moves,\"3aka3/R4R3/9/9/9/9/9/9/9/9 w - - 0 1\"), Text(\"原谱：\" + @Count($moves))])\n$moves = []",
+    "ready": "document.querySelector('[role=alert]')?.textContent.includes('原局缺少红帅') && !document.querySelector('.xq-board')",
+    "action": "Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='双车错练习').click();setTimeout(()=>{document.querySelector('[data-square=\"a5\"]').click();setTimeout(()=>document.querySelector('[data-square=\"a7\"]').click(),60)},100)",
+    "after": "document.querySelector('.xq-board')?.dataset.ply==='1' && document.querySelector('.xq-score').textContent.includes('车九进二') && document.querySelector('[data-square=\"f0\"]').dataset.piece==='帅'"
+  },
+  {
+    "name": "空庆祝组件完成 WebView 首次呈现",
+    "program": "root = Col([Celebration(false)])",
+    "ready": "window.takeSurfaceUpdate && JSON.parse(window.takeSurfaceUpdate()).presented === true",
+    "action": "void(0)",
+    "after": "JSON.parse(window.takeSurfaceUpdate()).presented === true && document.querySelector(\".confetti\") === null"
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "name": "paperbutterfly-openui-savings-probe",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "compat": "node generate-native-catalog.mjs && node build.mjs && node build-compat.mjs && node verify-compat.mjs",
+    "catalog": "node generate-native-catalog.mjs"
+  },
+  "dependencies": {
+    "@openuidev/intelligent-ui-library": "0.0.3",
+    "@openuidev/lang-core": "1.2.0",
+    "@openuidev/react-lang": "1.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "jsc-android": "294992.0.0",
+    "legacy-lang-core": "npm:@openuidev/lang-core@0.1.2",
+    "legacy-zod": "npm:zod@4.4.3"
+  }
+}

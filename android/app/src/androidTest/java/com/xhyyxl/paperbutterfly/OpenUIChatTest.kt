@@ -1,0 +1,518 @@
+package com.xhyyxl.paperbutterfly
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.room.Room
+import androidx.test.platform.app.InstrumentationRegistry
+import com.xhyyxl.paperbutterfly.data.database.AppDatabase
+import com.xhyyxl.paperbutterfly.data.entity.ConversationEntity
+import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
+import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
+import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
+import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
+import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
+import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
+import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
+import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
+import com.xhyyxl.paperbutterfly.domain.ChatWebSource
+import com.xhyyxl.paperbutterfly.domain.ChatWidget
+import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
+import com.xhyyxl.paperbutterfly.ui.chat.ChatScreen
+import com.xhyyxl.paperbutterfly.ui.chat.ChatViewModel
+import com.xhyyxl.paperbutterfly.ui.chat.TurnExecutor
+import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlock
+import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser
+import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownMessageText
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class OpenUIChatTest {
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun decoratedCardGrowsThroughIntermediateHeights() {
+        val entries = (1..6).joinToString(",") { index ->
+            """Text("第${index}项 ${"内容按顺序呈现。".repeat(4)}","lg")"""
+        }
+        val heights = mutableListOf<Int>()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.setContent {
+                Box(Modifier.onSizeChanged { heights += it.height }) {
+                    com.xhyyxl.paperbutterfly.openui.OpenUICard(
+                        "root = Card([$entries])", interactive = false, animateEntrance = true,
+                    )
+                }
+            }
+            ui.mainClock.advanceTimeBy(1450)
+            ui.onNodeWithText("第6项", substring = true).assertIsDisplayed()
+            ui.runOnIdle {
+                val expanded = heights.filter { it > 0 }
+                assertTrue("Card should start shorter and grow: $expanded", expanded.first() < expanded.last() / 2)
+                assertTrue("Growth should have intermediate frames: $expanded", expanded.distinct().size > 6)
+                assertTrue("Height should increase: $expanded", expanded.zipWithNext().all { (a, b) -> a <= b })
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun revealingTheCompletedReplyShowsTheRestOfItsCardImmediately() {
+        val staged = mutableStateOf(true)
+        val program = """root = Card([Title("开头"), Badge("第二项"), Badge("最后一项")])"""
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.setContent {
+                com.xhyyxl.paperbutterfly.openui.OpenUICard(
+                    program, interactive = false, animateEntrance = staged.value,
+                )
+            }
+            ui.mainClock.advanceTimeBy(125)
+            val finalBadge = ui.onNodeWithText("最后一项")
+            finalBadge.assertDoesNotExist()
+            ui.runOnIdle { staged.value = false }
+            ui.mainClock.advanceTimeByFrame()
+            finalBadge.assertIsDisplayed()
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun aCardFormatsBoldTextInBothKindsOfListEntry() {
+        val program = """
+            root = List(["**12/10 美联储决议**：关注点阵图。", ListItem("下一步", "**11 月 CPI** 发布后对照。")], "number")
+        """.trimIndent()
+        ui.setContent { com.xhyyxl.paperbutterfly.openui.OpenUICard(program, interactive = true) }
+
+        for ((text, emphasis) in listOf(
+            "12/10 美联储决议：关注点阵图。" to "12/10 美联储决议",
+            "11 月 CPI 发布后对照。" to "11 月 CPI",
+        )) {
+            val displayed = ui.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed()
+                .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first()
+            assertTrue(displayed.spanStyles.any {
+                it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold &&
+                    displayed.text.substring(it.start, it.end) == emphasis
+            })
+        }
+    }
+
+    @Test
+    fun trailingTextWaitsForTheOpenUICardToFinish() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = OpenUIRuntime.preferences(context)
+        val previous = preferences.all["enabled"] as? Boolean
+        preferences.edit().putBoolean("enabled", true).commit()
+        try {
+            val program = """root = Col([Title("标题"), Text("摘要"), Badge("指标"), Text("解读")])"""
+            val markdown = "前文\n\n" + ChatWidget.OPENUI_FENCE + "\n" + program + "\n" + "```\n\n最后返回的正文"
+            val blocks = MarkdownBlockParser.parse(markdown, true, true)
+            val index = blocks.indexOfFirst { it is MarkdownBlock.OpenUI }
+            assertTrue(index > 0)
+            val pending = androidx.compose.runtime.mutableStateOf<Pair<Int, String>?>(index to program)
+            ui.mainClock.autoAdvance = false
+            ui.setContent {
+                MarkdownMessageText(
+                    markdown = markdown, widgetsEnabled = true, isStreaming = true,
+                    preparedBlocks = blocks, pendingCard = pending.value,
+                    onCardPresented = { pending.value = null },
+                )
+            }
+            ui.onNodeWithText("前文").assertIsDisplayed()
+            ui.onNodeWithText("最后返回的正文").assertDoesNotExist()
+            ui.mainClock.advanceTimeBy(260)
+            ui.onNodeWithText("最后返回的正文").assertDoesNotExist()
+            ui.mainClock.advanceTimeBy(1000)
+            ui.onNodeWithText("最后返回的正文").assertIsDisplayed()
+        } finally {
+            ui.mainClock.autoAdvance = true
+            val edit = preferences.edit()
+            if (previous == null) edit.remove("enabled") else edit.putBoolean("enabled", previous)
+            edit.commit()
+        }
+    }
+
+    @Test
+    fun theChatViewportFollowsCardsProseAndThenSourcesInOrder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val preferences = OpenUIRuntime.preferences(context)
+        val previous = preferences.all["enabled"] as? Boolean
+        preferences.edit().putBoolean("enabled", true).commit()
+        val conversationId = "card-playback"
+        val sections = 1..14
+        val first = sections.joinToString(",", prefix = "root = Col([", postfix = "], 5)") { step ->
+            val paragraph = "第${step}项 " + "跟随逐批显示的卡片。".repeat(11)
+            """Card([Text("$paragraph","lg")])"""
+        }
+        val middle = "铅笔写出卡间正文。"
+        val tail = "风筝写出最后正文。"
+        val fixture = "前文\n\n${ChatWidget.OPENUI_FENCE}\n$first\n```\n\n$middle\n\n" +
+            "${ChatWidget.OPENUI_FENCE}\nroot = Text(\"第二张卡片\")\n```\n\n$tail"
+        val sources = (1..4).map { index ->
+            ChatWebSource("https://example.invalid/$index", "网页编号 $index", cited = index == 2)
+        }
+        val details = ChatResponseDetails(usedWebSearch = true, sources = sources)
+        val release = CompletableDeferred<Unit>()
+        val provider = ProviderProfileEntity(name = "本地测试", providerType = "openai_compatible", baseUrl = "https://example.invalid")
+        val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "fixture")
+        val conversations = ConversationRepository(database)
+        val messages = MessageRepository(database.messageDao())
+        try {
+            runBlocking {
+                database.providerProfileDao().insertProvider(provider)
+                database.modelProfileDao().insertModel(model)
+                conversations.insertConversation(ConversationEntity(conversationId, "测试对话", model.id))
+            }
+            val executor = object : TurnExecutor {
+                override val mode = "direct"
+                override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) {
+                    release.await()
+                    messages.updateMessage(assistantMessage.copy(
+                        text = fixture,
+                        status = MessageEntity.STATUS_COMPLETED,
+                        responseDetailsJson = Json.encodeToString(ChatResponseDetails.serializer(), details),
+                    ))
+                }
+                override fun cancel() { release.cancel() }
+            }
+            val factory = viewModelFactory {
+                initializer {
+                    ChatViewModel(context, conversationId, conversations, messages,
+                        ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
+                        directExecutor = { _, _ -> error("unexpected direct executor") },
+                        selectExecutor = { _, _ -> executor })
+                }
+            }
+            val viewModel = ui.runOnUiThread {
+                ViewModelProvider(ui.activity, factory)["chat_$conversationId", ChatViewModel::class.java]
+            }
+            ui.setContent { ChatScreen(conversationId, onBack = {}) }
+            ui.waitUntil(5_000) { viewModel.uiState.value.model?.id == model.id }
+            ui.onNode(hasSetTextAction()).performTextReplacement("走正式聊天入口")
+            ui.onNodeWithContentDescription("发送").performClick()
+            ui.mainClock.autoAdvance = false
+            release.complete(Unit)
+            ui.waitUntil(5_000) { viewModel.messages.value.lastOrNull()?.text == fixture && !viewModel.isSending.value }
+            val scroll = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            val sendButton = ui.onNodeWithContentDescription("发送")
+            val finishPreview = ui.onNodeWithContentDescription("显示完整回复")
+            val middlePrefixes = linkedSetOf<String>()
+            val tailPrefixes = linkedSetOf<String>()
+            val sourceStages = linkedSetOf<List<String>>()
+            val previewOrder = listOf("网页编号 2", "网页编号 1", "网页编号 3")
+            val cardPositions = linkedSetOf<Float>()
+            val sectionFrames = mutableMapOf<Int, Int>()
+            repeat(330) { frame ->
+                ui.mainClock.advanceTimeByFrame()
+                if (sectionFrames.size < sections.count()) {
+                    val visibleSections = ui.onAllNodes(hasText("项 跟随", substring = true)).fetchSemanticsNodes()
+                    visibleSections.flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+                        .mapNotNull { it.text.substringAfter("第").substringBefore("项").toIntOrNull() }
+                        .forEach { sectionFrames.putIfAbsent(it, frame) }
+                }
+                for ((sample, seen) in listOf(middle to middlePrefixes, tail to tailPrefixes)) {
+                    val nodes = ui.onAllNodes(hasText(sample.take(1), substring = true)).fetchSemanticsNodes()
+                    nodes.flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+                        .map { it.text }.filter { sample.startsWith(it) }.forEach { seen += it }
+                }
+                if (middlePrefixes.isNotEmpty() && middle !in middlePrefixes) {
+                    ui.onNodeWithText("第二张卡片").assertDoesNotExist()
+                }
+                if (sectionFrames.isNotEmpty() && middlePrefixes.isEmpty()) {
+                    cardPositions += scroll.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+                }
+                val shownSources = ui.onAllNodes(hasText("网页编号", substring = true)).fetchSemanticsNodes()
+                    .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+                    .map { it.text }.filter { it.startsWith("网页编号") }
+                if (previewOrder !in sourceStages) {
+                    sendButton.assertDoesNotExist()
+                    finishPreview.assertExists()
+                }
+                if (shownSources.isNotEmpty()) {
+                    assertTrue(tail in tailPrefixes)
+                    sourceStages += shownSources
+                }
+            }
+            val orderedFrames = sections.map { sectionFrames.getValue(it) }
+            assertTrue("Each section needs its own entrance: $orderedFrames", orderedFrames.zipWithNext().all { (a, b) -> a < b })
+            assertEquals(middle.indices.map { middle.take(it + 1) }, middlePrefixes.toList())
+            assertEquals(tail.indices.map { tail.take(it + 1) }, tailPrefixes.toList())
+            assertTrue("Card stages should move the viewport: $cardPositions", cardPositions.size >= 3)
+            assertEquals(previewOrder.indices.map { previewOrder.take(it + 1) }, sourceStages.toList())
+            sendButton.assertExists()
+            finishPreview.assertDoesNotExist()
+            val source = ui.onNodeWithText("网页编号 3").assertIsDisplayed().fetchSemanticsNode()
+            val viewport = scroll.fetchSemanticsNode().boundsInRoot
+            val composer = ui.onNodeWithText("能力").fetchSemanticsNode().boundsInRoot
+            assertTrue(source.boundsInRoot.bottom <= viewport.bottom)
+            assertTrue(viewport.bottom < composer.top)
+            ui.onNodeWithText("网页编号 4").assertDoesNotExist()
+            ui.mainClock.autoAdvance = true
+            ui.onNodeWithText("搜索详情").performClick()
+            ui.onNodeWithText("网页编号 4").assertExists()
+        } finally {
+            ui.mainClock.autoAdvance = true
+            ui.runOnUiThread { ui.activity.viewModelStore.clear() }
+            database.close()
+            val edit = preferences.edit()
+            if (previous == null) edit.remove("enabled") else edit.putBoolean("enabled", previous)
+            edit.commit()
+        }
+    }
+
+    @Test
+    fun standaloneTitleAndTableTypeTheirVisibleTextInReadingOrder() {
+        val program = """root = Col([Card([Badge("前置组件")]), Title("升学表现"), Text("情况说明"), Table(["口径", "结果"], [["首行", "710分"], ["次行", "测试"]]), Badge("后续组件")])"""
+        val expected = listOf("升学表现", "情况说明", "口径", "结果", "首行", "710分", "次行", "测试")
+        val prefixes = expected.associateWith { linkedSetOf<String>() }
+        var presented = false
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.setContent {
+                com.xhyyxl.paperbutterfly.openui.OpenUICard(
+                    program, interactive = false, animateEntrance = true,
+                    onPresented = { presented = true },
+                )
+            }
+            repeat(120) {
+                ui.mainClock.advanceTimeByFrame()
+                for ((index, label) in expected.withIndex()) {
+                    val texts = ui.onAllNodes(hasText(label.take(1), substring = true)).fetchSemanticsNodes()
+                        .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
+                        .map { it.text }
+                        .filter { label.startsWith(it) }
+                    if (texts.isNotEmpty()) {
+                        if (index > 0) assertTrue(expected[index - 1] in prefixes.getValue(expected[index - 1]))
+                        prefixes.getValue(label).addAll(texts)
+                    }
+                }
+            }
+            for (label in expected) {
+                assertEquals(label.indices.map { label.take(it + 1) }, prefixes.getValue(label).toList())
+            }
+            ui.onNodeWithText("后续组件").assertIsDisplayed()
+            ui.runOnIdle { assertTrue(presented) }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun closedMessageRecomputesLocallyAndResets() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = OpenUIRuntime.preferences(context)
+        val previous = preferences.all["enabled"] as? Boolean
+        preferences.edit().putBoolean("enabled", true).commit()
+        try {
+            val program =
+                "root = Col([Slider(\$n, 1, 10, 1), Text(\"数量 \" + \$n), Button(\"重置\", @Reset(\$n))])\n\$n = 3"
+            ui.setContent {
+                MarkdownMessageText("```openui-lang\n$program\n```", widgetsEnabled = true)
+            }
+            ui.onNodeWithText("数量 3").assertIsDisplayed()
+            ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(.8f) }
+            ui.onNodeWithText("数量 8").assertIsDisplayed()
+            ui.onNodeWithText("重置").performClick()
+            ui.onNodeWithText("数量 3").assertIsDisplayed()
+        } finally {
+            val editor = preferences.edit()
+            if (previous == null) editor.remove("enabled")
+            else editor.putBoolean("enabled", previous)
+            editor.commit()
+        }
+    }
+
+    @Test
+    fun eachCatalogEntryMatchesTheBundledChatRuntime() {
+        val cases =
+            InstrumentationRegistry.getInstrumentation()
+                .context
+                .assets
+                .open("native-chat-cases.json")
+                .bufferedReader()
+                .use { JSONArray(it.readText()) }
+        val signatures = listOf("普通聊天","国际象棋","皇室战争","中国象棋").flatMap { OpenUIRuntime.promptFor(listOf(it)).lines() }
+        for (i in 0 until cases.length()) {
+            val row = cases.getJSONObject(i)
+            val name = row.getString("name")
+            val advertised = signatures.any { it.startsWith("$name(") }
+            val block =
+                MarkdownBlockParser.parse(
+                        "```openui-lang\n" + row.getString("program") + "\n```",
+                        true,
+                    )
+                    .single()
+            assertEquals(name, advertised, block is MarkdownBlock.OpenUI)
+            if (!advertised) assertEquals(name, MarkdownBlock.UnavailableWidget, block)
+            if (advertised) {
+                val program = row.getString("program")
+                val lines = program.lines().toMutableList()
+                check(lines[0].endsWith(")"))
+                lines[0] = lines[0].dropLast(1) + ",)"
+                val repaired = checkNotNull(OpenUIRuntime.result(lines.joinToString("\n")))
+                assertEquals(
+                    name,
+                    OpenUIRuntime.result(program)?.getJSONObject("tree").toString(),
+                    repaired.getJSONObject("tree").toString(),
+                )
+                assertTrue(
+                    name,
+                    repaired.getJSONArray("repairs").toString().contains("trailing-comma"),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun onlyACompleteProgramCanAcquireTheMissingFence() {
+        val input =
+            InstrumentationRegistry.getInstrumentation()
+                .context
+                .assets
+                .open("syntax-recovery.json")
+                .bufferedReader()
+                .use { JSONArray(it.readText()) }
+        for (i in 0 until input.length()) {
+            val sample = input.getJSONObject(i)
+            val source = "说明\n```openui-lang\n" + sample.getString("body")
+            val name = sample.getString("name")
+            assertTrue(
+                name,
+                MarkdownBlockParser.parse(source, true, true).none { it is MarkdownBlock.OpenUI },
+            )
+            assertTrue(
+                name,
+                MarkdownBlockParser.parse(source, true, false).none { it is MarkdownBlock.OpenUI },
+            )
+            val final = OpenUIRuntime.closeCompletedFence(source)
+            if (sample.isNull("summary")) assertEquals(name, source, final)
+            else {
+                assertEquals(name, source + "\n```", final)
+                assertTrue(
+                    name,
+                    MarkdownBlockParser.parse(final, true, false).last() is MarkdownBlock.OpenUI,
+                )
+                assertTrue(
+                    name,
+                    ChatWidget.replacingFences(final, openUISummary = OpenUIRuntime::summary)
+                        .endsWith(sample.getString("summary")),
+                )
+            }
+        }
+    }
+
+    private fun variants(): List<JSONObject> {
+        val source =
+            InstrumentationRegistry.getInstrumentation()
+                .context
+                .assets
+                .open("native-chat-variants.json")
+                .bufferedReader()
+                .use { JSONArray(it.readText()) }
+        return (0 until source.length()).map(source::getJSONObject)
+    }
+
+    @Test
+    fun advertisedVariantsReachTheChatParser() {
+        variants().forEach { sample ->
+            val block =
+                MarkdownBlockParser.parse(
+                        "```openui-lang\n" + sample.getString("program") + "\n```",
+                        true,
+                    )
+                    .single()
+            assertTrue(sample.getString("name"), block is MarkdownBlock.OpenUI)
+        }
+    }
+
+    @Test
+    fun formValidatesBeforeDispatchAndPreservesTheNumericType() {
+        val program =
+            variants().first { it.getString("name") == "NumericForm" }.getString("program")
+        val sent = mutableListOf<String>()
+        ui.setContent {
+            com.xhyyxl.paperbutterfly.openui.OpenUICard(
+                program,
+                interactive = true,
+                onSend = { sent.add(it) },
+            )
+        }
+        ui.onNode(hasSetTextAction()).performTextReplacement("")
+        ui.onNodeWithText("提交人数").performClick()
+        ui.onNodeWithText("人数：此项为必填").assertExists()
+        ui.runOnIdle { assertTrue(sent.isEmpty()) }
+        ui.onNode(hasSetTextAction()).performTextReplacement("5")
+        ui.onNodeWithText("提交人数").performClick()
+        ui.runOnIdle { assertEquals(listOf("提交人数\n{\"count\":5}"), sent) }
+        ui.onNodeWithText("恢复").performClick()
+        ui.onNodeWithText("人数：2").assertExists()
+    }
+
+    @Test
+    fun localSetAndClipboardActionsRunOnlyOnTap() {
+        val program = variants().first { it.getString("name") == "Actions" }.getString("program")
+        val manager = ui.activity.getSystemService(android.content.ClipboardManager::class.java)
+        ui.setContent { com.xhyyxl.paperbutterfly.openui.OpenUICard(program, interactive = true) }
+        ui.onNodeWithText("份数 1").assertExists()
+        ui.onNodeWithText("加一").performClick()
+        ui.onNodeWithText("份数 2").assertExists()
+        ui.onNodeWithText("复制行程").performClick()
+        ui.runOnIdle { assertEquals("北京行程", manager.primaryClip?.getItemAt(0)?.text?.toString()) }
+    }
+
+    @Test
+    fun bothRetiredFormatsHaveReadableHistory() {
+        val fixture =
+            InstrumentationRegistry.getInstrumentation()
+                .context
+                .assets
+                .open("budget-history-v1.json")
+                .bufferedReader()
+                .use { JSONObject(it.readText()) }
+        val blocks = fixture.getJSONObject("generativeReply").getJSONArray("blocks")
+        val card =
+            (0 until blocks.length()).map(blocks::getJSONObject).first {
+                it.getString("kind") == "openui"
+            }
+        val program = card.getJSONObject("payload").getJSONObject("surface").getString("program")
+        val widget =
+            """{"version":1,"type":"comparison_chart","title":"费用对比","unit":"元","series":["甲","乙"],"groups":[{"label":"100 件","values":[44,23]}]}"""
+        val budget = "```openui-lang\n$program\n```"
+        val oldWidget = "```widget\n$widget\n```"
+        assertEquals(
+            card.getString("fallbackText"),
+            ChatWidget.replacingFences(budget, openUISummary = OpenUIRuntime::summary),
+        )
+        val history = ChatWidget.replacingFences(oldWidget)
+        assertTrue(history.contains("甲 44 元") && history.contains("乙 23 元"))
+    }
+}

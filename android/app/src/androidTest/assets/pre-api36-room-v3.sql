@@ -1,0 +1,13 @@
+CREATE TABLE `provider_profiles` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `providerType` TEXT NOT NULL, `baseUrl` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE `model_profiles` (`id` TEXT NOT NULL, `providerId` TEXT NOT NULL, `displayName` TEXT NOT NULL, `modelIdentifier` TEXT NOT NULL, `capabilities` INTEGER NOT NULL, `temperature` REAL, `maximumOutputTokens` INTEGER, `isDefault` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE `conversations` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `modelProfileId` TEXT NOT NULL, `visionModelProfileId` TEXT, `systemPrompt` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE `messages` (`id` TEXT NOT NULL, `conversationId` TEXT NOT NULL, `parentMessageId` TEXT, `role` TEXT NOT NULL, `text` TEXT NOT NULL, `status` TEXT NOT NULL, `modelIdentifier` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, `errorMessage` TEXT, `imageAttachmentsJson` TEXT, `responseDetailsJson` TEXT, clientRequestId TEXT, executionMode TEXT, PRIMARY KEY(`id`));
+CREATE TABLE room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT);
+CREATE UNIQUE INDEX index_messages_clientRequestId ON messages(clientRequestId);
+INSERT INTO room_master_table (id, identity_hash) VALUES (42, '73bcdd48d31dd4411d7c7749f2b72f72');
+PRAGMA user_version = 3;
+INSERT INTO provider_profiles (id, name, providerType, baseUrl, createdAt, updatedAt) VALUES ('p', 'Fixture', 'openai_compatible', 'https://example.invalid/v1', 1, 1);
+INSERT INTO model_profiles (id, providerId, displayName, modelIdentifier, capabilities, isDefault, createdAt, updatedAt) VALUES ('m', 'p', 'Fixture', 'fixture-model', 0, 1, 1, 1);
+INSERT INTO conversations (id, title, modelProfileId, createdAt, updatedAt) VALUES ('c', '旧会话', 'm', 1, 2);
+INSERT INTO messages (id, conversationId, role, text, status, createdAt, updatedAt) VALUES ('u', 'c', 'user', '旧消息', 'completed', 1, 1);
+INSERT INTO messages (id, conversationId, parentMessageId, role, text, status, createdAt, updatedAt, responseDetailsJson, clientRequestId, executionMode) VALUES ('a', 'c', 'u', 'assistant', '旧回复', 'completed', 2, 2, '{"videoTask":{"id":"existing-job","endpoint":"https://example.org/tasks"}}', 'old-request', 'direct');

@@ -1,0 +1,27 @@
+{
+  "root": "Card",
+  "elementCount": 27,
+  "functionCount": 59,
+  "sliderTargets": ["$initial", "$monthly", "$years", "$rate"],
+  "resetTargets": ["$initial", "$monthly", "$years", "$rate"],
+  "first": {
+    "points": 31,
+    "lastYear": "Year 30",
+    "balance": 460806.76,
+    "contributions": 190000,
+    "indicators": ["$460,807", "$190,000", "$270,807"]
+  },
+  "updated": {
+    "points": 11,
+    "lastYear": "Year 10",
+    "balance": 94111.23,
+    "contributions": 70000,
+    "indicators": ["$94,111", "$70,000", "$24,111"]
+  },
+  "partialRoot": "Card",
+  "streamingMatches": true,
+  "parseErrors": [],
+  "unresolved": [],
+  "runtimeErrors": [],
+  "hasFetch": false
+}

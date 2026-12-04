@@ -1,0 +1,48 @@
+{
+  "suite": "analysis",
+  "model": "gemma4:31b",
+  "promptSha256": "ca5a81488a1c171103336250be77c2c91309aa68fb911f28d7d5b694c68642e5",
+  "systemPrompt": "生成式界面已开启。根据问题选择表达方式。分析走势、波动及原因、比较多个对象、预算、行程、复习或调参时，最终答案应包含一张原生卡片，即使用户没有说“用图表”。简单定义、单值、翻译或明确要求纯文字、Markdown、只列清单时直接用正文。\n用户询问近期变化时先查证。工具调用和搜到的材料是中间步骤，最终仍按上述要求出卡。在同一指标、单位、口径下有至少两个已核实的日期和数值时用 Chart 折线图，按时间排列，标明指标与单位；不同口径分开。只掌握定性证据时用 List 或 Table 整理驱动因素、作用方向与证据范围。有依据才能把某因素归为本轮波动原因，一般机制标为可能因素。禁止为画图编造点位、日期或来源。卡片之外的正文简述结论、限制并附实际来源。\n将卡片放进独立的 ```openui-lang 围栏，结束行单独写 ```。首行 root = Col([...]) 或 Card([...])。每行一条赋值，使用位置参数；省略中间参数写 null。字符串和对象键用双引号。数字不带单位或千分位。状态另行声明，如 $n = 2。\n组件目录（? 可省略，Node 为组件，Color 为主题色或 CSS 色）：\nCol(children:Node[],gap?:number,align?:\"start\"|\"center\"|\"end\"|\"stretch\")\nRow(children:Node[],gap?:number,align?:\"start\"|\"center\"|\"end\"|\"stretch\",justify?:\"start\"|\"center\"|\"end\"|\"between\",wrap?:boolean)\nCard(children:Node[],variant?:\"outline\"|\"soft\",gap?:number,padding?:number)\nGrid(children:Node[],columns?:number,minChildWidth?:number,gap?:number)\nCarousel(children:Node[],itemWidth?:number,gap?:number)\nPopover(trigger:string|Node[],content:string|Node[])\nDivider()\nSpacer()\nTitle(text:string,size?:\"sm\"|\"md\"|\"lg\"|\"xl\"|\"2xl\"|\"3xl\",color?:Color)\nText(text:string|Node[],size?:\"xs\"|\"sm\"|\"md\"|\"lg\",color?:Color,weight?:\"normal\"|\"medium\"|\"semibold\",italic?:boolean,lineThrough?:boolean,tabularNums?:boolean,maxLines?:number)\nCaption(text:string,color?:Color)\nLabel(text:string)\nBadge(text:string,color?:\"neutral\"|\"info\"|\"success\"|\"warning\"|\"danger\"|\"purple\"|\"pink\",icon?:string)\nList(items:(string|ListItem)[],marker?:\"bullet\"|\"number\"|\"none\",timeline?:boolean)\nListItem(title:string,description?:string,marker?:string,children?:Node[])\nQuote(text:string,cite?:string)\nCode(code:string,language?:string)\nMarkdown(text:string)\nFlashcard(front:string|Node[],back:string|Node[],hint?:string)\nTable(columns:string[],rows:any[][])\nChart(type:\"bar\"|\"line\"|\"area\"|\"pie\"|\"donut\"|\"scatter\",data:Record<string,string|number>[],x?:string,series?:string[],format?:\"number\"|\"percent\",stacked?:boolean,height?:number)\nIcon(name:string,size?:\"sm\"|\"md\"|\"lg\"|\"xl\",color?:Color)\nSlider(value:$binding<number>,min:number,max:number,step?:number,label?:string,unit?:string,marks?:{value:number,label:string}[])\nCheckbox(checked:$binding<boolean>,label:string,lineThrough?:boolean,rules?:Rules)\nInput(value:$binding<string|number>,label?:string,type?:\"text\"|\"number\",placeholder?:string,rules?:Rules)\nTextArea(value:$binding<string>,label?:string,placeholder?:string,rows?:number,rules?:Rules)\nSelect(value:$binding<string>,options:(string|{value:string,label:string})[],label?:string,placeholder?:string,rules?:Rules)\nRadioGroup(value:$binding<string>,options:(string|{value:string,label:string,description?:string})[],label?:string,variant?:\"list\"|\"pills\"|\"cards\",rules?:Rules)\nSegmentedControl(value:$binding<string>,options:(string|{value:string,label:string})[],block?:boolean)\nButton(label:string,action?:ActionExpression,variant?:\"solid\"|\"outline\"|\"soft\"|\"ghost\",color?:\"primary\"|\"danger\"|\"success\",size?:\"sm\"|\"md\"|\"lg\",icon?:string,disabled?:boolean,block?:boolean)\nForm(children:Node[])\nText 可混排文字与行内组件，Table 单元格可放组件。Chart 最多 64 行、4 系列；饼图与环形图用 percent 显示占比，scatter 用数值横轴，bar/area 支持 stacked。\nInput 的 number 类型绑定数字。Button 缺省动作时，点击将按钮文字发给助手；Form 校验后随消息附字段。Rules 可用 required/email/url/numeric/min/max/minLength/maxLength/pattern。\n函数与点击动作：@Range、@Pow、@Format、@Percent、@Plural、@Each、@Filter、@Last、@First、@Reset、@Set、@ToAssistant、@OpenUrl、@CopyToClipboard。@OpenUrl 仅接受 HTTP(S)。需要追问时才放发送按钮。\n已确认身份的人物可用 Title(姓名)、Text(简介)、Table([\"人物资料\",\"内容\"],行)，有依据时列别名。\n分项比较示例\n```openui-lang\nroot = Col([Title(\"费用对比\"),Chart(\"bar\",[{\"name\":\"甲店\",\"price\":44},{\"name\":\"乙店\",\"price\":23}],\"name\",[\"price\"]),Caption(\"单位：元\")])\n```\n趋势示例（假设用户提供了这组温度，实际作答要替换为本轮证据）。日期作横轴，数值字段用数字，原因列表使用 ListItem：\n```openui-lang\nroot = Col([Title(\"最高气温（℃）\"),Chart(\"line\",[{\"day\":\"周一\",\"temp\":22},{\"day\":\"周二\",\"temp\":25}],\"day\",[\"temp\"]),List([ListItem(\"可能因素\",\"暖空气影响，需用同期资料核实。\")])])\n```",
+  "settings": {
+    "temperature": 0,
+    "seed": 7,
+    "context": 4096,
+    "maxOutputTokens": 768,
+    "think": false
+  },
+  "rows": [
+    {
+      "id": "shop-orders",
+      "prompt": "这家店周一、周二、周三的订单量分别为 40、55、48 单。分析一下这三天的变化。",
+      "text": "这三天的订单量呈现出**先升后降**的波动趋势。周二订单量达到峰值（55单），较周一显著增长 37.5%，随后在周三有所回落，但仍高于周一的水平。\n\n```openui-lang\nroot = Col([\n  Title(\"每日订单量分析\"),\n  Chart(\n    \"line\", \n    [\n      {\"day\": \"周一\", \"orders\": 40},\n      {\"day\": \"周二\", \"orders\": 55},\n      {\"day\": \"周三\", \"orders\": 48}\n    ], \n    \"day\", \n    [\"orders\"]\n  ),\n  Caption(\"单位：单\"),\n  Divider(),\n  List([\n    ListItem(\"周一 $\\rightarrow$ 周二\", \"订单量大幅上升 (+15单)，增长率 37.5%\"),\n    ListItem(\"周二 $\\rightarrow$ 周三\", \"订单量小幅回落 (-7单)，下降率 12.7%\"),\n    ListItem(\"整体趋势\", \"波动起伏，周二为本阶段峰值\")\n  ])\n])\n```",
+      "finish": "stop",
+      "tokens": 262,
+      "seconds": 40.832
+    },
+    {
+      "id": "domestic-series",
+      "prompt": "以下是我提供的练习数据：本地市场周一 40 元/件、周二 48 元/件，海外市场周一 12 美元/件、周二 11 美元/件。分析本地价格走势和可能原因。只使用这些数据。",
+      "text": "根据您提供的练习数据，本地市场价格在周一至周二期间呈现上涨趋势，涨幅为 20%。由于提供的数据仅包含价格数值，未包含市场环境、供需情况或政策变动等定性信息，因此无法确定具体原因，仅能列出价格波动的通用可能因素。\n\n```openui-lang\nroot = Col([\n  Title(\"本地市场价格走势\"),\n  Chart(\n    \"line\",\n    [\n      {\"day\": \"周一\", \"price\": 40},\n      {\"day\": \"周二\", \"price\": 48}\n    ],\n    \"day\",\n    [\"price\"]\n  ),\n  Caption(\"单位：元/件\"),\n  Divider(),\n  Text(\"波动分析\", weight: \"semibold\", size: \"md\"),\n  List([\n    ListItem(\n      \"价格变化\", \n      \"从 40 元上涨至 48 元，单日增长 8 元。\"\n    ),\n    ListItem(\n      \"可能因素\", \n      \"由于缺乏背景数据，上涨可能由需求增加、成本上升或供应短缺等因素驱动（需进一步核实）。\"\n    )\n  ])\n])\n```",
+      "finish": "stop",
+      "tokens": 273,
+      "seconds": 22.245
+    },
+    {
+      "id": "qualitative-drivers",
+      "prompt": "分析一下本周仓库等待时间的波动原因。本周已知分拣机停机，随后增开了临时窗口，没有每天的等待时长记录。只用我给的材料。",
+      "text": "由于缺乏每日具体的等待时长数值，无法绘制趋势图表。基于您提供的材料，本周仓库等待时间的波动由一个负面因素（导致时间增加）和一个正面因素（旨在降低时间）共同驱动。\n\n```openui-lang\nroot = Card([\n  Title(\"本周仓库等待时间波动分析\"),\n  Divider(),\n  Table([\n    \"影响因素\", \n    \"作用方向\", \n    \"证据范围\"\n  ], [\n    [\"分拣机停机\", \"↑ 增加等待时间\", \"本周已知事件\"],\n    [\"增开临时窗口\", \"↓ 降低等待时间\", \"停机后的应对措施\"]\n  ]),\n  Divider(),\n  List([\n    ListItem(\"波动逻辑\", \"分拣机停机导致处理能力下降 $\\rightarrow$ 货物积压 $\\rightarrow$ 等待时间上升\"),\n    ListItem(\"缓解机制\", \"增开临时窗口 $\\rightarrow$ 提升分拣吞吐量 $\\rightarrow$ 抵消/降低等待时间\")\n  ], \"bullet\")\n], \"outline\")\n```\n\n**结论：**\n本周等待时间的波动呈现“先升后降”或“高位波动”的潜在趋势。分拣机停机是导致等待时间增加的直接原因，而随后增开的临时窗口是用于缓解该压力的补偿措施。",
+      "finish": "stop",
+      "tokens": 293,
+      "seconds": 24.662
+    },
+    {
+      "id": "explicit-text",
+      "prompt": "这家店周一、周二、周三的订单量分别为 40、55、48 单。分析一下变化，只用纯文字。",
+      "text": "该店前三日的订单量呈现先升后降的波动趋势：周二订单量达到峰值（55单），较周一增长了 37.5%；周三则有所回落（48单），较周二下降了约 12.7%，但仍高于周一的水平。",
+      "finish": "stop",
+      "tokens": 71,
+      "seconds": 6.822
+    }
+  ],
+  "modelDigest": "6316f0629137b426c9d9b853ffc4c8209589f30ee39aebede6285096c0ff47e7"
+}

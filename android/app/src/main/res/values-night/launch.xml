@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="launch_background">#191422</color>
+    <color name="launch_wordmark">#EEE5F6</color>
+    <bool name="launch_dark_system_icons">false</bool>
+</resources>

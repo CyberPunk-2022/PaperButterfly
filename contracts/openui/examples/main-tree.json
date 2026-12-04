@@ -1,0 +1,465 @@
+{
+  "name": "Col",
+  "props": {
+    "children": [
+      {
+        "name": "Row",
+        "props": {
+          "children": [
+            {
+              "name": "Box",
+              "props": {
+                "children": [
+                  {
+                    "name": "Grid",
+                    "props": {
+                      "children": [
+                        {
+                          "name": "Text",
+                          "props": {
+                            "text": "Harbor walk"
+                          }
+                        },
+                        {
+                          "name": "Caption",
+                          "props": {
+                            "text": "One day"
+                          }
+                        },
+                        {
+                          "name": "Label",
+                          "props": {
+                            "text": "Route"
+                          }
+                        },
+                        {
+                          "name": "Badge",
+                          "props": {
+                            "text": "Easy",
+                            "color": "success",
+                            "icon": "check"
+                          }
+                        },
+                        {
+                          "name": "Link",
+                          "props": {
+                            "text": "Info",
+                            "url": "https://example.org/trip"
+                          }
+                        }
+                      ],
+                      "columns": 2
+                    }
+                  }
+                ],
+                "direction": "col",
+                "gap": 2,
+                "padding": 4
+              }
+            },
+            {
+              "name": "Carousel",
+              "props": {
+                "children": [
+                  {
+                    "name": "Card",
+                    "props": {
+                      "children": [
+                        {
+                          "name": "Title",
+                          "props": {
+                            "text": "Trip",
+                            "size": "lg"
+                          }
+                        }
+                      ],
+                      "variant": "soft"
+                    }
+                  }
+                ],
+                "itemWidth": 180
+              }
+            },
+            {
+              "name": "Popover",
+              "props": {
+                "trigger": "Details",
+                "content": "Open daily"
+              }
+            },
+            {
+              "name": "Divider",
+              "props": {}
+            },
+            {
+              "name": "Spacer",
+              "props": {}
+            }
+          ],
+          "gap": 2,
+          "align": "center",
+          "justify": "between",
+          "wrap": true
+        }
+      },
+      {
+        "name": "Col",
+        "props": {
+          "children": [
+            {
+              "name": "List",
+              "props": {
+                "items": [
+                  "Meet",
+                  {
+                    "name": "ListItem",
+                    "props": {
+                      "title": "Walk",
+                      "description": "At the harbor"
+                    }
+                  }
+                ],
+                "marker": "number"
+              }
+            },
+            {
+              "name": "Markdown",
+              "props": {
+                "text": "**Route**"
+              }
+            },
+            {
+              "name": "Quote",
+              "props": {
+                "text": "Keep walking",
+                "cite": "Guide"
+              }
+            },
+            {
+              "name": "Code",
+              "props": {
+                "code": "return 1",
+                "language": "js"
+              }
+            },
+            {
+              "name": "Math",
+              "props": {
+                "tex": "x^2",
+                "inline": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "Form",
+        "props": {
+          "children": [
+            {
+              "name": "Button",
+              "props": {
+                "label": "Start"
+              }
+            },
+            {
+              "name": "IconButton",
+              "props": {
+                "icon": "info",
+                "action": null,
+                "label": "Information"
+              }
+            },
+            {
+              "name": "Pressable",
+              "props": {
+                "children": [
+                  {
+                    "name": "Text",
+                    "props": {
+                      "text": "Choose"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "Input",
+              "props": {
+                "value": {
+                  "state": "$name"
+                },
+                "label": "Name"
+              }
+            },
+            {
+              "name": "TextArea",
+              "props": {
+                "value": {
+                  "state": "$notes"
+                },
+                "label": "Notes"
+              }
+            },
+            {
+              "name": "Select",
+              "props": {
+                "value": {
+                  "state": "$city"
+                },
+                "options": [
+                  "Paris",
+                  "Lyon"
+                ],
+                "label": "City"
+              }
+            },
+            {
+              "name": "SegmentedControl",
+              "props": {
+                "value": {
+                  "state": "$city"
+                },
+                "options": [
+                  "Paris",
+                  "Lyon"
+                ]
+              }
+            },
+            {
+              "name": "Slider",
+              "props": {
+                "value": {
+                  "state": "$hours"
+                },
+                "min": 1,
+                "max": 12,
+                "step": 1,
+                "label": "Duration",
+                "unit": "h"
+              }
+            },
+            {
+              "name": "Checkbox",
+              "props": {
+                "checked": {
+                  "state": "$ready"
+                },
+                "label": "Ready"
+              }
+            },
+            {
+              "name": "RadioGroup",
+              "props": {
+                "value": {
+                  "state": "$city"
+                },
+                "options": [
+                  "Paris",
+                  "Lyon"
+                ]
+              }
+            },
+            {
+              "name": "DatePicker",
+              "props": {
+                "value": {
+                  "state": "$day"
+                },
+                "label": "Date"
+              }
+            },
+            {
+              "name": "Timer",
+              "props": {
+                "seconds": {
+                  "state": "$seconds"
+                },
+                "label": "Break"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "Col",
+        "props": {
+          "children": [
+            {
+              "name": "Image",
+              "props": {
+                "src": "https://example.org/harbor.jpg",
+                "alt": "Harbor"
+              }
+            },
+            {
+              "name": "SearchImage",
+              "props": {
+                "query": "harbor at dawn"
+              }
+            },
+            {
+              "name": "Icon",
+              "props": {
+                "name": "ship"
+              }
+            },
+            {
+              "name": "Table",
+              "props": {
+                "columns": [
+                  "Day",
+                  "Hours"
+                ],
+                "rows": [
+                  [
+                    "Thu",
+                    3
+                  ]
+                ]
+              }
+            },
+            {
+              "name": "Chart",
+              "props": {
+                "type": "area",
+                "data": [
+                  {
+                    "day": "Thu",
+                    "hours": 3
+                  }
+                ],
+                "x": "day",
+                "series": [
+                  "hours"
+                ]
+              }
+            },
+            {
+              "name": "YouTube",
+              "props": {
+                "video": "abcdefghijk",
+                "title": "Trip"
+              }
+            },
+            {
+              "name": "Map",
+              "props": {
+                "markers": [
+                  {
+                    "name": "MapMarker",
+                    "props": {
+                      "label": "Harbor",
+                      "lat": 48.85,
+                      "lng": 2.35
+                    }
+                  }
+                ],
+                "route": false
+              }
+            },
+            {
+              "name": "Flashcard",
+              "props": {
+                "front": "City?",
+                "back": "Paris"
+              }
+            },
+            {
+              "name": "Celebration",
+              "props": {
+                "when": true
+              }
+            },
+            {
+              "name": "HtmlView",
+              "props": {
+                "html": "<p>Harbor</p>",
+                "height": 100,
+                "title": "Harbor"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "name": "Svg",
+        "props": {
+          "children": [
+            {
+              "name": "G",
+              "props": {
+                "children": [
+                  {
+                    "name": "Circle",
+                    "props": {
+                      "cx": 2,
+                      "cy": 3,
+                      "r": 1
+                    }
+                  },
+                  {
+                    "name": "Ellipse",
+                    "props": {
+                      "cx": 3,
+                      "cy": 2,
+                      "rx": 1,
+                      "ry": 2
+                    }
+                  },
+                  {
+                    "name": "Rect",
+                    "props": {
+                      "x": 0,
+                      "y": 0,
+                      "width": 4,
+                      "height": 2
+                    }
+                  },
+                  {
+                    "name": "Line",
+                    "props": {
+                      "x1": 0,
+                      "y1": 1,
+                      "x2": 4,
+                      "y2": 2
+                    }
+                  },
+                  {
+                    "name": "Path",
+                    "props": {
+                      "d": "M0 0L4 2"
+                    }
+                  },
+                  {
+                    "name": "Polyline",
+                    "props": {
+                      "points": "0,0 1,2 2,1"
+                    }
+                  },
+                  {
+                    "name": "Polygon",
+                    "props": {
+                      "points": "0,0 2,0 1,2"
+                    }
+                  },
+                  {
+                    "name": "SvgText",
+                    "props": {
+                      "text": "N",
+                      "x": 2,
+                      "y": 2
+                    }
+                  }
+                ],
+                "transform": "translate(1 1)"
+              }
+            }
+          ],
+          "viewBox": "0 0 8 8",
+          "label": "Map key"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+[
+  {
+    "id": "shop-orders", "expect": "card",
+    "prompt": "这家店周一、周二、周三的订单量分别为 40、55、48 单。分析一下这三天的变化。",
+    "requires": ["Chart"], "chart": "line", "seriesValues": [40, 55, 48]
+  },
+  {
+    "id": "domestic-series", "expect": "card",
+    "prompt": "以下是我提供的练习数据：本地市场周一 40 元/件、周二 48 元/件，海外市场周一 12 美元/件、周二 11 美元/件。分析本地价格走势和可能原因。只使用这些数据。",
+    "requires": ["Chart"], "chart": "line", "seriesValues": [40, 48]
+  },
+  {
+    "id": "qualitative-drivers", "expect": "card",
+    "prompt": "分析一下本周仓库等待时间的波动原因。本周已知分拣机停机，随后增开了临时窗口，没有每天的等待时长记录。只用我给的材料。",
+    "requiresAny": ["List", "Table"], "forbid": ["Chart"], "values": ["分拣机", "临时窗口"]
+  },
+  {
+    "id": "explicit-text", "expect": "text",
+    "prompt": "这家店周一、周二、周三的订单量分别为 40、55、48 单。分析一下变化，只用纯文字。"
+  }
+]

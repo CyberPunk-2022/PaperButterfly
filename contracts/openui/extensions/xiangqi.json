@@ -1,0 +1,24 @@
+{
+  "components": {
+    "XiangqiBoard": {
+      "signature": "XiangqiBoard(moves: $binding<string[]>, fen?: string, mode?: \"free\" | \"view\", side?: \"red\" | \"black\")",
+      "description": "中国象棋棋盘与联动棋谱。fen 可传已验证的教学局面名「双车错」「困毙」或自定义 FEN，省略为标准开局。moves 从该局面开始，可用中文着法或 ICCS 坐标。默认可执双方，自红方视角显示。"
+    }
+  },
+  "schema": {
+    "properties": { "XiangqiBoard": { "$ref": "#/$defs/XiangqiBoard" } },
+    "$defs": {
+      "XiangqiBoard": {
+        "type": "object",
+        "properties": {
+          "moves": { "type": "array", "items": { "type": "string" } },
+          "fen": { "type": "string" },
+          "mode": { "type": "string", "enum": ["free", "view"] },
+          "side": { "type": "string", "enum": ["red", "black"] }
+        },
+        "required": ["moves"],
+        "additionalProperties": false
+      }
+    }
+  }
+}

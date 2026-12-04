@@ -1,0 +1,102 @@
+[
+  {
+    "name": "closed trailing separators",
+    "body": "root = Col([Text(\"行程\"),],)",
+    "summary": "行程"
+  },
+  {
+    "name": "quoted literal with punctuation",
+    "body": "root = Text('张三说 \"到站了\", ]')",
+    "summary": "张三说 \"到站了\", ]"
+  },
+  {
+    "name": "decimal and quoted keys",
+    "body": "root = Chart('bar',[{'车站':'南站','时长':.5,},], '车站',['时长',],)",
+    "summary": "南站 · 时长 0.5"
+  },
+  {
+    "name": "untouched double quoted text",
+    "body": "root = Text(\"Don't change .5, ] or '北京'\")",
+    "summary": "Don't change .5, ] or '北京'"
+  },
+  {
+    "name": "finished program missing fence",
+    "body": "root = Col([Text(\"完成\")])",
+    "summary": "完成"
+  },
+  {
+    "name": "truncated component",
+    "body": "root = Col([Text(\"旅行\")",
+    "summary": null
+  },
+  {
+    "name": "truncated literal",
+    "body": "root = Text('行程",
+    "summary": null
+  },
+  {
+    "name": "ambiguous unit",
+    "body": "root = Slider($v,0,10元)\n$v = 1",
+    "summary": null
+  },
+  {
+    "name": "unknown component",
+    "body": "root = UnknownCard('行程')",
+    "summary": null
+  },
+  {
+    "name": "unregistered action",
+    "body": "root = Button('执行',@Run('anything'))",
+    "summary": null
+  },
+  {
+    "name": "prose following program",
+    "body": "root = Text(\"旅行\")\n这里还有正文。",
+    "summary": null
+  },
+  {
+    "name": "ignored suffix",
+    "body": "root = Text(\"旅行\") extra",
+    "summary": null
+  },
+  {
+    "name": "ambiguous missing argument",
+    "body": "root = Col([Text('旅行'),,])",
+    "summary": null
+  },
+  {
+    "name": "wrapped expression and a separate binding",
+    "body": "root = Col([\n  Input($n, \"人数\", \"number\"),\n  Text(\"人数 \" + $n),\n])\n$n = 2",
+    "summary": "人数\n2\n人数 2"
+  },
+  {
+    "name": "unedited Gemma train timetable",
+    "body": "root = Card([\n  Title(\"班车对比\", size: \"lg\"),\n  Table([\n    \"班次名称\", \n    \"出发时间\", \n    \"状态\"\n  ], [\n    [\"海风号\", \"09:20\", Badge(\"早班\", color: \"info\")],\n    [\"山野号\", \"14:35\", Badge(\"午后班\", color: \"warning\")]\n  ])\n], padding: 20)",
+    "summary": "班车对比\n早班\n午后班\n班次名称 · 出发时间 · 状态\n海风号 · 09:20 · 早班\n山野号 · 14:35 · 午后班"
+  },
+  {
+    "name": "ignored separator",
+    "body": "root = Text(\"班车\"), Text(\"下班车\")",
+    "summary": null
+  },
+  {
+    "name": "orphaned colon",
+    "body": "root = Text(\"班车\"): 0",
+    "summary": null
+  },
+  {
+    "name": "unexpected call suffix",
+    "body": "root = Text(\"班车\")()",
+    "summary": null
+  },
+  {
+    "name": "missing optional argument",
+    "body": "root = Text(\"班车\",,)",
+    "summary": null
+  },
+  {
+    "name": "unedited Gemma English flashcard",
+    "body": "root = Col([\n  Flashcard(\n    front = Row([Icon(\"apple\"), Text(\"apple\")], align = \"center\", justify = \"center\", gap = 8),\n    back = Row([Text(\"苹果\", size = \"lg\", weight = \"semibold\")], align = \"center\", justify = \"center\"),\n    hint = \"常见水果\"\n  )\n])",
+    "summary": "apple\n苹果"
+  }
+]

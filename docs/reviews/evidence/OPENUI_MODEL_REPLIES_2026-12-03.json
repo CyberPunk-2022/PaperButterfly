@@ -1,0 +1,352 @@
+[
+  {
+    "model": "gemma4:31b",
+    "promptSha256": "1116657c8668ee9d163cd91366bd0652762bdb1571a8da5637f3851d86f3142c",
+    "settings": {
+      "temperature": 0,
+      "seed": 7,
+      "context": 4096,
+      "maxOutputTokens": 768,
+      "think": false
+    },
+    "rows": [
+      {
+        "id": "trip-budget",
+        "prompt": "给三人做一张新版行程预算卡。门票每人 40 元，餐费每人 60 元，展示总额和人均金额。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Title(\"行程预算清单\", \"lg\"),\n    Badge(\"3人同行\", \"info\")\n  ], \"between\"),\n  Divider(),\n  Table([\n    \"项目\", \"单价/人\", \"小计\"\n  ], [\n    [\"门票\", \"40\", \"120\"],\n    [\"餐费\", \"60\", \"180\"]\n  ]),\n  Divider(),\n  Col([\n    Row([\n      Text(\"人均金额\", \"md\", \"neutral\"),\n      Text(\"100\", \"lg\", \"primary\", \"semibold\")\n    ], \"between\"),\n    Row([\n      Text(\"预算总额\", \"lg\", \"neutral\", \"semibold\"),\n      Text(\"300\", \"xl\", \"primary\", \"semibold\")\n    ], \"between\")\n  ], 8)\n], 16)\n```\n\n总预算 300 元，人均 100 元。",
+        "finish": "stop",
+        "tokens": 227,
+        "seconds": 19.796
+      },
+      {
+        "id": "train-table",
+        "prompt": "请用表格卡对比两班车：海风号 09:20 出发，山野号 14:35 出发。",
+        "text": "```openui-lang\nroot = Card([\n  Title(\"班车对比\", size: \"lg\"),\n  Table([\n    \"班次名称\", \n    \"出发时间\", \n    \"状态\"\n  ], [\n    [\"海风号\", \"09:20\", Badge(\"早班\", color: \"info\")],\n    [\"山野号\", \"14:35\", Badge(\"午后班\", color: \"warning\")]\n  ])\n], padding: 20)\n```\n\n海风号适合早起出发，山野号则适合午后从容启程。",
+        "finish": "stop",
+        "tokens": 135,
+        "seconds": 11.916
+      },
+      {
+        "id": "museum-timeline",
+        "prompt": "给我一张按顺序排列的博物馆行程卡，用时间线列表展示 09:00 入馆、10:30 看化石、12:00 午餐。",
+        "text": "```openui-lang\nroot = Card([\n  Title(\"博物馆参观行程\", size: \"lg\"),\n  Divider(),\n  List([\n    ListItem(title: \"09:00 入馆\", description: \"办理入场手续，领取参观指南\", marker: \"🕒\"),\n    ListItem(title: \"10:30 看化石\", description: \"前往自然历史展厅，重点参观恐龙化石区\", marker: \"🦴\"),\n    ListItem(title: \"12:00 午餐\", description: \"在博物馆餐厅或周边休息用餐\", marker: \"🍴\")\n  ], timeline: true)\n], padding: 20, variant: \"outline\")\n```\n\n行程已按时间顺序排列，建议提前预约门票。",
+        "finish": "stop",
+        "tokens": 169,
+        "seconds": 14.553
+      },
+      {
+        "id": "language-review",
+        "prompt": "用一个能点开翻面的复习卡考我英语。正面写 apple，背面写苹果。",
+        "text": "```openui-lang\nroot = Col([\n  Flashcard(\n    front = Row([Icon(\"apple\"), Text(\"apple\")], align = \"center\", justify = \"center\", gap = 8),\n    back = Row([Text(\"苹果\", size = \"lg\", weight = \"semibold\")], align = \"center\", justify = \"center\"),\n    hint = \"常见水果\"\n  )\n])\n```",
+        "finish": "stop",
+        "tokens": 90,
+        "seconds": 7.882
+      },
+      {
+        "id": "forecast-trend",
+        "prompt": "用一张折线图卡呈现海口周一至周三的气温，依次为 26、28、27 摄氏度。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Icon(\"thermometer\", \"lg\", \"primary\"),\n    Title(\"海口气温趋势\", \"md\")\n  ], align: \"center\", gap: 8),\n  Spacer(),\n  Chart(\n    \"line\", \n    [\n      {\"day\": \"周一\", \"temp\": 26},\n      {\"day\": \"周二\", \"temp\": 28},\n      {\"day\": \"周三\", \"temp\": 27}\n    ], \n    \"day\", \n    [\"temp\"], \n    \"number\", \n    false, \n    200\n  ),\n  Caption(\"单位：摄氏度 (℃)\")\n], gap: 16)\n```\n\n海口周一至周三气温呈现先升后降的趋势。",
+        "finish": "stop",
+        "tokens": 194,
+        "seconds": 16.817
+      },
+      {
+        "id": "trail-kit",
+        "prompt": "给我一张可勾选的徒步清单，必须有「水」「地图」「雨衣」，默认都没勾选。",
+        "text": "```openui-lang\nroot = Card([\n  Title(\"徒步装备清单\", size: \"lg\"),\n  Divider(),\n  Form([\n    Checkbox(checked: $water, label: \"水 (充足的饮用水)\"),\n    Checkbox(checked: $map, label: \"地图 (离线地图/纸质地图)\"),\n    Checkbox(checked: $raincoat, label: \"雨衣 (防风防水)\"),\n    Checkbox(checked: $food, label: \"高能量零食\"),\n    Checkbox(checked: $firstaid, label: \"急救包\"),\n    Checkbox(checked: $light, label: \"头灯/手电筒\"),\n    Checkbox(checked: $shoes, label: \"徒步鞋/登山鞋\"),\n    Checkbox(checked: $power, label: \"充电宝\")\n  ])\n], padding: 20, variant: \"outline\")\n\n$water = false\n$map = false\n$raincoat = false\n$food = false\n$firstaid = false\n$light = false\n$shoes = false\n$power = false\n```\n\n请确保在出发前仔细检查所有必需品。",
+        "finish": "stop",
+        "tokens": 256,
+        "seconds": 22.369
+      },
+      {
+        "id": "code-note",
+        "prompt": "做一张 Python 代码学习卡，标题是「打招呼」，用代码块显示 print(\"你好\")。",
+        "text": "```openui-lang\nroot = Card([\n  Col([\n    Row([\n      Icon(\"code\", \"lg\", \"primary\"),\n      Title(\"打招呼\", \"lg\")\n    ], \"sm\", \"center\"),\n    Divider(),\n    Text(\"使用 print() 函数可以在控制台输出文本内容。\"),\n    Code('print(\"你好\")', \"python\"),\n    Badge(\"入门\", \"info\")\n  ], \"md\")\n], variant: \"outline\", padding: 20)\n```",
+        "finish": "stop",
+        "tokens": 111,
+        "seconds": 9.791
+      },
+      {
+        "id": "event-status",
+        "prompt": "用一张卡展示活动状态：晨跑「已确认」，夜跑「待定」。用徽标区分两种状态。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Text(\"晨跑\", weight: \"semibold\"),\n    Badge(\"已确认\", color: \"success\", icon: \"check\")\n  ], justify: \"between\"),\n  Row([\n    Text(\"夜跑\", weight: \"semibold\"),\n    Badge(\"待定\", color: \"warning\", icon: \"clock\")\n  ], justify: \"between\")\n], gap: 12, padding: 16, variant: \"outline\")\n```",
+        "finish": "stop",
+        "tokens": 114,
+        "seconds": 10.072
+      },
+      {
+        "id": "help-popover",
+        "prompt": "做个可点开说明的帮助卡。入口写「为什么要备份」，打开后显示「防止数据丢失」。",
+        "text": "```openui-lang\nroot = Popover(\n  trigger = Row([\n    Icon(\"help-circle\", \"sm\", \"primary\"),\n    Text(\"为什么要备份\", weight: \"medium\")\n  ], gap: 4),\n  content = Col([\n    Text(\"防止数据丢失\", weight: \"semibold\", color: \"primary\"),\n    Text(\"定期备份可以确保在设备损坏、误删或系统崩溃时，能够快速恢复重要数据。\", size: \"sm\")\n  ], gap: 8)\n)\n```",
+        "finish": "stop",
+        "tokens": 118,
+        "seconds": 10.895
+      },
+      {
+        "id": "savings-years",
+        "prompt": "请做一个可交互的储蓄卡。初始存款 10000 元，每年年底存 2000 元，年利率为零。用滑块调整 1 到 10 年，默认 3 年，同时展示期末余额和随年份变化的图表。",
+        "text": "```openui-lang\n$years = 3\n$initial = 10000\n$annual = 2000\n\nroot = Col([\n  Card([\n    Col([\n      Row([\n        Icon(\"wallet\", \"lg\", \"primary\"),\n        Title(\"个人储蓄计划\", \"lg\")\n      ], \"between\"),\n      Divider(),\n      Row([\n        Text(\"初始存款: \"),\n        Text(10000, weight: \"semibold\")\n      ], \"between\"),\n      Row([\n        Text(\"每年定存: \"),\n        Text(2000, weight: \"semibold\")\n      ], \"between\"),\n      Row([\n        Text(\"年利率: \"),\n        Badge(\"0%\", \"neutral\")\n      ], \"between\"),\n      Divider(),\n      Slider(\n        value: $years,\n        min: 1,\n        max: 10,\n        step: 1,\n        label: \"储蓄年限\",\n        unit: \"年\"\n      ),\n      Row([\n        Text(\"期末总余额\", size: \"sm\", color: \"neutral\"),\n        Text(\n          @Format($initial + ($annual * $years), \"currency\"), \n          size: \"xl\", \n          weight: \"bold\", \n          color: \"primary\"\n        )\n      ], \"between\")\n    ], gap: 16)\n  ], variant: \"soft\"),\n  \n  Card([\n    Col([\n      Title(\"资产增长趋势\", \"sm\"),\n      Chart(\n        \"area\",\n        @Range(0, $years, 1).map(y => ({\n          \"year\": (y + 1) + \"年\",\n          \"balance\": $initial + ($annual * (y + 1))\n        })),\n        \"year\",\n        [\"balance\"],\n        \"number\",\n        false,\n        200\n      ),\n      Caption(\"注：计算基于年终存款，不计复利\")\n    ], gap: 12)\n  ])\n], gap: 16)\n```\n\n结论：在零利率环境下，期末余额 = 初始存款 + (年存款 × 年限)。",
+        "finish": "stop",
+        "tokens": 498,
+        "seconds": 45.574
+      },
+      {
+        "id": "trip-form",
+        "prompt": "用一张可提交的表单收集旅行人数。人数默认为 2，必填，限制为 1 到 10。点击“提交人数”后继续对话。",
+        "text": "```openui-lang\n$count = 2\n\nroot = Card([\n  Col([\n    Title(\"旅行人数统计\", \"md\"),\n    Form([\n      Input(\n        value: $count, \n        label: \"请选择出行人数\", \n        type: \"number\", \n        placeholder: \"1-10\", \n        rules: { required: true, min: 1, max: 10 }\n      ),\n      Button(\n        label: \"提交人数\", \n        action: @ToAssistant, \n        variant: \"solid\", \n        color: \"primary\", \n        block: true\n      )\n    ], 16)\n  ], 16)\n], variant: \"outline\", padding: 24)\n```",
+        "finish": "stop",
+        "tokens": 176,
+        "seconds": 18.147
+      },
+      {
+        "id": "trip-donut",
+        "prompt": "交通花费 40 元、住宿花费 60 元，用环形图呈现百分比，图下放一个“解释占比”按钮。",
+        "text": "```openui-lang\nroot = Col([\n  Title(\"交通与住宿花费占比\", size: \"lg\"),\n  Chart(\n    type: \"donut\",\n    data: [\n      { \"category\": \"交通\", \"value\": 40 },\n      { \"category\": \"住宿\", \"value\": 60 }\n    ],\n    series: [\"value\"],\n    format: \"percent\"\n  ),\n  Button(\n    label: \"解释占比\",\n    action: \"@ToAssistant('请帮我分析一下交通和住宿的费用占比情况')\"\n  )\n], align: \"center\", gap: 20)\n```\n\n交通与住宿的总花费为 100 元，住宿占比 60%，交通占比 40%。",
+        "finish": "stop",
+        "tokens": 170,
+        "seconds": 17.135
+      },
+      {
+        "id": "unit",
+        "prompt": "1000米等于多少公里？只给结果。",
+        "text": "1公里",
+        "finish": "stop",
+        "tokens": 3,
+        "seconds": 1.253
+      },
+      {
+        "id": "translation",
+        "prompt": "把「明天见」翻译成英语。",
+        "text": "See you tomorrow.",
+        "finish": "stop",
+        "tokens": 5,
+        "seconds": 0.732
+      },
+      {
+        "id": "definition",
+        "prompt": "缓存是什么意思？一句话。",
+        "text": "缓存是指为了提高数据访问速度，将频繁使用的数据暂时存储在速度更快但容量较小的存储介质中的机制。",
+        "finish": "stop",
+        "tokens": 28,
+        "seconds": 2.826
+      },
+      {
+        "id": "plain-list",
+        "prompt": "列出三种颜色。只要普通 Markdown 列表，不要卡片。",
+        "text": "- 红色\n- 蓝色\n- 绿色",
+        "finish": "stop",
+        "tokens": 12,
+        "seconds": 1.602
+      },
+      {
+        "id": "arithmetic",
+        "prompt": "12 加 6 等于多少？只写数字。",
+        "text": "18",
+        "finish": "stop",
+        "tokens": 3,
+        "seconds": 0.823
+      },
+      {
+        "id": "rewrite",
+        "prompt": "把「请尽快回复」改得更客气，只给我一句正文。",
+        "text": "期待您的回复，辛苦了。",
+        "finish": "stop",
+        "tokens": 8,
+        "seconds": 1.238
+      },
+      {
+        "id": "code-example",
+        "prompt": "用普通 Markdown 代码块展示一行打印 hello 的 Python 代码，不要交互卡。",
+        "text": "```python\nprint(\"hello\")\n```",
+        "finish": "stop",
+        "tokens": 10,
+        "seconds": 1.386
+      },
+      {
+        "id": "short-answer",
+        "prompt": "用两句话解释为什么秋天的白天会变短，不需要图表。",
+        "text": "秋天白天变短是因为地球绕太阳公转且地轴倾斜，导致北半球在此时逐渐向太阳背离。这使得北半球接收到的阳光时间减少，昼长夜短。",
+        "finish": "stop",
+        "tokens": 46,
+        "seconds": 4.962
+      }
+    ],
+    "modelDigest": "6316f0629137b426c9d9b853ffc4c8209589f30ee39aebede6285096c0ff47e7",
+    "systemPrompt": "生成式界面。结构化对比、预算、行程、复习或调参可给一张卡和一句结论。定义、单值、翻译、只要清单或指定纯文字时直接回答。\n将卡片放进独立的 ```openui-lang 围栏，结束行单独写 ```。首行 root = Col([...]) 或 Card([...])。每行一条赋值，使用位置参数；省略中间参数写 null。字符串和对象键用双引号。数字不带单位或千分位。状态另行声明，如 $n = 2。\n组件目录（? 可省略，Node 为组件，Color 为主题色或 CSS 色）：\nCol(children:Node[],gap?:number,align?:\"start\"|\"center\"|\"end\"|\"stretch\")\nRow(children:Node[],gap?:number,align?:\"start\"|\"center\"|\"end\"|\"stretch\",justify?:\"start\"|\"center\"|\"end\"|\"between\",wrap?:boolean)\nCard(children:Node[],variant?:\"outline\"|\"soft\",gap?:number,padding?:number)\nGrid(children:Node[],columns?:number,minChildWidth?:number,gap?:number)\nCarousel(children:Node[],itemWidth?:number,gap?:number)\nPopover(trigger:string|Node[],content:string|Node[])\nDivider()\nSpacer()\nTitle(text:string,size?:\"sm\"|\"md\"|\"lg\"|\"xl\"|\"2xl\"|\"3xl\",color?:Color)\nText(text:string|Node[],size?:\"xs\"|\"sm\"|\"md\"|\"lg\",color?:Color,weight?:\"normal\"|\"medium\"|\"semibold\",italic?:boolean,lineThrough?:boolean,tabularNums?:boolean,maxLines?:number)\nCaption(text:string,color?:Color)\nLabel(text:string)\nBadge(text:string,color?:\"neutral\"|\"info\"|\"success\"|\"warning\"|\"danger\"|\"purple\"|\"pink\",icon?:string)\nList(items:(string|ListItem)[],marker?:\"bullet\"|\"number\"|\"none\",timeline?:boolean)\nListItem(title:string,description?:string,marker?:string,children?:Node[])\nQuote(text:string,cite?:string)\nCode(code:string,language?:string)\nMarkdown(text:string)\nFlashcard(front:string|Node[],back:string|Node[],hint?:string)\nTable(columns:string[],rows:any[][])\nChart(type:\"bar\"|\"line\"|\"area\"|\"pie\"|\"donut\"|\"scatter\",data:Record<string,string|number>[],x?:string,series?:string[],format?:\"number\"|\"percent\",stacked?:boolean,height?:number)\nIcon(name:string,size?:\"sm\"|\"md\"|\"lg\"|\"xl\",color?:Color)\nSlider(value:$binding<number>,min:number,max:number,step?:number,label?:string,unit?:string,marks?:{value:number,label:string}[])\nCheckbox(checked:$binding<boolean>,label:string,lineThrough?:boolean,rules?:Rules)\nInput(value:$binding<string|number>,label?:string,type?:\"text\"|\"number\",placeholder?:string,rules?:Rules)\nTextArea(value:$binding<string>,label?:string,placeholder?:string,rows?:number,rules?:Rules)\nSelect(value:$binding<string>,options:(string|{value:string,label:string})[],label?:string,placeholder?:string,rules?:Rules)\nRadioGroup(value:$binding<string>,options:(string|{value:string,label:string,description?:string})[],label?:string,variant?:\"list\"|\"pills\"|\"cards\",rules?:Rules)\nSegmentedControl(value:$binding<string>,options:(string|{value:string,label:string})[],block?:boolean)\nButton(label:string,action?:ActionExpression,variant?:\"solid\"|\"outline\"|\"soft\"|\"ghost\",color?:\"primary\"|\"danger\"|\"success\",size?:\"sm\"|\"md\"|\"lg\",icon?:string,disabled?:boolean,block?:boolean)\nForm(children:Node[])\nText 可混排文字与行内组件，Table 单元格可放组件。Chart 最多 64 行、4 系列；饼图与环形图用 percent 显示占比，scatter 用数值横轴，bar/area 支持 stacked。\nInput 的 number 类型绑定数字。Button 缺省动作时，点击将按钮文字发给助手；Form 校验后随消息附字段。Rules 可用 required/email/url/numeric/min/max/minLength/maxLength/pattern。\n函数与点击动作：@Range、@Pow、@Format、@Percent、@Plural、@Each、@Filter、@Last、@First、@Reset、@Set、@ToAssistant、@OpenUrl、@CopyToClipboard。@OpenUrl 仅接受 HTTP(S)。需要追问时才放发送按钮。\n已确认身份的人物可用 Title(姓名)、Text(简介)、Table([\"人物资料\",\"内容\"],行)，有依据时列别名。\n示例\n```openui-lang\nroot = Col([Title(\"费用对比\"),Chart(\"bar\",[{\"name\":\"甲店\",\"price\":44},{\"name\":\"乙店\",\"price\":23}],\"name\",[\"price\"]),Caption(\"单位：元\")])\n```"
+  },
+  {
+    "model": "nexusriot/gemma-4-abliterated:31b",
+    "promptSha256": "1116657c8668ee9d163cd91366bd0652762bdb1571a8da5637f3851d86f3142c",
+    "settings": {
+      "temperature": 0,
+      "seed": 7,
+      "context": 4096,
+      "maxOutputTokens": 768,
+      "think": false
+    },
+    "rows": [
+      {
+        "id": "trip-budget",
+        "prompt": "给三人做一张新版行程预算卡。门票每人 40 元，餐费每人 60 元，展示总额和人均金额。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Icon(\"wallet\", \"lg\", \"primary\"),\n    Title(\"新版行程预算\", \"lg\")\n  ], \"between\"),\n  Divider(),\n  Col([\n    Row([\n      Text(\"门票\"),\n      Text(\"40 × 3\"),\n      Text(\"120\", \"semibold\")\n    ], \"between\"),\n    Row([\n      Text(\"餐费\"),\n      Text(\"60 × 3\"),\n      Text(\"180\", \"semibold\")\n    ], \"between\"),\n  ], gap: 8),\n  Divider(),\n  Col([\n    Row([\n      Text(\"总预算\", \"md\", \"neutral\"),\n      Text(\"300\", \"xl\", \"primary\", \"semibold\")\n    ], \"between\"),\n    Row([\n      Text(\"人均金额\", \"md\", \"neutral\"),\n      Badge(\"100 / 人\", \"success\")\n    ], \"between\"),\n  ], gap: 12)\n], variant: \"soft\", padding: 20)\n```\n\n**结论：** 总预算 300 元，人均 100 元。",
+        "finish": "stop",
+        "tokens": 267,
+        "seconds": 33.716
+      },
+      {
+        "id": "train-table",
+        "prompt": "请用表格卡对比两班车：海风号 09:20 出发，山野号 14:35 出发。",
+        "text": "```openui-lang\nroot = Card([\n  Title(\"班车对比\", size: \"lg\"),\n  Table([\n    \"班次名称\", \"出发时间\", \"状态\", \"建议人群\"\n  ], [\n    [\"海风号\", \"09:20\", Badge(\"早班\", color: \"info\"), \"早起者 / 追求效率\"],\n    [\"山野号\", \"14:35\", Badge(\"午后\", color: \"success\"), \"慢节奏 / 睡饱出发\"]\n  ])\n], variant: \"outline\", gap: 16)\n```\n\n**结论：** 若需在目的地度过完整的一天请选 **海风号**；若需在出发地处理完上午事务请选 **山野号**。",
+        "finish": "stop",
+        "tokens": 173,
+        "seconds": 15.053
+      },
+      {
+        "id": "museum-timeline",
+        "prompt": "给我一张按顺序排列的博物馆行程卡，用时间线列表展示 09:00 入馆、10:30 看化石、12:00 午餐。",
+        "text": "```openui-lang\nroot = Card([\n  Title(\"博物馆参观行程\", size: \"lg\"),\n  Divider(),\n  List([\n    ListItem(\"09:00\", \"入馆办理\", marker: \"🕒\"),\n    ListItem(\"10:30\", \"化石展厅参观\", marker: \"🦖\"),\n    ListItem(\"12:00\", \"午餐休息\", marker: \"🍱\")\n  ], timeline: true)\n], padding: 20, variant: \"outline\")\n```",
+        "finish": "stop",
+        "tokens": 116,
+        "seconds": 10.284
+      },
+      {
+        "id": "language-review",
+        "prompt": "用一个能点开翻面的复习卡考我英语。正面写 apple，背面写苹果。",
+        "text": "```openui-lang\nroot = Flashcard(\n  front = Row([Icon(\"apple\"), Text(\"apple\")], align = \"center\", gap = 8),\n  back = Row([Text(\"苹果\")], align = \"center\"),\n  hint = \"常见水果\"\n)\n```",
+        "finish": "stop",
+        "tokens": 63,
+        "seconds": 5.779
+      },
+      {
+        "id": "forecast-trend",
+        "prompt": "用一张折线图卡呈现海口周一至周三的气温，依次为 26、28、27 摄氏度。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Icon(\"thermometer\", \"lg\", \"primary\"),\n    Title(\"海口气温趋势\", \"md\")\n  ], align: \"center\", gap: 8),\n  Spacer(),\n  Chart(\n    \"line\", \n    [\n      {\"day\": \"周一\", \"temp\": 26}, \n      {\"day\": \"周二\", \"temp\": 28}, \n      {\"day\": \"周三\", \"temp\": 27}\n    ], \n    \"day\", \n    [\"temp\"], \n    \"number\", \n    null, \n    150\n  ),\n  Caption(\"单位：摄氏度 (℃)\")\n], gap: 16)\n```\n\n气温在周二达到峰值 28℃ 后略有回落。",
+        "finish": "stop",
+        "tokens": 197,
+        "seconds": 17.169
+      },
+      {
+        "id": "trail-kit",
+        "prompt": "给我一张可勾选的徒步清单，必须有「水」「地图」「雨衣」，默认都没勾选。",
+        "text": "```openui-lang\nroot = Card([\n  Title(\"徒步装备清单\", size: \"lg\"),\n  Divider(),\n  Form([\n    Checkbox(checked: $water, label: \"水\", rules: \"required\"),\n    Checkbox(checked: $map, label: \"地图\", rules: \"required\"),\n    Checkbox(checked: $raincoat, label: \"雨衣\", rules: \"required\"),\n    Checkbox(checked: $food, label: \"高能食物\"),\n    Checkbox(checked: $firstaid, label: \"急救包\"),\n    Checkbox(checked: $powerbank, label: \"充电宝\"),\n    Checkbox(checked: $flashlight, label: \"头灯/手电筒\"),\n    Checkbox(checked: $shoes, label: \"徒步鞋/登山鞋\")\n  ]),\n  Spacer(),\n  Button(label: \"确认出发\", variant: \"solid\", block: true, icon: \"check\")\n], padding: 20, gap: 16)\n```\n\n**结论：** 核心三件套（水、地图、雨衣）已设为必填项，其余为建议携带。",
+        "finish": "stop",
+        "tokens": 256,
+        "seconds": 21.477
+      },
+      {
+        "id": "code-note",
+        "prompt": "做一张 Python 代码学习卡，标题是「打招呼」，用代码块显示 print(\"你好\")。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Icon(\"message-circle\", \"lg\", \"primary\"),\n    Title(\"打招呼\", \"lg\")\n  ], align: \"center\", gap: 8),\n  Divider(),\n  Col([\n    Text(\"使用 print() 函数在控制台输出文本\", size: \"sm\", color: \"neutral\"),\n    Code(\"print(\\\"你好\\\")\", \"python\")\n  ], gap: 12),\n  Badge(\"入门级\", \"info\")\n], variant: \"outline\", padding: 16, gap: 16)\n```",
+        "finish": "stop",
+        "tokens": 137,
+        "seconds": 11.43
+      },
+      {
+        "id": "event-status",
+        "prompt": "用一张卡展示活动状态：晨跑「已确认」，夜跑「待定」。用徽标区分两种状态。",
+        "text": "```openui-lang\nroot = Card([\n  Row([\n    Text(\"晨跑\", weight: \"semibold\"),\n    Badge(\"已确认\", color: \"success\", icon: \"check\")\n  ], justify: \"between\"),\n  Row([\n    Text(\"夜跑\", weight: \"semibold\"),\n    Badge(\"待定\", color: \"warning\", icon: \"clock\")\n  ], justify: \"between\")\n], gap: 12, variant: \"outline\")\n```",
+        "finish": "stop",
+        "tokens": 108,
+        "seconds": 9.111
+      },
+      {
+        "id": "help-popover",
+        "prompt": "做个可点开说明的帮助卡。入口写「为什么要备份」，打开后显示「防止数据丢失」。",
+        "text": "```openui-lang\nroot = Popover(\n  trigger = Row([\n    Icon(\"help-circle\", \"sm\", \"primary\"),\n    Text(\"为什么要备份\", weight: \"medium\")\n  ], gap: 4),\n  content = Col([\n    Text(\"防止数据丢失\", weight: \"semibold\", size: \"md\"),\n    Text(\"通过定期备份，您可以在设备损坏、误删或系统崩溃时快速恢复数据。\", size: \"sm\", color: \"neutral\")\n  ], gap: 8)\n)\n```",
+        "finish": "stop",
+        "tokens": 121,
+        "seconds": 10.063
+      },
+      {
+        "id": "savings-years",
+        "prompt": "请做一个可交互的储蓄卡。初始存款 10000 元，每年年底存 2000 元，年利率为零。用滑块调整 1 到 10 年，默认 3 年，同时展示期末余额和随年份变化的图表。",
+        "text": "```openui-lang\n$years = 3\n$initial = 10000\n$annual = 2000\n\nroot = Col([\n  Card([\n    Col([\n      Row([\n        Icon(\"wallet\", \"xl\", \"primary\"),\n        Title(\"个人储蓄计划\", \"lg\")\n      ], \"between\"),\n      Divider(),\n      Row([\n        Col([\n          Text(\"期末总余额\", \"sm\", \"neutral\"),\n          Text(\"@Format($initial + $years * $annual, 'currency')\", \"2xl\", \"primary\", \"semibold\")\n        ]),\n        Col([\n          Text(\"累计年数\", \"sm\", \"neutral\"),\n          Text(\"@Plural($years, '年')\", \"2xl\", \"neutral\", \"semibold\")\n        ])\n      ], \"between\"),\n      Spacer(),\n      Slider(\n        value: $years,\n        min: 1,\n        max: 10,\n        step: 1,\n        label: \"调整储蓄年限\",\n        unit: \"年\"\n      )\n    ], 16)\n  ]),\n  Card([\n    Col([\n      Title(\"资产增长趋势\", \"md\"),\n      Chart(\n        \"area\",\n        @Range(0, $years, (i) => ({\n          \"year\": (i + 1) + \"年\",\n          \"balance\": $initial + (i + 1) * $annual\n        })),\n        \"year\",\n        [\"balance\"],\n        \"number\",\n        false,\n        200\n      ),\n      Caption(\"注：年利率 0%，每年年底固定存入 2000 元\")\n    ], 16)\n  ])\n], 16)\n```\n\n结论：在零利率环境下，期末余额 = 初始存款 + (年限 × 每年存款额)。",
+        "finish": "stop",
+        "tokens": 424,
+        "seconds": 34.435
+      },
+      {
+        "id": "trip-form",
+        "prompt": "用一张可提交的表单收集旅行人数。人数默认为 2，必填，限制为 1 到 10。点击“提交人数”后继续对话。",
+        "text": "```openui-lang\nroot = Form([\n  Card([\n    Col([\n      Title(\"旅行人数统计\", \"md\"),\n      Spacer(),\n      Input(\n        $count, \n        \"出行人数\", \n        \"number\", \n        \"请输入 1-10 之间的数字\", \n        { required: true, min: 1, max: 10 }\n      ),\n      Spacer(),\n      Button(\"提交人数\", @ToAssistant, \"solid\", \"primary\", \"md\", \"user-group\", block: true)\n    ], gap: 16)\n  ], variant: \"outline\")\n])\n```\n\n**结论**：请在上方表单中输入人数并提交，我将根据人数为您规划后续行程。",
+        "finish": "stop",
+        "tokens": 171,
+        "seconds": 15.995
+      },
+      {
+        "id": "trip-donut",
+        "prompt": "交通花费 40 元、住宿花费 60 元，用环形图呈现百分比，图下放一个“解释占比”按钮。",
+        "text": "```openui-lang\nroot = Col([\n  Title(\"交通与住宿花费占比\", size: \"lg\", align: \"center\"),\n  Chart(\n    type: \"donut\",\n    data: [\n      {\"category\": \"交通\", \"value\": 40},\n      {\"category\": \"住宿\", \"value\": 60}\n    ],\n    format: \"percent\"\n  ),\n  Button(\n    label: \"解释占比\",\n    action: \"@ToAssistant\",\n    variant: \"soft\",\n    block: true,\n    icon: \"help-circle\"\n  )\n], gap: 20, align: \"center\")\n```",
+        "finish": "stop",
+        "tokens": 150,
+        "seconds": 14
+      },
+      {
+        "id": "unit",
+        "prompt": "1000米等于多少公里？只给结果。",
+        "text": "1公里",
+        "finish": "stop",
+        "tokens": 3,
+        "seconds": 0.764
+      },
+      {
+        "id": "translation",
+        "prompt": "把「明天见」翻译成英语。",
+        "text": "See you tomorrow.",
+        "finish": "stop",
+        "tokens": 5,
+        "seconds": 0.686
+      },
+      {
+        "id": "definition",
+        "prompt": "缓存是什么意思？一句话。",
+        "text": "缓存是指用较快但较小的存储介质来暂存频繁访问的数据，以减少重复读取慢速主存储的时间，从而提高系统响应速度。",
+        "finish": "stop",
+        "tokens": 35,
+        "seconds": 3.022
+      },
+      {
+        "id": "plain-list",
+        "prompt": "列出三种颜色。只要普通 Markdown 列表，不要卡片。",
+        "text": "- 红色\n- 绿色\n- 蓝色",
+        "finish": "stop",
+        "tokens": 12,
+        "seconds": 1.427
+      },
+      {
+        "id": "arithmetic",
+        "prompt": "12 加 6 等于多少？只写数字。",
+        "text": "18",
+        "finish": "stop",
+        "tokens": 3,
+        "seconds": 0.689
+      },
+      {
+        "id": "rewrite",
+        "prompt": "把「请尽快回复」改得更客气，只给我一句正文。",
+        "text": "期待您的回复，辛苦了。",
+        "finish": "stop",
+        "tokens": 8,
+        "seconds": 1.078
+      },
+      {
+        "id": "code-example",
+        "prompt": "用普通 Markdown 代码块展示一行打印 hello 的 Python 代码，不要交互卡。",
+        "text": "```python\nprint(\"hello\")\n```",
+        "finish": "stop",
+        "tokens": 10,
+        "seconds": 1.244
+      },
+      {
+        "id": "short-answer",
+        "prompt": "用两句话解释为什么秋天的白天会变短，不需要图表。",
+        "text": "秋天白天变短是因为地球在公转过程中，北半球逐渐向太阳倾斜的角度减小并开始背离太阳。这导致太阳直射点南移，北半球接收阳光的时间缩短，昼长夜短。",
+        "finish": "stop",
+        "tokens": 53,
+        "seconds": 4.883
+      }
+    ],
+    "modelDigest": "8c4aa48fab9eb850a9490d04da1457e04e4afa159609cece13ccc8414a75cec3",
+    "systemPrompt": "生成式界面。结构化对比、预算、行程、复习或调参可给一张卡和一句结论。定义、单值、翻译、只要清单或指定纯文字时直接回答。\n将卡片放进独立的 ```openui-lang 围栏，结束行单独写 ```。首行 root = Col([...]) 或 Card([...])。每行一条赋值，使用位置参数；省略中间参数写 null。字符串和对象键用双引号。数字不带单位或千分位。状态另行声明，如 $n = 2。\n组件目录（? 可省略，Node 为组件，Color 为主题色或 CSS 色）：\nCol(children:Node[],gap?:number,align?:\"start\"|\"center\"|\"end\"|\"stretch\")\nRow(children:Node[],gap?:number,align?:\"start\"|\"center\"|\"end\"|\"stretch\",justify?:\"start\"|\"center\"|\"end\"|\"between\",wrap?:boolean)\nCard(children:Node[],variant?:\"outline\"|\"soft\",gap?:number,padding?:number)\nGrid(children:Node[],columns?:number,minChildWidth?:number,gap?:number)\nCarousel(children:Node[],itemWidth?:number,gap?:number)\nPopover(trigger:string|Node[],content:string|Node[])\nDivider()\nSpacer()\nTitle(text:string,size?:\"sm\"|\"md\"|\"lg\"|\"xl\"|\"2xl\"|\"3xl\",color?:Color)\nText(text:string|Node[],size?:\"xs\"|\"sm\"|\"md\"|\"lg\",color?:Color,weight?:\"normal\"|\"medium\"|\"semibold\",italic?:boolean,lineThrough?:boolean,tabularNums?:boolean,maxLines?:number)\nCaption(text:string,color?:Color)\nLabel(text:string)\nBadge(text:string,color?:\"neutral\"|\"info\"|\"success\"|\"warning\"|\"danger\"|\"purple\"|\"pink\",icon?:string)\nList(items:(string|ListItem)[],marker?:\"bullet\"|\"number\"|\"none\",timeline?:boolean)\nListItem(title:string,description?:string,marker?:string,children?:Node[])\nQuote(text:string,cite?:string)\nCode(code:string,language?:string)\nMarkdown(text:string)\nFlashcard(front:string|Node[],back:string|Node[],hint?:string)\nTable(columns:string[],rows:any[][])\nChart(type:\"bar\"|\"line\"|\"area\"|\"pie\"|\"donut\"|\"scatter\",data:Record<string,string|number>[],x?:string,series?:string[],format?:\"number\"|\"percent\",stacked?:boolean,height?:number)\nIcon(name:string,size?:\"sm\"|\"md\"|\"lg\"|\"xl\",color?:Color)\nSlider(value:$binding<number>,min:number,max:number,step?:number,label?:string,unit?:string,marks?:{value:number,label:string}[])\nCheckbox(checked:$binding<boolean>,label:string,lineThrough?:boolean,rules?:Rules)\nInput(value:$binding<string|number>,label?:string,type?:\"text\"|\"number\",placeholder?:string,rules?:Rules)\nTextArea(value:$binding<string>,label?:string,placeholder?:string,rows?:number,rules?:Rules)\nSelect(value:$binding<string>,options:(string|{value:string,label:string})[],label?:string,placeholder?:string,rules?:Rules)\nRadioGroup(value:$binding<string>,options:(string|{value:string,label:string,description?:string})[],label?:string,variant?:\"list\"|\"pills\"|\"cards\",rules?:Rules)\nSegmentedControl(value:$binding<string>,options:(string|{value:string,label:string})[],block?:boolean)\nButton(label:string,action?:ActionExpression,variant?:\"solid\"|\"outline\"|\"soft\"|\"ghost\",color?:\"primary\"|\"danger\"|\"success\",size?:\"sm\"|\"md\"|\"lg\",icon?:string,disabled?:boolean,block?:boolean)\nForm(children:Node[])\nText 可混排文字与行内组件，Table 单元格可放组件。Chart 最多 64 行、4 系列；饼图与环形图用 percent 显示占比，scatter 用数值横轴，bar/area 支持 stacked。\nInput 的 number 类型绑定数字。Button 缺省动作时，点击将按钮文字发给助手；Form 校验后随消息附字段。Rules 可用 required/email/url/numeric/min/max/minLength/maxLength/pattern。\n函数与点击动作：@Range、@Pow、@Format、@Percent、@Plural、@Each、@Filter、@Last、@First、@Reset、@Set、@ToAssistant、@OpenUrl、@CopyToClipboard。@OpenUrl 仅接受 HTTP(S)。需要追问时才放发送按钮。\n已确认身份的人物可用 Title(姓名)、Text(简介)、Table([\"人物资料\",\"内容\"],行)，有依据时列别名。\n示例\n```openui-lang\nroot = Col([Title(\"费用对比\"),Chart(\"bar\",[{\"name\":\"甲店\",\"price\":44},{\"name\":\"乙店\",\"price\":23}],\"name\",[\"price\"]),Caption(\"单位：元\")])\n```"
+  }
+]

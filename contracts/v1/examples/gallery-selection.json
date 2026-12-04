@@ -1,0 +1,150 @@
+{
+  "searchResults": [
+    {"url": "https://images.example.com/pavilion-1.jpg", "title": "滕王阁照片 1"},
+    {"url": "https://images.example.com/pavilion-2.jpg", "title": "滕王阁照片 2"},
+    {"url": "https://images.example.com/pavilion-3.jpg", "title": "滕王阁照片 3"},
+    {"url": "https://images.example.com/pavilion-4.jpg", "title": "滕王阁照片 4"},
+    {"url": "https://images.example.com/pavilion-5.jpg", "title": "滕王阁照片 5"},
+    {"url": "https://images.example.com/pavilion-6.jpg", "title": "滕王阁照片 6"}
+  ],
+  "cards": [{"layout": "gallery", "items": [{"image": 2}]}, {"layout": "gallery", "items": [{"image": 2}]}],
+  "turn": {
+    "schemaVersion": 1,
+    "clientRequestId": "193c6cfa-5d3d-42ca-b859-7c9aa526eb67",
+    "conversationId": "d98286ff-14b9-42ad-a8b4-a204b707ba6a",
+    "parentMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+    "userMessageId": "c575c256-f72a-4763-a9c5-b247c656b7e5",
+    "assistantMessageId": "306819f8-f822-42a4-918e-3abf03f2b741",
+    "text": "只把第六张做成视频",
+    "context": {
+      "messages": [{"messageId": "a6410867-6db3-408a-b128-2f9bf7568589", "role": "assistant", "text": "六张照片如下。"}],
+      "assetCatalog": [
+        {
+          "assetId": "web-1698b234fc18c2734cb27c534974128f07ce39e975f9139e9d9ab828ea853e96",
+          "kind": "image",
+          "origin": "web",
+          "originMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+          "sourceUrl": "https://images.example.com/pavilion-1.jpg"
+        },
+        {
+          "assetId": "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6",
+          "kind": "image",
+          "origin": "web",
+          "originMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+          "sourceUrl": "https://images.example.com/pavilion-2.jpg"
+        },
+        {
+          "assetId": "web-39041ebb2089228a95a110e518bd49c59cf7f1ac9153fa202e0217429a37003c",
+          "kind": "image",
+          "origin": "web",
+          "originMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+          "sourceUrl": "https://images.example.com/pavilion-3.jpg"
+        },
+        {
+          "assetId": "web-67386087f30dcd8bdbe8b26c25d4e64b64eddd0dd51230c84a29e2bd41025400",
+          "kind": "image",
+          "origin": "web",
+          "originMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+          "sourceUrl": "https://images.example.com/pavilion-4.jpg"
+        },
+        {
+          "assetId": "web-bba3c147bcf32493fe993d52e2bc82470560c47480653c211d6dec80b02c217c",
+          "kind": "image",
+          "origin": "web",
+          "originMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+          "sourceUrl": "https://images.example.com/pavilion-5.jpg"
+        },
+        {
+          "assetId": "web-eb24185775c2216c2a8c7615fe4ad66c6600cc7d7ab97805fe758ed9928636f9",
+          "kind": "image",
+          "origin": "web",
+          "originMessageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+          "sourceUrl": "https://images.example.com/pavilion-6.jpg"
+        }
+      ],
+      "sources": []
+    },
+    "selectedRefs": [
+      {
+        "messageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+        "revision": 1,
+        "position": 6,
+        "assetId": "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"
+      }
+    ],
+    "galleryManifests": [
+      {
+        "messageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+        "revision": 1,
+        "orderedAssetIds": [
+          "web-1698b234fc18c2734cb27c534974128f07ce39e975f9139e9d9ab828ea853e96",
+          "web-39041ebb2089228a95a110e518bd49c59cf7f1ac9153fa202e0217429a37003c",
+          "web-67386087f30dcd8bdbe8b26c25d4e64b64eddd0dd51230c84a29e2bd41025400",
+          "web-bba3c147bcf32493fe993d52e2bc82470560c47480653c211d6dec80b02c217c",
+          "web-eb24185775c2216c2a8c7615fe4ad66c6600cc7d7ab97805fe758ed9928636f9",
+          "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6",
+          "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"
+        ]
+      }
+    ],
+    "profiles": {"chat": "chat-default", "video": "video-default"},
+    "policy": {"allowWeb": true, "allowCreation": true}
+  },
+  "event": {
+    "schemaVersion": 1,
+    "runId": "run-27",
+    "seq": 8,
+    "type": "job.updated",
+    "payload": {
+      "jobId": "video-1",
+      "kind": "video",
+      "state": "submitted",
+      "inputAssetIds": ["web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"]
+    }
+  },
+  "snapshot": {
+    "schemaVersion": 1,
+    "runId": "run-27",
+    "throughSequence": 8,
+    "status": "waiting_job",
+    "messageProjection": {"messageId": "306819f8-f822-42a4-918e-3abf03f2b741", "segments": []},
+    "sources": [],
+    "assets": [],
+    "jobs": [
+      {
+        "jobId": "video-1",
+        "kind": "video",
+        "state": "submitted",
+        "inputAssetIds": ["web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"]
+      }
+    ],
+    "error": null
+  },
+  "error": {"schemaVersion": 1, "errorCode": "gallery_mismatch", "message": "图库已变化，请重新选择图片。", "action": "reselect"},
+  "invalidSelections": [
+    {
+      "messageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+      "revision": 2,
+      "position": 6,
+      "assetId": "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"
+    },
+    {
+      "messageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+      "revision": 1,
+      "position": 6,
+      "assetId": "web-1698b234fc18c2734cb27c534974128f07ce39e975f9139e9d9ab828ea853e96"
+    },
+    {
+      "messageId": "a6410867-6db3-408a-b128-2f9bf7568589",
+      "revision": 1,
+      "position": 8,
+      "assetId": "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"
+    },
+    {
+      "messageId": "306819f8-f822-42a4-918e-3abf03f2b741",
+      "revision": 1,
+      "position": 6,
+      "assetId": "web-ef56d0a4b9d01011575e4998a1f4c4c9a5f27273a312e46f815f1dca5b3141a6"
+    }
+  ]
+}

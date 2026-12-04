@@ -1,0 +1,39 @@
+{
+  "id": "31EF87AA-52AC-4E96-B4A3-BEF52A519BD1",
+  "role": "assistant",
+  "status": "completed",
+  "text": "三人的预算如下。\n\n周末旅行预算\n3 人 · 当日往返\n总预算 ¥300 · 每人 ¥100\n门票 ¥120 · 餐饮 ¥180\n\n餐饮是其中较大的一项。",
+  "generativeReply": {
+    "contentSchemaVersion": 1,
+    "blocks": [
+      {
+        "kind": "markdown",
+        "payload": {
+          "markdown": "三人的预算如下。"
+        },
+        "fallbackText": "三人的预算如下。"
+      },
+      {
+        "kind": "openui",
+        "payload": {
+          "surface": {
+            "surfaceId": "604d8c1b-48bc-45fc-9c23-bd390da597a7-1",
+            "anchorMessageId": "31EF87AA-52AC-4E96-B4A3-BEF52A519BD1",
+            "sourceMessageId": "31EF87AA-52AC-4E96-B4A3-BEF52A519BD1",
+            "revision": 1,
+            "catalogVersion": 1,
+            "program": "root = Card([title, trip, amounts, expenses])\ntitle = TextContent(\"周末旅行预算\", \"large-heavy\")\ntrip = TextContent(\"3 人 · 当日往返\", \"small\")\namounts = StatTiles([{label: \"总预算\", value: \"¥300\", icon: \"wallet\"}, {label: \"每人\", value: \"¥100\", icon: \"user\"}])\nexpenses = PieChart([\"门票 ¥120\", \"餐饮 ¥180\"], [120, 180], \"donut\", \"semiCircular\")"
+          }
+        },
+        "fallbackText": "周末旅行预算\n3 人 · 当日往返\n总预算 ¥300 · 每人 ¥100\n门票 ¥120 · 餐饮 ¥180"
+      },
+      {
+        "kind": "markdown",
+        "payload": {
+          "markdown": "餐饮是其中较大的一项。"
+        },
+        "fallbackText": "餐饮是其中较大的一项。"
+      }
+    ]
+  }
+}

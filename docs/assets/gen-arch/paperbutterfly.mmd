@@ -1,0 +1,100 @@
+flowchart TB
+    subgraph HOST["原生宿主层（双端各自实现）"]
+        direction TB
+        IOSHOST["iOS：SwiftUI 聊天列表<br/>GenerativeUIBudgetCard（UIViewRepresentable）<br/>RCTReactNativeFactory 内嵌 RN 根 · onLayout 测高桥"]
+        ANDHOST["Android：Compose LazyColumn<br/>MarkdownBlock 渲染（当前无 RN 宿主）"]
+        CTRL["ChatSessionController / DirectTurnExecutor<br/>开关门控 · 提示注入 · 分片装配 · 动作权限 allowedTools"]
+    end
+
+    subgraph PROTO["回复协议层（PaperButterflyCore，Swift/Kotlin 双实现）"]
+        direction TB
+        STREAM["GenerativeReplyStream<br/>openui-lang 围栏增量拆块 · 8KB/8 卡上限"]
+        BLOCKS["GenerativeReply blocks[]<br/>markdown / openui(surface) / fallback 有序块 + 文字快照"]
+        WIDGET["ChatWidget v1：comparison · calculator<br/>ChatDashboard v2：metrics · trend · form · flowchart · tabs · profile · image_cards"]
+    end
+
+    subgraph RN["React Native 渲染轨（仅 4 个只读组件，iOS 生效）"]
+        direction TB
+        BUDGETTSX["budget.tsx BudgetSurface<br/>Renderer + 校验门 + 测高/失败桥"]
+        VENDOR["vendor/appless/cupertino.tsx（186 行，移植自 AppLess）<br/>Card · TextContent · StatTiles · PieChart"]
+        CONTRACT["budgetContract.ts<br/>手写 budgetPrompt（单范例）· AST/白名单/深度校验<br/>拒绝 state/query/mutation/action"]
+        CATALOG["budgetCatalog.ts（zod 契约，4 组件）"]
+    end
+
+    subgraph RUNTIME["锁定的 OpenUI 0.1.x 运行时（带本地补丁）"]
+        direction TB
+        RL01["@openuidev/react-lang@0.1.5<br/>Renderer（补丁：RN 流式崩溃循环修复 · 去除 DOM spinner）"]
+        LC01["@openuidev/lang-core@0.1.2<br/>解析器 · 基础求值（无 59 函数 · 无 Query 引擎）"]
+    end
+
+    subgraph RNPLAT["RN 平台依赖层（Expo 54 / RN 0.81.5）"]
+        direction TB
+        EXPO["Expo 54.0.36 · React Native 0.81.5 · Hermes<br/>Fabric 新架构"]
+        SVG["react-native-svg@15（手绘饼图）"]
+        LUC["lucide-react-native（wallet/user 两图标）"]
+        WEBVIEW["react-native-webview@13.15（已装，地图场景待用）"]
+        ZOD["zod 4 · React 19"]
+    end
+
+    subgraph NATIVE["原生 Widget 轨（双端对等，模型 JSON 围栏）"]
+        direction TB
+        SWIFTW["SwiftUI：ChatWidgetCard · ChatDashboardCard<br/>ChatFlowchartCard"]
+        KOMPOSE["Compose：ChatWidgetCard · ChatDashboardCard<br/>ChatFlowchartCard · MarkdownBlockParser"]
+        EXPR["受限表达式引擎（add/sub/mul/div）<br/>计算器本地重算"]
+    end
+
+    subgraph BUILD["构建与资源层"]
+        direction TB
+        ESBUILD["esbuild → generative-ui-contract.js（JSCore 校验）"]
+        HERMES["expo export:embed --bytecode<br/>→ generative-ui.jsbundle 随包分发"]
+        NATIVEBUILD["CocoaPods + XcodeGen（iOS）<br/>AGP/Gradle（Android，升级里程碑 0 待完成）"]
+    end
+
+    subgraph MODEL["模型层（用户自带直连，无云端纠错）"]
+        direction TB
+        ANY["任意 OpenAI 兼容端点与模型<br/>门控已取消：开关开启即发同一目录"]
+        FALLBACK["校验失败 → 原位文字摘要回退<br/>无 Gateway、无自动修复"]
+    end
+
+    HOST --> PROTO
+    CTRL --> STREAM
+    IOSHOST --> BUDGETTSX
+    BUDGETTSX --> VENDOR
+    BUDGETTSX --> CONTRACT
+    CONTRACT --> CATALOG
+    BUDGETTSX --> RL01
+    RL01 --> LC01
+    VENDOR --> SVG
+    VENDOR --> LUC
+    RL01 --> EXPO
+    EXPO --> RNPLAT
+    ANDHOST --> KOMPOSE
+    IOSHOST --> SWIFTW
+    PROTO --> NATIVE
+    WIDGET --> SWIFTW
+    WIDGET --> KOMPOSE
+    WIDGET --> EXPR
+    ESBUILD --> CONTRACT
+    HERMES --> BUDGETTSX
+    NATIVEBUILD --> HERMES
+    NATIVEBUILD --> IOSHOST
+    NATIVEBUILD --> ANDHOST
+    ANY --> CTRL
+    STREAM --> FALLBACK
+
+    classDef hostCls fill:#e8f0fe,stroke:#4285f4,color:#101013
+    classDef protoCls fill:#e0f7fa,stroke:#00838f,color:#101013
+    classDef rnCls fill:#fef7e0,stroke:#f9ab00,color:#101013
+    classDef rtCls fill:#f3e8fd,stroke:#a142f4,color:#101013
+    classDef platCls fill:#fce8e6,stroke:#ea4335,color:#101013
+    classDef natCls fill:#e6f4ea,stroke:#34a853,color:#101013
+    classDef buildCls fill:#eceff1,stroke:#607d8b,color:#101013
+    classDef modelCls fill:#fff8e1,stroke:#f9a825,color:#101013
+    class IOSHOST,ANDHOST,CTRL hostCls
+    class STREAM,BLOCKS,WIDGET protoCls
+    class BUDGETTSX,VENDOR,CONTRACT,CATALOG rnCls
+    class RL01,LC01 rtCls
+    class EXPO,SVG,LUC,WEBVIEW,ZOD platCls
+    class SWIFTW,KOMPOSE,EXPR natCls
+    class ESBUILD,HERMES,NATIVEBUILD buildCls
+    class ANY,FALLBACK modelCls

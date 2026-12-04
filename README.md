@@ -1,0 +1,146 @@
+<p align="center">
+  <img src="Tools/PaperButterflyIcon.svg" width="96" height="96" alt="纸蝴蝶应用图标">
+</p>
+
+# 纸蝴蝶 · PaperButterfly
+
+**在手机上连接自己选的 AI 模型，对话、查资料和创作。**
+
+纸蝴蝶是面向个人使用的原生 iOS 和 Android AI 客户端。安装 App，填入手机可访问的模型服务地址和凭证，就可以开始对话，无需部署纸蝴蝶服务端。App 在端内组织上下文、调用工具并保存会话，模型推理、搜索和媒体生成由配置的服务完成。
+
+**简体中文** · [English](README.en.md)
+
+[快速开始](#快速开始) · [主要功能](#主要功能) · [从源码构建](#从源码构建) · [参与社区](#参与社区)
+
+## 快速开始
+
+目前可以[从源码构建](#从源码构建)并安装到设备。iOS 需要 iOS 18 或更新版本，Android 需要 Android 8.0（API 26）或更新版本。
+
+1. 打开 **设置 → 添加服务商**，选一个预设或使用自定义 Base URL，填写服务商提供的 API Key。
+2. 点 **测试连接并获取模型**，从列表选择聊天模型。服务商未开放模型列表时，可以手动填入模型 ID。
+3. 返回 **对话**，点 **新对话**。一个服务商可保存多个模型，普通会话也可以切换主模型。
+
+聊天使用 OpenAI 兼容接口。内置预设包括 DeepSeek、火山方舟、智谱 GLM、阿里云百炼、百度智能云千帆、OpenAI 和 Anthropic。预设提供接入地址，实际可用模型和调用权限取决于服务商及其账号。自定义地址可用于手机能访问的兼容服务，包括局域网中的服务。[服务商与模型设置](docs/features/F_01_provider-model-settings.md)
+
+日常聊天配置一个聊天模型即可。使用搜索、看图和创作功能时，可以在设置里继续添加所需服务。
+
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 和自定义角色聊天 | 打开底栏 **角色**，点右上角 **新增角色**，填写设定和开场白，选择角色的对话模型。 |
+| 查资料、搜图片 | 网页查证可使用已适配的模型原生搜索。在 **设置 → 多步查证** 填入博查 API Key 可使用博查网页搜索和搜图。 |
+| 就一张照片提问 | 在 **模型管理** 标记支持图片的模型。主模型只接收文字时，可在对话里选择视觉辅助模型。 |
+| 生成图片或视频 | 在 **设置 → 创作模型** 分别配置生图和视频的接口、模型及凭证。 |
+| 让回答带图表和控件 | 打开 **设置 → 实验功能 → 生成式界面**，在普通对话中提出比较、分析或练习题。 |
+
+## 主要功能
+
+| 能力 | 在纸蝴蝶里可以做什么 |
+| --- | --- |
+| **对话与历史** | 流式阅读回复，停止或重试生成，复制内容，把对话回溯到较早的消息。会话与消息保存在设备上。 [会话](docs/features/F_03_conversations-rewind.md) · [流式回复与上下文](docs/features/F_04_streaming-context.md) |
+| **自定义角色** | 为角色设置头像、聊天背景和专用模型，在聊天右上角继续编辑。长按角色已完成的回复可改写，删除角色时会一并清理其本地聊天。 [角色对话](docs/features/F_14_character-chat.md) |
+| **搜索与来源** | 搜网页、阅读指定链接并追问原文。回复可展示引用与检索详情。搜图结果按界面顺序保存，可以接着问「第六张有什么特点」。 [网页查证](docs/features/F_05_web-research.md) · [图片图库](docs/features/F_06_image-gallery.md) |
+| **视觉与创作** | 拍照或选图后提问，生成图片、指定参考图或生成视频。已保存厂商任务 ID 的视频可在重开会话后继续查询。 [视觉理解](docs/features/F_07_visual-input.md) · [图片生成](docs/features/F_08_image-generation.md) · [视频生成](docs/features/F_09_video-generation.md) |
+| **互动回答** | 阅读 Markdown、代码与表格，按需开启 OpenUI 图表、表单和互动棋盘。在对话中练习中国象棋局面、逐着复盘和悔棋。 [生成式界面](docs/features/F_10_message-cards.md) · [中国象棋](docs/features/F_12_xiangqi.md) |
+| **配置迁移** | 在 iOS 与 Android 之间导入或导出 API 配置，包括服务商、模型和可选的工具配置。 [配置导入与导出](docs/features/F_02_config-transfer.md) |
+
+<p align="center">
+  <img src="docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp" width="760" alt="纸蝴蝶在 iOS 和 Android 对话中展示带趋势图、标签与表格的分析回答">
+</p>
+
+iOS 和 Android 上的生成式分析示例。更多画面见[互动象棋](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp)和[双端启动页](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp)。具体能力的测试、设备和真实服务覆盖见[验证记录](docs/features/VALIDATION.md)。
+
+## 数据与服务
+
+- **本机存储。** 会话、消息和角色档案保存在 iOS 的 SwiftData 或 Android 的 Room 中，持久化附件存放在应用私有目录。API Key 存在 iOS 钥匙串或由 Android Keystore 保护的加密存储中。
+- **直连服务。** 本轮需要的文本、图片、链接或生成参数会发给配置的服务，使用范围取决于具体功能。角色设定、故事背景、开场白及选填的行为准则和发展大纲随角色请求发给其对话模型。使用额度、费用和数据处理遵循服务商的规则。再次引用历史网图时，能否读取也取决于原始来源。
+- **配置导出。** 导出仅迁移 API 配置，可能包含明文密钥。请按凭证管理导出内容。 [配置传输范围](docs/features/F_02_config-transfer.md)
+
+## 从源码构建
+
+iOS 和 Android 都用 Node.js 生成随 App 打包的共享 OpenUI 资源。安装 **Node.js 20.19.4 或更新版本**后，在项目根目录安装依赖。
+
+```bash
+OPENUI_TELEMETRY_DISABLED=1 npm ci
+```
+
+### iOS
+
+在 macOS 上准备支持 Swift 6 的完整 Xcode、目标设备或模拟器所需的 iOS 平台，以及 XcodeGen。在项目根目录执行以下命令，然后在 Xcode 中选中 `PaperButterfly` scheme 和目标设备，运行 App。
+
+```bash
+xcodegen generate
+open PaperButterfly.xcodeproj
+```
+
+在命令行构建已安装的 iPhone 17 模拟器目标，也可以换成 Xcode 中已有的设备名称。
+
+```bash
+xcodebuild -project PaperButterfly.xcodeproj \
+  -scheme PaperButterfly \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
+  build
+```
+
+真机和归档使用 Apple Developer Team。可以在本机的 `Configs/LocalSigning.xcconfig` 中填写 `DEVELOPMENT_TEAM = <Team ID>`，以便重新生成工程时读取。归档时在 Xcode 中选中通用 iOS 设备，使用 **Product → Archive**。若命令行当前指向 Command Line Tools，可为构建命令设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`。
+
+### Android
+
+准备 **JDK 17 或更新版本**，并在 Android SDK Manager 安装 SDK Platform 36、Build Tools 36.0.0、NDK 27.1.12297006 和 CMake 3.22.1。项目的 Gradle Wrapper 固定为 8.14.3。可以用 Android Studio 打开 `android/`，也可以在仓库根目录运行下面的命令。
+
+```bash
+cd android
+./gradlew :app:assembleDebug
+```
+
+调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。连接启用 USB 调试的设备或启动模拟器后，可以在 `android/` 下运行 `./gradlew :app:installDebug`。
+
+### 测试
+
+在项目根目录运行与本次改动相关的检查。
+
+```bash
+npm run typecheck
+npm test
+swift test --package-path Packages/PaperButterflyCore
+./android/gradlew -p android :app:testDebugUnitTest
+```
+
+iOS 应用测试可从 Xcode 的 **Product → Test** 运行。涉及模型、工具调用或历史恢复的改动，请在 PR 中说明单测、构建、设备和真实服务各自覆盖了哪些路径。[设备与真实服务验证](docs/features/VALIDATION.md) · [项目协作说明](AGENTS.md)
+
+## 架构与目录
+
+一次典型的创作对话可以从「搜六张建筑照片」开始。App 把当时显示的图库顺序写入会话。用户下一轮问「第六张的屋顶有什么特点」时，App 按保存的顺序找到对应图像并调用视觉模型。继续说「只用这张做视频」时，创作步骤可以引用同一素材，并在厂商返回任务 ID 后保存查询凭据。[端内 Agent 与素材生命周期](docs/MOBILE_AGENT_DESIGN.md)
+
+| 目录 | 职责 |
+| --- | --- |
+| [`PaperButterfly/`](PaperButterfly/) | SwiftUI iOS 客户端，包含聊天、设置、持久化和原生卡片。 |
+| [`android/`](android/) | Kotlin 和 Jetpack Compose Android 客户端。 |
+| [`Packages/PaperButterflyCore/`](Packages/PaperButterflyCore/) | Swift 领域模型、Provider 接口与独立测试。 |
+| [`GenerativeUI/`](GenerativeUI/) | 两端共用的 OpenUI 目录、JavaScriptCore 求值和历史文本解码。 |
+| [`contracts/`](contracts/) | 供两端使用的协议、样例和 OpenUI 组件规格。 |
+| [`docs/features/`](docs/features/) | 按功能维护的行为契约、代码入口、验收与遗留项。 |
+
+应用图标的矢量源文件为 [`Tools/PaperButterflyIcon.svg`](Tools/PaperButterflyIcon.svg)。在 macOS 上运行 `swift Tools/generate_app_icon.swift` 可重新生成 iOS 图标位图。
+
+## 发布计划
+
+Android 计划通过 **GitHub Releases 和 GitCode Releases** 分发。同一版本会使用同一份签名 APK 和更新说明。App 内检查更新、提示新版本和双仓自动发布仍在规划中。现阶段可以从源码构建。
+
+产品开发优先处理长对话的上下文、搜索图片到继续创作时的素材复用，以及断网或重启后的任务状态。[产品与开发计划](docs/PRODUCT_PLAN.md)
+
+## 参与社区
+
+欢迎用中文或英文提交 Issue 和 PR。一个能复现的问题、一个实际使用场景，或一项小的改进，都是参与项目的起点。
+
+| 你想参与什么 | 怎样贡献 |
+| --- | --- |
+| **反馈问题** | 在仓库 Issue 中写明 App 版本、iOS 或 Android 版本、设备、复现步骤、预期和实际结果。模型相关问题附上服务商、模型 ID 和经过脱敏的错误。 |
+| **提出功能建议** | 描述你在手机上想完成的任务、现有路径卡在哪里，以及怎样的结果算解决。建议从一个具体对话或操作开始。 |
+| **适配模型、工具或卡片** | 给出接口格式、可复用样例和适用范围。改动共享行为时核对双端入口，并用对应的功能档案记录实现和证据。 |
+| **贡献文档、翻译或无障碍改进** | 欢迎补充不同系统和设备上的构建步骤、配置示例、读屏体验及可复现的验证结果。 |
+
+较大的行为变更可以先开 Issue 对齐场景。提交 PR 或合并请求时，请说明改动、影响平台和验证结果。上传日志或截图前，移除 API Key、私有服务地址和个人会话内容。[贡献与验收约定](AGENTS.md) · [特性档案模板](docs/features/TEMPLATE.md)
+
+## 许可证
+
+纸蝴蝶的原创代码采用 [MIT 许可证](LICENSE)。第三方代码和资源适用各自的许可。[OpenUI 上游许可](contracts/openui/upstream/LICENSE) · [服务商图标许可](docs/third-party/lobe-icons-LICENSE.txt)

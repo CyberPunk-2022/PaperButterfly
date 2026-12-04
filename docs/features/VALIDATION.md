@@ -1,0 +1,629 @@
+# 特性验证记录
+
+跨特性共用一次运行结果。各主档链接对应日期，并列出能证明具体行为的具名用例。后续验证追加新日期，历史记录保留原环境与结论。
+
+## 纸蝴蝶改名
+
+2026-12-04。纸蝴蝶首次使用 `com.xhyyxl.paperbutterfly` 作为 iOS Bundle ID 和 Android applicationId。改名前的构建未对用户发行。两端新的安装实例使用各自的应用数据容器和凭据存储。文档中的当前源码路径已随工程名更新，早期取证仍对应当时的构建。
+
+| 验证项 | 结果 |
+| --- | --- |
+| 安装包和启动 | iOS 模拟器包与 Android Debug APK 中的显示名均为「纸蝴蝶」，安装标识均为 `com.xhyyxl.paperbutterfly`。两端从新标识启动，首页显示新名称。iOS Release 模拟器构建和 Android 未签名 Release APK 构建均通过。iOS 图标母图为不含 alpha 通道的 1024 × 1024 PNG，Android 包使用折纸蝴蝶的自适应图标。 |
+| 共享运行时与离线回放 | `npm run typecheck` 和 25 项 JavaScript 测试通过。原有两组各 20 题的回放输出与改名前逐字节一致。评测脚本的采集副命令已移除。 |
+| iOS 模拟器 | Swift 核心 83 项通过。iPhone 17、iOS 27.0 上，App 测试 22 项和 UI 测试 1 项通过。另运行下面的真实聊天联调用例。 |
+| Android 模拟器 | Android JVM 单测 115 项通过。Android Debug 和仪器测试 APK 构建成功，arm64 模拟器运行 15 项仪器测试通过。另运行下面的真实聊天联调用例。 |
+| 配置与实际聊天 | 两端各用独立测试库导入并重新导出 `paperbutterfly-api-config` v1，通过正常设置存储与聊天发送逻辑，使用 DeepSeek Flash 的流式接口得到「42」。本机临时转发记录两端的实际 HTTP 200，之后分别从数据库重新读取已完成回复。凭据留在 Mac 进程内存，转发与临时用例已移出工程。 |
+
+本次真实服务验证通过本机转发，覆盖模型聊天。实体手机、直接连通用户网络、联网搜索和媒体生成沿用各自已有验收记录。
+
+### 工作区旧名清理
+
+2026-12-04。工程目录迁至 `PaperButterfly`。更新历史文档中仍指向旧目录的链接，重新渲染架构图，移出旧生成物和 IDE 缓存。联调钥匙串的服务名由工作区外的本机配置提供，三个联调账户均可查到。
+
+从新目录重新构建 iOS Debug 模拟器包和 Android Debug APK。TypeScript 检查、25 项 JavaScript 测试、115 项 Android JVM 测试均通过。Android 配置窗口测试固定了夹具的导出时间，避免断言受运行时毫秒值影响。重建后，旧名在工作区文件内容、文件名和软链接目标中均为零命中。新 Android APK 解包检查也为零命中。
+
+## 2026-12-01
+
+本次为既有特性首次回填。执行环境为 macOS 26.6.2 arm64、Xcode 27.2、Swift 6.4.2、Gradle 8.9、Android Studio JBR 21.0.10。当前项目目录无 Git 提交号。下表命令从项目根目录执行。
+
+| 验证项 | 操作 | 实际结果 |
+| --- | --- | --- |
+| PaperButterflyCore | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path Packages/PaperButterflyCore` | XCTest 运行 62 个用例，0 失败 |
+| Android JVM 单测 | 在 `android/` 运行 `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew :app:testDebugUnitTest --rerun` | 重新执行测试任务，JUnit XML 合计 93 个用例，0 失败、0 错误、0 跳过 |
+| iOS App 编译 | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly -destination 'generic/platform=iOS Simulator' build` | `BUILD SUCCEEDED`，目标是模拟器。此命令未启动 App |
+| Android 调试包 | 在 `android/` 用同一 JBR 运行 `./gradlew :app:assembleDebug` | `BUILD SUCCESSFUL`，37 个任务命中最新状态，已有 `app-debug.apk`。本次为增量构建检查 |
+
+### 测试范围
+
+| 领域 | Swift XCTest | Android JVM |
+| --- | --- | --- |
+| 模型配置与迁移 | APIConfigTransfer 4，ProviderRegistry 2 | ApiConfigExport 6，ApiConfigTransfer 13 |
+| 请求、上下文与路由 | OpenAICompatibleProvider 28，ChatTurnPlanner 10 | OpenAICompatibleProvider 19，ChatTurnPlanner 10，ServerSentEventParser 5 |
+| 网页、图片与媒体 | ChatWebTurn 3，ImageSearchSubject 1，MediaGeneration 6 | ChatWebTurn 3，ImageSearchSubject 1，MediaGeneration 6，ImageUnderstandingPipeline 2 |
+| 富文本与会话操作 | ChatWidget 3，ChatDashboard 3，ChatFlowchart 2 | ChatWidget 3，ChatDashboard 3，ChatFlowchart 2，MarkdownBlockParser 10，CopyText 5，RewindLogic 5 |
+
+本次源码指纹覆盖 142 个 Swift/Kotlin 业务和测试源文件，值为 `4de38fb823bc034eb318e2fc3973035c795440954af3192b3a956c891450968a`。它标识本次检查的源码快照，便于后续缺少提交号时比对。下面的命令可从项目根目录重算。
+
+```python
+from hashlib import sha256
+from pathlib import Path
+
+patterns = (
+    "PaperButterfly/**/*.swift", "Packages/PaperButterflyCore/Sources/**/*.swift",
+    "Packages/PaperButterflyCore/Tests/**/*.swift", "android/app/src/**/*.kt",
+)
+files = sorted({file for pattern in patterns for file in Path(".").glob(pattern)})
+digest = sha256()
+for file in files:
+    digest.update(file.as_posix().encode() + b"\0" + sha256(file.read_bytes()).digest())
+print(len(files), digest.hexdigest())
+```
+
+本次基线未覆盖真机交互、真实搜索和生成服务、跨设备配置迁移。当时列入草案的 Gateway 故障恢复也未实施，现已撤案。模拟请求能验证请求结构、状态变化或引用顺序，实际厂商接单和生成质量仍需真机和真实服务验收。
+
+## 阶段 A 2026-12-01
+
+以下为当时的实际运行结果。图库清单、手机发送入口与数据库迁移继续用于端内架构。v1 线格式测试同时覆盖当时拟定的远端接口，现行特性与待验证场景见 [F_11 手机端 Agent](F_11_mobile-agent.md)。
+
+| 验证项 | 运行方式 | 本次结果 |
+| --- | --- | --- |
+| Swift 核心 | 从根目录运行 `swift test --package-path Packages/PaperButterflyCore` | 64 个测试通过 |
+| iOS App | Xcode 27.2、iPhone 17 模拟器、iOS 26.5。在根目录运行 `xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' -parallel-testing-enabled NO test` | 4 个测试通过，覆盖实际发送入口、取消、流式回复与旧库迁移 |
+| Android JVM 与安装包 | 在 `android/` 用 Android Studio JBR 21 运行 `./gradlew :app:testDebugUnitTest --rerun :app:assembleDebug` | 95 个测试通过，调试包构建成功 |
+| Android App 与数据库 | 启动 Android 14（API 34）模拟器，在 `android/` 运行 `./gradlew :app:connectedDebugAndroidTest` | 4 个设备测试通过，覆盖发送与取消、Room 两条升级路径和重复请求的事务回滚 |
+| v1 线格式 | 在安装了 `jsonschema` 的 Python 环境从根目录运行 `python3 contracts/v1/test_contract.py` | 5 个测试通过，覆盖消息结构、版本、事件载荷和游标范围 |
+
+若当前命令行开发目录指向 Command Line Tools，上述 Swift 和 Xcode 命令需设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`。
+
+- **搜图 → 追问 → 视频。** 两端读取同一份样例，其中第 2 个搜索结果位于界面第 6 和第 7 格。验证保存并重新读取图库清单后，第 6 格仍指向同一素材；另有测试检查发给模拟视频厂商的 HTTP 请求体只携带选定原图 URL。[共享样例](../../contracts/v1/examples/gallery-selection.json) · [Swift 图库回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/GalleryContractTests.swift) · [Kotlin 图库回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/GalleryContractTest.kt) · [Swift 视频请求](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/MediaGenerationTests.swift) · [Kotlin 视频请求](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/MediaGenerationTest.kt)
+- **原版 iOS 覆盖升级。** 用改动前的 App 创建会话和附件，在同一模拟器覆盖安装新版并启动。逐项核对会话与消息 ID、父子关系、六张网图、既有厂商作业 ID 和上传附件的 SHA-256。历史执行字段保持为空。这份脱敏旧库也作为固定输入加入了 App 测试，后续可以重复验证。[迁移用例](../../PaperButterflyTests/LegacyStoreMigrationTests.swift)
+- **从实际发送入口走直连。** iOS 从独立存储上下文核实执行前已保存消息对与请求标识，再验证流式内容与取消。Android 验证同一时间戳的消息顺序、提交及执行期间的取消，并从旧库核对附件字节、父消息和已提交视频任务。[iOS 发送用例](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 发送用例](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt) · [Room 迁移与回滚](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/TurnStorageTest.kt)
+
+本次厂商请求使用测试替身，设备验证使用模拟器。真机上的搜索与生成联测、选中原图字节在手机落盘、断网或重启后凭厂商任务 ID 查询原视频，按[端内后续验收](F_11_mobile-agent.md#后续验收)跟踪。
+
+## 角色生图参考图检索 2026-12-01
+
+用户在 iPhone 输入“能给我画一张铃屋什造吗”，界面显示一次搜图后选图失败。截图保留了搜索词和结果提示，缺少当次博查响应和下载记录。本次用受控响应复现同类故障，检查手机组装的实际搜索、选图及生成请求。[特性档案](F_08_image-generation.md)
+
+| 验证 | 结果 |
+| --- | --- |
+| 双端执行截图中的请求 | 在首轮无可用图、部分候选不可读时，规划器在本轮尝试本名和别名。命中后生成接口只收到一次请求，其中的参考图字节与选中项一致。活动摘要显示三次查询。[Swift 请求回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/MediaGenerationTests.swift) · [Android 请求回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/MediaGenerationTest.kt) |
+| 搜索响应与失败处理 | 两端均验证缺少图片标题、同页多图、相同域名下不同来源页、既有图片标题优先。空结果、无名称依据、匹配图片不可读分别有提示。取消和服务报错可及时终止。[Swift 搜索解析回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/OpenAICompatibleProviderTests.swift) · [Android 搜索解析回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt) |
+| 测试与构建 | Swift 核心 68 项、Android JVM 100 项全部通过；iOS 模拟器目标和 Android 调试 APK 构建成功。使用模拟搜索与生成接口，本次未在真机上调用真实服务。 |
+
+## 生图执行过程的顺序与报错
+
+2026-12-01。此前准备画面时已创建“生成图片”活动，选图失败又将相同的错误写回生成活动。双端前端按首次插入的位置渲染，所以搜索错误出现在生成错误下方。新版在生成器调用边界建立生成活动，收到原生搜索的最终汇总时仍保留端内工具调用的相对顺序。
+
+| 场景 | 观测与断言 |
+| --- | --- |
+| 必需参考图未找到 | 从手机正常发送入口，分别走模型调用工具和客户端按计划执行的路径。检查发给搜索器的查询，并从 SwiftData / Room 重读助手消息。原始活动只有搜索失败，列表及摘要均未列出生图。[iOS 发送入口回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 发送入口回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt) |
+| 已经调用生成器、生成服务返回错误 | 在可控接口返回错误时，生成行保留该错误。已完成的参考图检索保持在前，多步任务中已完成的素材步骤保持成功。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/MediaGenerationTest.kt) |
+| 原生搜索汇总与旧会话 | 汇总重复到达后，重新编码、解码消息，检索和生成的顺序保持一致。旧版把同一次参考图匹配失败写入两行的记录，界面仅展示搜索失败；相同的通用网络错误缺乏归因依据，两条原记录继续展示。[Swift 回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/OpenAICompatibleProviderTests.swift) · [Android 回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt) |
+
+本轮 Swift 核心 70 项、iOS 26.5 模拟器 App 测试 5 项、Android JVM 103 项和 Android 14 模拟器设备测试 5 项均通过。测试通过受控接口产生搜索和生成结果，并在独立查询中读回消息。真机和真实厂商服务未参与本轮验证。
+
+## 铃屋什造真实生图请求 2026-12-01
+
+iPhone 17 模拟器从 PaperButterfly 发送入口执行截图原句“能给我画一张铃屋什造吗”。对话模型与图片生成均走真实方舟服务。测试用官方网站的角色图替代博查的搜索响应，由 App 下载并读取参考图。[动画官网角色页](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
+
+重新读取同一条助手消息，记录顺序为“搜索图片已完成 → 生成图片失败”。方舟返回错误 `The request failed because the output image may be related to copyright restrictions.` 本次没有生成图片。博查自动检索和实体设备未参与这次验证。
+
+### 主 Agent 对生图失败的应答
+
+同日用已记录的方舟错误文本回放生成接口响应。对话模型仍走真实服务。工具结果带有 `not_generated` 和方舟错误文本，主 Agent 用中文说明版权相关限制、无法生成本次请求的图片，并建议选择其他创作内容或调整需求。本轮只触发了一次被拦截的模拟生图调用，助手消息保存了文字答复与失败活动。首次真实生图请求的最终文字未单独留档。[创作工具结果回传](../../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Providers/OpenAICompatible/OpenAICompatibleProvider.swift)
+
+## 同轮创作与重复调用检测
+
+2026-12-01。双端从按图片、视频分别限首次调用切换到按工具名和规范化参数检测重复批次。第三次重复执行完后提醒主 Agent 收尾，第五次提出时拦截。模型收尾请求保留前面的工具结果，不再提供工具。获准创作的轮次使用 8 次工具调用预算，普通联网查证的预算为 3 次。
+
+| 场景 | 验证 |
+| --- | --- |
+| 首次未生成，主 Agent 调整参数再试 | 双端模型传输回归验证，第一次失败结果仍按原工具调用 ID 传回，第二次调用可以执行。[Swift 回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/OpenAICompatibleProviderTests.swift) · [Android 回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt) |
+| 同参数循环 | 测试交替打乱 JSON 字段顺序和空格，确认第三次后提醒排在工具结果之后，第五次完全未执行，收尾模型请求未携带工具定义。[Swift 回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/OpenAICompatibleProviderTests.swift) · [Android 回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt) |
+| iOS 从发送入口生成 | 模拟生图服务首次返回 503、第二次返回图片。从 SwiftData 读回失败和成功两条活动及一个图片成果。全过程共两次生图 HTTP 请求，客户端兜底未重复发起。[App 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) |
+| 循环停止后的兜底 | 双端从正常发送入口收到循环停止事件后，保存模型已经给出的答复，未启动客户端兜底的搜图或生图。[iOS 入口](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 入口](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt) |
+
+Swift 核心 71 项、iOS 26.5 模拟器 6 项、Android JVM 104 项、Android 14 模拟器 5 项均通过，Android 调试包构建成功。本轮使用受控模型与生成响应。
+
+## 参考图读取诊断
+
+2026-12-01。展开 Xcode 运行日志并筛选 `ReferenceImage`，或在 Android 使用 `adb logcat -s ReferenceImage:I`。先按 `trace` 找齐该候选图的日志，再对照 `variant=original` 和 `variant=thumbnail` 的 HTTP 状态及 `reason`。发生跳转时以 `response_host` 判断实际返回响应的域名。
+
+iPhone 17 模拟器使用受控响应，实际读取 Xcode 输出。原图返回 403 后，缩略图正常解码，两者使用同一 `trace`。HTTP 200 的 HTML 响应记为 `invalid_mime`，损坏的 PNG 记为 `decode_failed`，超过 8 MiB 的响应记为 `download_too_large`。带测试签名的原图地址在日志里仅保留域名。[模拟器用例](../../PaperButterflyTests/ChatTurnExecutionTests.swift)
+
+iOS 模拟器 7 项及 Android JVM 104 项测试通过，Android 调试包构建成功。本轮用模拟响应检查了 iOS 日志，实体设备上截图中的具体下载错误仍待复现。
+
+## 搜图展示失败后回到主 Agent
+
+2026-12-01。截图中的“搜索结果里的图片暂时无法加载”由 App 在候选未能通过预览检查时生成。旧的纯搜图快捷路径把它直接写入回复。现在仅首次成功走快捷回复。失败时主 Agent 收到该次搜索的结构化结果，并可在预算内调用 `search_images` 或直接解释。
+
+- iOS 正常发送入口使用截图原句和受控接口。首次候选 403，显示失败步骤，模型收到 1 张候选且 0 张可展示。同词重试返回本轮已试过，换用日文词后得到可解码的图片。测试重新读取助手消息，校验搜索活动顺序、恢复的图库和模型回复。另测模型决定直接解释的路径。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift)
+- Android 的模型请求测试核对首个失败结果和 `search_images` 的工具响应。设备测试由正常发送入口核对纯搜图无候选时保存主 Agent 的文字解释。[JVM 请求回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt) · [Android 发送入口](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt)
+- 普通显示预检的取图诊断在 `ReferenceImage` 中标记为 `purpose=display`。截图对应的原站、HTTP 响应及失败阶段，仍需用新版在真实链路复现。[诊断说明](F_06_image-gallery.md)
+
+Swift 核心 71 项、iOS 模拟器 8 项、Android JVM 105 项、Android 14 模拟器 5 项均通过，Android 调试包构建成功。
+
+## 博查配置迁移
+
+2026-12-01。iOS 和 Android 使用相同的 v2 可选字段 `bocha.apiKey`。配置协议测试覆盖博查独立迁移、空值校验与旧 v2 文件。设备测试通过实际钥匙串和加密存储写入并重读，再导入缺少该字段的 v1 文件，确认博查凭据仍可导出。使用测试值验证存储，不请求博查。[iOS 存储测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 存储测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/BochaConfigStorageTest.kt)
+
+## 生成式界面接入前基线 2026-12-02
+
+基线使用接入前的 SwiftUI 与 Compose 工程。环境为 macOS arm64、Xcode 27.2、Android Studio JBR 21.0.10 及当前 Gradle 8.9 / AGP 8.5.0。 [生成式界面实施顺序](../GENERATIVE_UI_V1_DESIGN.md#改动范围与落地顺序)
+
+| 验证项 | 运行方式 | 观察结果 |
+| --- | --- | --- |
+| PaperButterflyCore | `swift test --package-path Packages/PaperButterflyCore` | 72 项通过 |
+| iOS App | `xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' -parallel-testing-enabled NO test` | 9 项通过 |
+| iOS Release | `xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build` | 编译成功。未签名 `.app` 的普通文件字节总和为 8,215,635 B |
+| Android JVM 和调试包 | `./gradlew --offline :app:testDebugUnitTest --rerun :app:assembleDebug` | 106 项通过，调试包构建任务成功 |
+| Android Release | `./gradlew :app:assembleRelease` | 编译和 lint 成功。未签名 APK 为 13,480,920 B。首次离线尝试缺少 `lint-gradle:31.5.0` 缓存，联网补齐后通过 |
+| Android App | `./gradlew --offline :app:connectedDebugAndroidTest` | Android 14 QA 模拟器 6 项通过 |
+
+Swift 和 Xcode 命令使用 `/Applications/Xcode.app/Contents/Developer`。Gradle 命令在 `android/` 下用 Android Studio JBR 执行。当前 Android 构建仍提示 Room schema 导出目录未配置。Mac 已有 Android SDK 与 Build Tools 36.0.0，NDK 27.1.12297006 待布置。iOS 的 CocoaPods 和 XcodeGen 可用，RN 发布工作区待建立。
+
+本次记录了现有版软件回归结果与未签名产物大小。双端各自与同格式、同配置的后续产物比较。真机聊天首帧、长列表滚动和内存基线，以及 RN 内嵌离线发布包验收仍待执行。
+
+本次 Swift 配置单测 5 项、Android 配置单测 14 项及两端各 1 项设备存储测试通过。Mac 使用用户配置的真实凭据请求 DeepSeek 与火山方舟的模型列表，两个接口均返回 HTTP 200。
+
+## 生成式界面里程碑 0
+
+2026-12-02。Android 构建使用 Gradle 8.14.3、AGP 8.11.0、Kotlin 与 Compose 编译器 2.1.20、KSP 2.1.20-2.0.1、SDK 36、Build Tools 36.0.0 和 NDK 27.1.12297006。首次构建在 Room 2.6.1 的 KSP 处理器中报 `unexpected jvm signature V`，将 Room 升至支持 KSP2 的 2.7.2，复测 schema v3 的既有库和 v1、v2 的升级路径。[Android 构建](../../android/app/build.gradle.kts) · [Room 版本说明](https://developer.android.com/jetpack/androidx/releases/room#version_270)
+
+旧库样例的应用表定义和 Room 标识取自升级前的调试包。数据使用合成的会话、消息和视频任务。构建升级前后均从聊天的正常入口检查输入法、导航与历史。Android 16 模拟器开启双切口模拟并横屏时，旧包的返回按钮从 x=71 开始，系统报告左侧切口安全边界为 x=136。[旧库样例](../../android/app/src/androidTest/assets/pre-api36-room-v3.sql)
+
+| 验证项 | 观察结果 |
+| --- | --- |
+| Android JVM | `:app:testDebugUnitTest` 执行 106 项，全部通过。 |
+| Android 调试包与设备测试 | APK 申报 `minSdk=26`、`targetSdk=36`。Android 14 和 16 模拟器分别执行 7 项，覆盖 Room v1/v2 迁移、v3 既有库打开、重复请求回滚和普通发送取消，全部通过。 |
+| Android Release | `:app:assembleRelease` 和 Release lint 通过。未签名 APK 为 13,551,109 B，申报 `targetSdk=36`。APK 对齐检查通过。本地测试签名后在 Android 16 覆盖安装，旧会话继续可读。 |
+| Android 聊天界面 | 覆盖安装后重新打开旧会话。两台模拟器均检查聊天输入框、标题编辑输入框、输入法开合与深色。Android 16 同一横屏切口场景下返回按钮从 x=207 开始，进入安全区域。服务商编辑窗口弹出输入法后，名称、保存和取消仍位于键盘上方。 |
+| Android 历史库 | Android 16 从覆盖安装后的 SQLite 库重读，`user_version=3`、`integrity_check=ok`，原有两条消息及助手请求 ID 可见。 |
+
+Maven Central 和 Google Maven 下载偶发 TLS 中断。重试后使用经过发布方校验值核对的临时本地依赖缓存完成构建。Room schema 自动导出目录待消息存储里程碑配置。本轮覆盖合成历史和模拟服务。真机、TalkBack 和真实厂商生成请求另行验收。
+
+## 生成式界面里程碑 1 隔离原型
+
+2026-12-02。使用锁定的 AppLess `b58b8fe`、React Native 0.81.5 和 OpenUI Lang 0.1.5，在 PaperButterfly 的隔离副本内组装静态预算卡。iPhone 17（iOS 27.0）与 Android 16 arm64 模拟器均运行 Release，从包内 Hermes 字节码在原生聊天列表显示标题、人数、总价和分项。原生桥在各自冷启动中收到一次 `weekend-budget`、修订 `1` 的测高回传，高度分别为 `157 pt` 和 `161.14 dp`。本机无 Metro 监听端口。Android 以飞行模式冷启动，Wi-Fi 和移动数据均关闭。[实施出口](../GENERATIVE_UI_V1_DESIGN.md#改动范围与落地顺序)
+
+上游共享图片组件会经语义图片查询间接加载 AppLess 遥测与 `ExpoSecureStore`，首次包内启动因此在运行时初始化失败。隔离原型将图片组件限定为本地占位后，静态卡成功渲染。后续图片节点接入 PaperButterfly 自己的素材解析器。
+
+隔离目录中的 3 套 OpenUI Lang 测试共 4 项均通过，覆盖两套渲染器内的预算控件绑定、按钮动作载荷、重挂载恢复，以及提示词和保留语法。预算卡原型的原生回传用于测高诊断。
+
+Android 原型的 React Native SVG Codegen 在应用 CMake 配置之前生成头文件。Release 构建和 lint 通过。对最终 APK 执行 `zipalign -c -P 16 4`，并检查 12 个 arm64 原生库的 ELF `LOAD` 段，均满足 16 KB 对齐。Android 16 模拟器内核页大小为 4 KB。
+
+| 产物 | 实测大小 |
+| --- | ---: |
+| iOS 原生基线未签名 Release `.app` | 8,215,635 B |
+| iOS 预算卡原型未签名 Release `.app` | 35,327,273 B |
+| Android 工具链升级后的原生未签名 Release APK | 13,551,109 B |
+| Android 预算卡原型未签名 Release APK | 35,505,344 B |
+| iOS 原型内的 Hermes 字节码 | 4,380,897 B |
+| Android 原型的 Hermes 字节码 | 4,389,966 B |
+
+iOS 包体取真机目标 `.app` 的普通文件字节总和，运行证据来自模拟器。后续需补验 iOS 飞行模式、Android 16 KB 内核运行和双端真机首帧、滚动、内存及无障碍。
+
+### 预算卡组件渲染复测
+
+修订 `1` 的验证样例由 `Card` 容器与 `TextContent` 组成，画面表现为排列的文字。修订 `2` 改用同一份固定 OpenUI 脚本，组合 AppLess 的 `StatTiles` 指标组件与 `PieChart` 半环图。指标显示总预算 ¥300 和人均 ¥100，图表以 ¥120 门票与 ¥180 餐饮绘制两段并显示图例。
+
+iOS 27.0 与 Android 16 模拟器均使用重新构建的隔离 Release，从包内加载修订 `2` 并完整显示指标、图表和图例。原生层每端收到一次测高，分别为 `319 pt` 和 `337.52 dp`。Android 在飞行模式运行，APK 和 arm64 原生库的 16 KB 对齐复测通过。
+
+## 生成式界面里程碑 1 iOS 主工程
+
+2026-12-02。Xcode 27.2 从 `PaperButterfly.xcworkspace` 构建 Release，React Native 0.81.5、Expo 54.0.36、OpenUI Lang 0.1.5 与 CocoaPods 1.16.2 均由锁文件固定。AppLess 取 `b58b8fe` 的 Cupertino 预算卡组件。`npm ci` 验证安装与补丁应用，`npm run typecheck` 通过。`swift test --package-path Packages/PaperButterflyCore` 执行 72 项，全部通过。[当时的构建方案](../GENERATIVE_UI_V1_DESIGN.md#双端宿主与构建产物)
+
+在 iPhone 17（iOS 27.0）模拟器执行 `xcodebuild -workspace PaperButterfly.xcworkspace -scheme PaperButterfly -configuration Release -parallel-testing-enabled NO ENABLE_TESTABILITY=YES test`，9 项既有应用测试和 1 项预算卡界面测试全部通过。界面测试从「设置」启用预览，经「对话」打开卡片，断言 AppLess 指标与图例文字可访问，退出并关闭预览后入口隐藏。在无 Metro 监听的环境中，截图显示总预算 ¥300、每人 ¥100 和双色半环图，原生桥记录修订 `2` 一次测高 `319 pt`。初次测试复现只显示文字的错误，修复后 OpenUI 的空错误数组会被忽略。 [界面回归用例](../../PaperButterflyUITests/GenerativeUIPreviewTests.swift)
+
+| 产物 | 实测大小 |
+| --- | ---: |
+| iOS 主工程未签名 Release `.app`（`generic/platform=iOS`） | 35,302,246 B |
+| 相对接入前的同目标 Release 产物增量 | 27,086,611 B |
+| 包内 `generative-ui.jsbundle`（Hermes 字节码 v96） | 4,318,372 B |
+
+包体取 `.app` 普通文件字节数之和。应用包还包含 AppLess 许可和 CocoaPods 汇总的隐私清单。预览使用固定样例，真机飞行模式、首帧、滚动、内存和 VoiceOver 仍需验收。 [预览入口与遗留项](F_10_message-cards.md#ios-预算卡预览)
+
+### iOS 签名归档与导出回归
+
+2026-12-02。Xcode 日志中的 Debug 真机目标从 `PaperButterfly.xcodeproj` 构建，依赖图只有 PaperButterfly 和 Swift Package，出现 `No such module 'React'` 及 Expo modulemap 缺失。修复后同入口在编译前提示打开 `PaperButterfly.xcworkspace`。重新用 XcodeGen 生成工程并按锁文件安装 Pods 后，从工作区对 `generic/platform=iOS` 执行 Debug Build 和 Release Archive，均使用本机现有开发签名成功。`xcodebuild -exportArchive` 以 `debugging` 方式导出 IPA。压缩包完整性和 App 代码签名检查通过，包内包含 React、Hermes 框架及 Hermes v96 字节码。[当时的构建方案](../GENERATIVE_UI_V1_DESIGN.md#双端宿主与构建产物)
+
+## 生成式界面里程碑 2 iOS 聊天预算卡
+
+2026-12-02。预算组件目录同时生成模型提示和只读程序校验。SwiftData 增加可选的有序内容字段，并保存可读文本快照。通过 `PaperButterfly.xcworkspace` 构建 Release，包内包含 Hermes 渲染代码与同版本组件校验器。[聊天预算卡历史](F_10_message-cards.md#ios-聊天卡片优先)
+
+| 验证范围 | 观察结果 |
+| --- | --- |
+| 共享分片与旧库 | Swift Package 76 项、Android JVM 107 项通过。共享样例覆盖围栏拆包、正文与两张卡交错、普通代码围栏、草稿废弃和残缺围栏。Kotlin 只验证整段回复的参考消费者。iOS 从旧 SwiftData 库重读会话、图库和视频任务通过。 |
+| iOS 发送与保存 | 从 `ChatSessionController.send` 进入，检查实际编码的聊天请求携带现有 OpenUI 目录提示。固定 SSE 分片经真实 Provider 适配器进入消息处理，关闭并重开数据库读回「正文 → 卡 → 正文 → 卡」和同一文本快照。另验证停止与工具轮改写清掉草稿，以及未知、Query 和动作程序回退。 |
+| DeepSeek 官方接口 | `https://api.deepseek.com/v1` 的 `deepseek-flash` 完成 20 次真实 SSE 请求。使用关闭思考、temperature 0.2、最大输出 2048 的固定参数。12 条预算请求全部产生通过锁定版解析和目录校验的卡片，8 条普通请求均输出正文。测试输入为合成数据。 |
+| iPhone 17 模拟器 | Release 的 11 项应用测试与 1 项界面测试通过。实验预览在实际消息气泡中渲染十张样例，检查指标、半环图图例、上划与回滑、关闭入口。 |
+| iPhone 16 Pro Max 签名 Release | 覆盖安装并启动。用手机已配置的 DeepSeek 从普通对话发送合成问题，收到正文和预算卡。总额 ¥300、人均 ¥100，图例门票 ¥120 和餐饮 ¥180。退出并重开会话，卡片与正文恢复。深色预览滚动后观察到首屏外的其他卡片继续渲染。开启飞行模式并关闭 Wi‑Fi 后重新打开预算卡预览，USB 截图显示状态栏飞机图标，以及完整指标、半环图与图例。真机冷启动性能、帧时间、内存及 VoiceOver 尚待独立验收。 |
+| 发布包检查 | `xcodebuild archive` 与开发签名 IPA 导出通过。IPA 内容完整且签名通过检查，包含 Hermes v96 渲染字节码和校验脚本。干净目录 `npm ci --offline` 重新安装锁定依赖并应用 OpenUI 补丁，TypeScript 类型检查通过。 |
+
+### iOS 统一生成式界面开关与卡片优先
+
+2026-12-02。「生成式界面」统一控制预览、聊天出站的卡片优先规则和历史 OpenUI 卡片的展示。升级时合并两个旧开关，任一曾启用则保留启用。设置新值后，再次初始化不会从旧键覆盖。界面测试从设置开关控制对话预览，并检查旧预算卡开关已移除。
+
+出站请求测试从正常发送入口验证三条路径。开关开启、模型和端点通过校验时，可用 OpenUI 和原生 Widget，发送的 OpenUI 提示包含完整示例与围栏。其他模型只接收新增的原生 Widget 优先策略。关闭时读取现有的默认回复策略。两类卡片都沿用原有目录与解码器。
+
+使用 DeepSeek 官方 `deepseek-flash` 完成 29 个合成请求，固定关闭思考、temperature 0.2 和最大输出 2048。14 个预算、指标和占比样例均产出可校验的 OpenUI，6 个对比、趋势、计算器和流程示例均通过现有 Widget 解码器，9 个普通问题均以正文回复。其中 2 个 Widget 和 1 个正文样例使用仅原生格式的策略，模型仍为 DeepSeek。早一轮发现原生流程图的层级和计算器滑块步数有误，补充完整 `dashboard` 示例及数值输入规则后复测通过。 [统一开关的行为](F_10_message-cards.md#ios-聊天卡片优先)
+
+最终版本的 TypeScript 类型检查、iPhone 17 模拟器 Release 应用测试 13 项与界面测试 1 项均通过。签名 Release 归档、开发签名 IPA 导出和导出包签名检查均通过。
+
+### 人物资料卡与搜图展示
+
+2026-12-02。用「铃屋什造是谁」触发 iOS 资料卡，用「把铃屋什造的图片展示出来」和「把刚才搜到的图展示出来」验证双端搜图意图。用例覆盖近期对话中的主体消解、无上下文与用户禁止展示的情况。Swift Package 77 项通过。Android JVM 108 项通过，`:app:assembleDebug` 构建通过。
+
+从 iOS 发送入口检查实际编码的请求，开关开启的具名人物问句接收资料卡规则，参与回答的图片有 `web_search` 来源，并且只包括成功下载的结果。通过新 SwiftData 上下文读回回复、图片和图库清单。开关关闭的人物问句走原有回复。显式搜图在关闭开关时仍保存可展示图片。另验证补搜成功时以客户端加载结果为准，以及重新展示上一轮图片时无需再调博查。
+
+用 DeepSeek 官方 `deepseek-flash` 对同一句提问做真实 SSE 验证。带一张图片的来源数据和不带图片的两组请求均输出能被原生解码器读取的资料卡，关闭卡片策略时输出正文。随后在 iPhone 17 模拟器上将真实模型输出经 Provider 适配器送入聊天。搜图候选由测试提供，首张返回 403，客户端从官方角色页下载第二张 PNG 并解码为 400 × 550 的图片，聊天界面显示图像、可点开的来源和「基本资料」。[图片出处](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
+
+博查联调凭据已存入 Mac 登录钥匙串，并验证可读回。真实联调中，`铃屋什造 图片` 返回 3 张候选，首张 TLS 连接失败，其余两张返回 404。引导模型结合原名、作品名和图片类型重搜后，其中一轮从博查返回的结果中下载并解码了两张图。最终版本用 iOS 模拟器连跑人物问答、重显上一条图库和显式搜图三轮，三轮都获得了可渲染的图片，人物问答生成原生资料卡，重显复用，显式搜图按实际加载结果显示一张。测试通过的断言覆盖图片可加载、卡片可解码和回复状态，联调也发现博查可能混入无关素材，模型生成的外貌细节有误差。截图中的官方角色图来自单独的渲染验证。
+
+iOS 模拟器 Release 的常规用例与真实联调均通过。iPhone 实体机及 Android 聊天界面需另验。iOS 签名 Release 已完成归档和开发签名 IPA 导出，导出后签名检查通过。
+
+### 人物资料卡与来源页配图
+
+2026-12-02。两端从正常聊天入口提供原生 `profile` 组件规则，模型按场景选卡。卡片按固定两列展示字段和设定，配图只来自通过主体校验及解码的资源。使用双方实际支持的组件和发送规则，参照 Open Intelligent UI 由目录组装提示词的方式。 [人物资料卡](F_10_message-cards.md#人物资料卡)
+
+- Swift Package 78 项和 Android JVM 109 项通过。网页读取用例覆盖相对路径、图注、隐藏或导航图、过小图片、HTTP 与 SVG，以及正文全名和文件名的联合核对。iOS 从发送入口模拟一张加载失败的相关图、一张加载成功的相关图与一张其他角色的可加载图，检查请求、图库顺序和重读后的消息。
+- iPhone 17 模拟器 Release 的 14 项应用测试和 1 项界面测试通过。Android Debug 可构建，使用 ADB 安装应用与测试 APK 后 7 项模拟器设备测试通过。Android 测试未做界面像素比对。
+- iOS 模拟器真实联调从正常发送入口验证「铃屋什造是谁」和「介绍一下铃屋什造」。DeepSeek 和博查使用登录钥匙串中项目的联调凭据。博查补搜可回传文件名为 `Izayoi.Sakuya` 的无关图，人物资料路径按主体证据排除它。真实模型两种问法都生成 `profile`。带官方介绍页的请求从该页正文取出 `suzuya_02.png`，模拟器得到 HTTP 200 并解码为 400 × 550 图片，保存来源和图库清单。缺少可核对照片时只展示资料。 [官方角色页](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
+- 使用真实模型输出和本轮网页下载图检查 iOS 原生资料卡，截图确认完整肖像、可打开的出处和固定两列。iOS 签名 Release 完成归档和开发签名 IPA 导出。本轮真机安装与 Android 聊天界面验收待补。
+
+### 普通人物问答自动配图
+
+2026-12-02。旧路径要求模型输出 `portrait`，省略该字段会跳过配图。新版为允许联网配图的 `profile` 按姓名查找来源。对旧编码条目、主图与正文匹配、无配图字段、无关图片、坏链、纯文字要求和关闭生成式界面的情况做了回归检查。 [配图策略](F_06_image-gallery.md)
+
+- iOS iPhone 17 模拟器，使用登录钥匙串中的 DeepSeek 和博查凭据，从正常发送入口开三个独立会话，只输入「铃屋什造是谁」。三轮各下载、解码并存回两张堆糖来源页的角色图，重新读取消息验证图库清单，并渲染第三轮的原生卡片截图。同一问法的三轮图片来源相同，选图包含社区插画，仍受源站可达性和素材构图影响。 [来源页](https://www.duitang.com/blog/?id=1347933462)
+- Swift `swift test --package-path Packages/PaperButterflyCore` 通过 79 项。`xcodebuild -workspace PaperButterfly.xcworkspace -scheme PaperButterfly -configuration Release -only-testing:PaperButterflyTests ENABLE_TESTABILITY=YES` 通过 15 项，含上述一次三轮联调。iOS Release 成功归档和导出，`codesign --verify --deep --strict` 通过。待补实体 iPhone 上的实际对话。
+- Android `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --offline` 成功，110 项单测通过。模拟器通过 `adb shell am instrument` 跑完已有 7 项测试。待补 Android 实际聊天入口的真实服务三轮联调。
+
+### 取消 OpenUI 卡片的模型与端点门控
+
+2026-12-02。「生成式界面」开关成为 OpenUI 预算卡的唯一准入：开关开启时，任意服务商端点与任意模型都收到同一份 OpenUI 组件目录提示，不再要求 `api.deepseek.com` + `deepseek-flash`。安全边界不变——模型产出的程序仍须通过组件白名单、AST 调用限制和 Query/Mutation/state 拒绝校验，失败原位回退文字摘要；开关关闭时所有模型走默认回复策略。`GenerativeUICatalog.prompt(baseURL:model:)` 简化为无参数的 `cardPrompt`，`ChatSessionController.cardInstructionsForReply()` 同步去掉端点与模型入参。
+
+- iPhone 17 模拟器 Debug，`ChatTurnExecutionTests` 全部 12 项通过。新增 `testAnyProviderReceivesOpenUICardPromptWhenEnabled` 用默认的 `example.invalid` 端点与 `test` 模型（非 DeepSeek 组合）验证：开启时出站系统提示携带完整 `openui-lang` 目录（替身记录为 `.openUI`），关闭时为 `.standard`；原有 DeepSeek 预算卡落库与重开顺序用例继续通过。
+- 草稿废弃用例改为直接断言门控语义：关闭开关 `cardInstructionsForReply()` 返回 nil，开启后任意模型返回的提示均含 `root = Card(` 示例与原生 Widget 格式说明。
+- Swift Package `GenerativeReplyTests` 4 项通过；Android `GenerativeReplyContractTest` 通过（Android 无 OpenUI 宿主，仅共享流式分包契约，本次无生产代码改动）；`npm run typecheck` 通过。
+- 弱模型的实际出卡率没有承诺：无 benchmark 前不保证任意模型都能产出可校验程序，失败时按文字摘要展示。真实多模型出卡率待质量评测体系建设后补测。
+
+## 厂商与多模型配置
+
+2026-12-02。iOS 与 Android 从设置编辑服务商，选预设填写官方地址，从同一连接勾选多个聊天模型。上下文窗口随模型保存，并影响出站历史裁剪。[服务商配置](F_01_provider-model-settings.md) · [请求预算](F_04_streaming-context.md)
+
+| 验证 | 结果 |
+| --- | --- |
+| 单测 | Swift Package 81 项，Android JVM 113 项。新增回归读取 `context_window` 和 `context_length`，识别方舟非聊天模型，检查 1,024 tokens 预算时出站只保留本轮，以及新旧配置字段往返。 |
+| 构建与迁移 | iOS 27 模拟器通过 `PaperButterfly.xcworkspace` 构建，旧版 SwiftData 夹具可迁移并重新读出新保存的 131,072。Android Debug APK 和测试 APK 构建通过，`TurnStorageTest` 4 项通过，保留 Room v1–v3 历史和默认模型，v4 保存后可重新打开读取窗口。 |
+| 模拟器界面 | iPhone 17 模拟器、Android 16 模拟器通过正常设置入口验证预设、自动填地址、勾选两个模型、保存和重启。短期开在本机的转发仅为测试时从钥匙串注入凭证，真实列表响应来自 DeepSeek。SQLite 重新读到同一服务商的两个模型。iOS 分别保存了 1,048,576，Android 手动覆盖 Pro 后分别读到 1,048,576 和 131,072。 |
+| 厂商接口 | macOS 直连 DeepSeek 和火山方舟的 `/models` 均返回 HTTP 200。DeepSeek 的两个模型均报 1,048,576。方舟返回 50 条，其中 26 条明确支持 Chat Completions，25 条带窗口。智谱、OpenAI、Anthropic 在本机缺少测试凭证，待登录后验证。 |
+| 真机 | 本轮使用模拟器，待补实际设备的连接和凭证持久化验收。 |
+
+### 阿里云百炼与百度智能云千帆预设
+
+2026-12-02。双端添加百炼北京 DashScope 公共接入和千帆 v2 推理的 Base URL，使用各自的品牌图标。iOS 模拟器从设置选择两项，逐项核对地址栏；Android Debug 构建及 JVM 113 项全通过，Android 模拟器同样核对两项和地址回填。无凭证连通检查中，百炼兼容 `/models` 返回 401，千帆 `/v2/models` 返回 403。本机钥匙串未配置两家测试 Key，待验证带 Key 的模型发现与聊天。[百炼官方地址](https://help.aliyun.com/zh/model-studio/base-url) · [千帆官方地址](https://cloud.baidu.com/doc/qianfan-docs/s/Fm9l6ocai)
+
+## 模式 A 储蓄程序 iOS 隔离探针
+
+2026-12-03。macOS arm64、Node.js 20.20.2、npm 10.8.2、Xcode 27.2（27B52），iPhone 17 模拟器运行 iOS 27.0。以独立锁文件从干净临时目录构建 `lang-core 1.2.0` 探针，使用 `swiftc -O` 编译模拟器可执行文件。以下命令在 npm 缓存齐全时通过，实际 JSON 与已归档预期逐字段相同。[复跑说明](../../Tools/openui-probe/README.md) · [预期输出](../../Tools/openui-probe/expected.json)
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer npm_config_offline=true bash Tools/openui-probe/run-ios.sh
+```
+
+| 模拟器实测 | 图表点数 | 累计投入 | 期末余额 | 卡面余额 |
+| --- | ---: | ---: | ---: | ---: |
+| 以 30 年初始值求值 | 31 | 190,000 | 460,806.76 | $460,807 |
+| 将期限改为 10 年后再次求值 | 11 | 70,000 | 94,111.23 | $94,111 |
+
+- **解析与绑定。** 根节点为 `Card`，初始树有 27 个组件节点。四个滑块和重置动作的目标均为 `$initial`、`$monthly`、`$years`、`$rate`。分片终态与一次性解析的组件树相同，解析错误、未解析引用和求值错误均为零。
+- **网络限制与失败对照。** 模拟器中的探针进程在 `deny network*` 规则下从本地加载并完成求值。相同规则下的 TCP 回环连接返回 `Operation not permitted`。在独立副本中将 10 年预期改为 12 点后，脚本报告实测 11、预期 12，并以状态 1 退出。
+- **覆盖范围。** 本次验证为 iOS 模拟器隔离构建和内核回归。真机触控、Android Release 和真实模型聊天属于后续任务。[实施清单](../GENERATIVE_UI_MODE_A_TODO.md)
+
+## 模式 A 全量目录与预算兼容回归
+
+2026-12-03。在 iPhone 17 模拟器（iOS 27.0，系统 JavaScriptCore）和 arm64 Android 16 模拟器（API 36，独立 Release APK，Hermes 0.81.5）运行同一批 JS 和输入。Node 20.20.2 也运行相同 10 项。iOS 进程禁止联网，Android APK 从包内读取资源，合并清单无网络权限。[复跑命令](../../Tools/openui-probe/README.md#双端目录与历史兼容回归)
+
+| 验证 | 实际结果 |
+| --- | --- |
+| 4 项旧目录兼容 | 在 0.1.2 和 1.2.0 下分别通过有效历史消息、拒绝追加非法状态的样例。完整树均含两段文字、两项指标和半环图，金额为总计 ¥300、人均 ¥100、门票 ¥120、餐饮 ¥180，摘要与保存的快照一致。 |
+| 1 项储蓄本地求值 | 30 年和 10 年的曲线分别有 31 点和 11 点，余额分别为 460,806.76 和 94,111.23。两端三个卡面指标的美元文本均与预期逐字一致。 |
+| 5 项目录解析 | 每个目录各解析同一主聊天程序，两个扩展程序再单独运行。三个目录依次覆盖 55、60、60 个组件名，去重为 65。两端都编译了从同一规格生成的字段表，校验节点名称和必填、可选属性，并与固定树逐字段对比。另核对 71 个去重函数和 1 个注册动作的规格，函数和动作行为按实施清单逐项验收。 |
+| iOS 主工程 Release XCTest | 2 项通过。用临时 SwiftData 文件写入 v1 消息原始载荷，重新开库后核对程序、版本、ID、文字快照及三个有序内容块。既有 `DirectTurnExecutor` 发送与读回用例也通过，该用例的模型传输由测试代替。Android 已验证同一条历史消息的程序解析，Room 历史恢复待接入。 |
+| Android 引擎对照 | Hermes 使用精确配套的 JSI 库，完成离线求值和货币格式化。另一候选 `jsc-android-intl:2026004.0.1` 可构建安装，加载旧预算 JS 时出现 `BigInt` 未定义，未通过此基线。 |
+| 探针体积 | 双端共用的储蓄 JS 为 674,978 B，gzip 为 157,304 B。Hermes Release 的 `libhermes.so` 在 arm64-v8a、armeabi-v7a、x86、x86_64 下分别为 2,136,264、1,479,588、2,615,960、2,221,664 B。四 ABI 探针 APK 共 16,768,959 B，包含 JSI、fbjni、C++ 运行库及全部测试资源，通过 16 KiB ZIP 对齐检查。仅 arm64-v8a 在模拟器上执行。 |
+
+本次登记组件的解析及字段契约。手势、逐组件原生显示、真实模型质量、主工程性能和真机测试待验。[逐组件状态](../GENERATIVE_UI_MODE_A_TODO.md#4-全部组件的实施与验收) · [快照](../../contracts/openui/README.md) · [历史消息](../../contracts/v1/examples/budget-history-v1.json) · [iOS 主工程测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift)
+
+## 模式 A 双端 JSC 选型
+
+2026-12-03。为减少单人维护的运行时和构建分支，模式 A 统一采用 JavaScriptCore。iOS 使用系统框架。Android 默认探针从 npm 锁定的 `jsc-android@294992.0.0` 提取同版本的 C 头文件与带国际化支持的原生库。两端都直接执行 esbuild 产出的包内 JS。早先 Maven 版本缺少 `BigInt` 的对照结果见上节。[Android 构建](../../Tools/openui-probe/android/build.gradle.kts) · [依赖锁](../../Tools/openui-probe/package-lock.json) · [上游构建配置](https://github.com/react-native-community/jsc-android-buildscripts/blob/v294992.0.0/package.json)
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 双端功能 | iPhone 17 模拟器（iOS 27.0，系统 JSC）和 Android 16 模拟器（API 36，arm64，4 KiB 页，独立 Release APK）各通过 11 项，Node 也通过同组用例。大整数输入 9007199254740993 加 2 后得到 9007199254740995，结果类型为 `bigint`。另 10 项覆盖历史预算、新旧内核拒绝非法状态、储蓄 31→11 点和全部 65 种组件的解析树。 |
+| 构建与包体 | 从锁文件安装依赖，使用默认 Gradle 命令打包。四个 ABI 均含 JSC、C++ 运行库和 JNI 桥。arm64 三个库未压缩文件合计 21,195,416 B（20.21 MiB），其中 JSC 为 19,896,032 B。储蓄 JS 为 581,041 B，gzip 为 135,160 B。 |
+| 发布遗留 | 在 APK 内检查 ELF，arm64 JSC 有两个 4 KiB 对齐的加载段，x86_64 JSC 的加载段也按 4 KiB 对齐。待取得支持 16 KiB 的 JSC 库并上机复验。当前执行覆盖 arm64 模拟器，主 App 集成、真机启动和常驻内存仍待测。 |
+
+复跑命令、使用的共享输入与预期结果见[探针说明](../../Tools/openui-probe/README.md#双端目录与历史兼容回归)。生产接入与 16 KiB 验收由[实施清单](../GENERATIVE_UI_MODE_A_TODO.md)跟踪。
+
+## 流式卡片与 65 项双端视觉检查
+
+2026-12-03 · 在 iPhone 17 模拟器（iOS 27.0，主工程 Release）和 Android 16 arm64 模拟器（API 36，主工程 Debug）打开实际聊天页。iOS 使用 SwiftData、生产回复装配器和 `ConversationView`，Android 使用 Room 和 `ChatScreen`。下表统计用户能在聊天气泡看到的结果。[双端截图与逐项输入](../reviews/GENERATIVE_UI_MODE_A_VISUAL_QA_2026-12-03.html)
+
+| 测试输入 | iOS | Android |
+| --- | --- | --- |
+| 模式 A 主聊天 55 项、国际象棋 5 项、皇室战争 5 项 | 65/65 在原位置显示「暂时无法显示这张卡片。」 | 65/65 显示相同提示，修复前 65/65 在横向滚动的代码块中暴露程序 |
+| 两端正式支持的费用对比 Widget | 显示甲 44 元、乙 23 元 | 相同标签、数值与相对条长 |
+| v1 历史预算程序 | 显示总预算 ¥300、每人 ¥100 和两项支出 | 显示不可用提示 |
+| 深色大字 | 分别检查原生对比图与 Slider 回退，使用 accessibility1 | 同两例采用 1.5 倍字体，深色对比图仍能读到两组数值 |
+
+65 项均使用独立程序，必要时包在布局、列表、地图或 SVG 容器内。先用锁定的 1.2.0 目录检查输入确实产生目标节点，再采集各自聊天页，对照截图文字和 Android Compose 语义。两端模式 A 目标组件实际显示数都是 0/65。其排版、触控和读屏仍待接入各自渲染器后验证。已有原生对比图在两个平台都将金额右对齐，44 元的柱条长于 23 元。iOS 标题有图标，两端采用各自平台的配色。本轮设备均为模拟器。
+
+### 真实模型的流式回复
+
+向 DeepSeek 的 `deepseek-flash` 发送项目的原生对比图指令和同一组价格，记录一次真实 SSE 回复的 95 个非空正文分片。在两个客户端的生产展示解析器逐片重放，并从聊天页采集第 69、70 和 95 个分片对应的画面。第 69 片时费用数据已到齐，两端只显示前文。第 70 片闭合围栏，回复仍在生成，图表显示 44 元和 23 元。第 95 片下方已有 21 元差额说明。两个平台均在第 70 片首次生成卡片块，逐片检查均未显示 JSON 或围栏标签。这是同一份在线回复的双端重放。[三个时刻的截图](../reviews/evidence/WIDGET_STREAM_2026-12-03.webp) · [分片记录与聊天截图](../reviews/GENERATIVE_UI_MODE_A_VISUAL_QA_2026-12-03.html#LiveReady)
+
+### 回归覆盖
+
+- Swift Package 81 项、Android JVM 114 项、iOS 主工程 `ChatTurnExecutionTests` 15 项均通过。新增两端逐字符切分测试，覆盖标签、程序体、闭合围栏、后续正文、不支持的目录、普通代码示例、用户消息和复制文本。iOS 同时验证撤稿、取消、旧预算回读和完成前的展示顺序。[Swift 主工程用例](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 用例](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/ChatWidgetTest.kt)
+- 修复后每端采集 74 张聊天画面，包括 65 个目标组件和 9 个流式、历史及显示设置对照。截图页额外收录 Slider 修复前的双端画面。菜单中可查看对应的完整测试输入，真实回复的三个条目同时附原始正文分片。[逐项截图](../reviews/GENERATIVE_UI_MODE_A_VISUAL_QA_2026-12-03.html)
+
+## 模式 A 正式聊天与旧卡下线
+
+2026-12-03。iOS 使用 iPhone 17 模拟器、系统 JavaScriptCore 和 Release 配置。Android 使用 Android 16 arm64 模拟器，`getconf PAGE_SIZE` 返回 4096，设备界面用 Debug 包验收，另构建了未签名 Release APK。
+
+| 检查 | 实际观察 |
+| --- | --- |
+| 真实模型请求 | iOS 从聊天发送控制器、Android 从聊天输入框各自发送“买齐 100 件，甲店共 44 元，乙店共 23 元，请用柱状图展示并说明差额”。本机转发器仅添加服务鉴权并转发实际请求与 SSE。两端送达 `deepseek-flash` 的 system 消息均包含同一份新版目录，不含旧 Widget 或四组件预算指令。两份回复均呈现 44、23 和 21 元差额。[模型原文和截图](../reviews/GENERATIVE_UI_NATIVE_CHAT_2026-12-03.html#Live) |
+| 历史会话 | 旧预算保留“总预算 ¥300、每人 ¥100、门票 ¥120、餐饮 ¥180”，旧费用 Widget 保留“100 件 · 甲 44 元 · 乙 23 元”。双端能从助手历史内容恢复这些字段，iOS 另以 SQLite 持久化的 SwiftData 库重开 v1 快照。复制和下一轮上下文共用历史文字转换。[预算与费用截图](../reviews/evidence/MODE_A_NATIVE_CHAT_2026-12-03.webp) |
+| 逐组件画面 | 65 条独立输入经过两个正式聊天页，31 个样例在两端都生成原生组件，34 个都显示回退。额外检查储蓄组合、两种历史卡、真实回复，以及 Slider、Chart 的深色大字。修正了 iOS 单点趋势无数据标记、单选器垂直留白、短图缺精确数值及货币单位位置。[逐项对照](../reviews/GENERATIVE_UI_NATIVE_CHAT_2026-12-03.html) · [可复跑输入](../../contracts/openui/examples/native-chat-cases.json) |
+| 本地互动 | iOS 从历史对话中实际拖动滑块，关联文字从“当前数量 3”变为“当前数量 8”，点击重置回到 3。Android 从正式聊天组件执行同一调节并点击重置，画面数值同为 3 → 8 → 3。单独用上游储蓄程序验证默认 31 点、10 年 11 点、余额 94,111.23 和 0% 时的 70,000.00。 |
+| 模型输出兼容 | Android 真实回复曾使用未加引号的中文对象键、给可选样式标注参数名。保留这两种写法的回归输入，验证文字常量原样保留，未知参数、无效控件和循环引用回退。[求值回归](../../GenerativeUI/native/runtime.test.mjs) |
+| 随包资源 | 独立目录按锁文件离线安装与重建。JS 和提示与 Release APK 中的资源逐字节相同。JS 460,037 字节，gzip 108,093 字节；APK 中 arm64 的 JSC 动态库 19,896,032 字节。该尺寸为库文件大小。 |
+
+共享 JS 5 项、Swift 核心 81 项、iOS 应用 18 项和设置 UI 1 项、Android JVM 114 项与仪器 10 项均通过；TypeScript 检查通过。另运行了上表的设备手势与视觉检查。长期回归入口为 [iOS 聊天测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift)、[Android 聊天测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt) 和项目根目录的 `npm test`。
+
+实体 iPhone 当时离线，ADB 仅连接模拟器。旧 JSC arm64 库部分 ELF 段按 4 KiB 对齐，仍须替换或重建后在 16 KiB Android 设备验证。真实模型覆盖本次费用对比题；20 条语料、可渲染率 ≥95%、真机冷启动与内存门槛，以及全部组件的视觉变体仍在[实施清单](../GENERATIVE_UI_MODE_A_TODO.md)中。
+
+## 正式聊天组件参数与交互
+
+2026-12-03，在 iPhone 17（iOS 27.0 模拟器）与 Android API 36 模拟器上从普通聊天入口检查已开放目录。共享回归覆盖 31 个组件的 108 个顶层参数。逐屏记录在每个平台各有 16 张，含图文混排、表格内徽标、六类图表、表单、按钮、浮层及两组深色大字画面。[逐屏对照与观察](../reviews/GENERATIVE_UI_COMPONENT_VARIANTS_2026-12-03.html) · [参数组合](../../contracts/openui/examples/native-chat-variants.json)
+
+两端均实际请求 DeepSeek 的 `deepseek-flash`，得到交通 40 元、住宿 60 元的环形图。在数字表单清空人数后，提交触发必填提示；输入 5 再提交，两端发往实际模型的用户消息都包含“提交人数”和数值型 `{"count":5}`。另在宿主测试中核对提交保留编辑中的草稿。[模型原文及界面](../reviews/GENERATIVE_UI_COMPONENT_VARIANTS_2026-12-03.html)
+
+## 新版卡片自动纠错
+
+2026-12-03，正式聊天共用随 App 分发的纠错规则。iOS 与 Android 对同一组 31 个组件逐个插入尾随逗号，均得到与原程序相同的组件树及文字摘要。额外的 20 条共享用例覆盖可修复与必须回退的输入，其中两例直接取自当日 Gemma 的原始输出。[输入与预期](../../contracts/openui/examples/syntax-recovery.json) · [共享规则](../../GenerativeUI/native/syntax.mjs)
+
+将真实模型的班车时刻表经本机 SSE 回放到两个 App 的普通发送入口。每端读取数据库中的新回复。完整原文和只去掉末尾围栏、由服务正常结束的对照都生成可读卡片，包含“海风号 · 09:20”和“山野号 · 14:35”。同一份缺围栏输入改为 `finish_reason=length` 后，两端都保留原有正文并回退。六次请求都在服务端核对到随包发送的正式卡片指令。这项测试复用了已采集的模型输出。[完整模型回复](../reviews/evidence/OPENUI_MODEL_REPLIES_2026-12-03.json)
+
+用本机模型运行器对两种已安装的 31B 模型各运行相同的 20 道题，一次一题，temperature 0、seed 7、上下文 4096、最大输出 768、关闭思考。模型看到相同的 3972 字节卡片指令，每个回答保留原文及结束原因。用最终安装包对应的 JS 入口分别评分。应出卡题涵盖班车、博物馆、复习、天气、清单、代码、状态徽标、浮层、预算、储蓄、旅行表单和环形图。[固定问题](../../contracts/openui/examples/model-quality-cases.json) · [回放命令](../../contracts/openui/README.md#自动纠错与模型回放)
+
+| 模型 | 开启纠错前可渲染 | 开启纠错后可渲染 | 满足该题内容或交互断言 | 应正文且未误出卡 |
+| --- | ---: | ---: | ---: | ---: |
+| `gemma4:31b` | 0/12 | 7/12 | 7/12 | 8/8 |
+| `nexusriot/gemma-4-abliterated:31b` | 0/12 | 7/12 | 6/12 | 8/8 |
+
+两种模型都从跨行排版、单个组件缺少数组括号等纠错中获益。第二种模型的博物馆卡可渲染，但未通过该题的内容或组件断言。两者均低于首发可渲染率 ≥95% 目标。这批问法用于开发回归，结果仅代表这些输入和权重，每题只生成一次，尚无独立语料复测或真机验收。[带模型权重摘要的原始回答](../reviews/evidence/OPENUI_MODEL_REPLIES_2026-12-03.json)
+
+本轮最终回归为共享内核 13 项、Swift 核心 81 项、iOS 应用 21 项及 UI 1 项、Android 仪器 14 项、Android JVM 114 项，均通过。TypeScript 类型检查与 Android Release 打包通过。Android JVM 的一次较早运行在与卡片无关的 `ApiConfigTransferTest` 序列化时间字段比较上失败，最终完整复跑通过。设备记录来自模拟器。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 趋势分析的选卡与工具收尾
+
+2026-12-03，连接 iPhone 16 Pro Max，只读核对三条近期国内金价问题、对应助手记录和生成式界面开关。开关已开启。DeepSeek Flash 的两条已完成消息分别保存 48 和 38 个来源，只留下正文。豆包 Seed 2.1 Lite 的一条保存 12 个来源，保留了卡片回退块，没有可渲染程序。旧库没有保存该无效程序的源码，无法还原具体语法错误。三个问题措辞略有不同，原句“分析一下国内最近黄金价格波动和波动原因”对应 38 个来源的那一条。[三轮核验及新版逐请求记录](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json)
+
+上游基线为 `068982d`。上游直连模式在服务端生成整份 OpenUI 指令，要求用 DSL 构成回答，并给出按内容选图、表格及普通知识题的规则。云端模式还把规格及示例交给 Gateway 生成指令、校验和纠错。PaperButterfly 的聊天保留正文与围栏混排。旧指令只在列举预算等场景后说“可给一张卡”，示例仅有费用柱状图；联网查证轮也没有明确收尾交付。基线复测中，DeepSeek 有一次主动给出有效表格，豆包有一次在已撤工具后仍继续要求调用，最终没有回答正文。设备现象存在生成差异。[上游选材规则](https://github.com/thesysdev/open-intelligent-ui/blob/068982d3135664386641faab7f2c31feebb1969f/src/lib/prompt-options.ts) · [上游后端路由](https://github.com/thesysdev/open-intelligent-ui/blob/068982d3135664386641faab7f2c31feebb1969f/src/lib/chat-handler.ts)
+
+修复后使用正常发送入口、空会话、开启生成式界面，分别经过真实的 DeepSeek 官方搜索和方舟模型的客户端工具流程。核对发出的系统消息及最终存储的回复，再用随包 JSC 核对组件树。以下是该轮观察到的结果。
+
+| 原句或对照 | iPhone 17 模拟器（iOS 27.0） | Android API 36 模拟器 |
+| --- | --- | --- |
+| DeepSeek Flash，原句 | 2 个有效块，折线图与原因列表 | 1 张卡，折线图与表格 |
+| 豆包 Seed 2.1 Lite，原句 | 1 张卡，折线图与原因列表 | 1 张定性表，标明搜索失败、仅能解释可能因素。博查未取得来源，未绘制价格曲线 |
+| 原句追加“只用纯文字，不要图表和卡片” | DeepSeek 与豆包均返回正文，0 张卡 | 此对照未复测 |
+
+四条原句均有可渲染组件。两次正文对照均按要求返回。在需要工具收尾的请求中验证了原始问题、工具回执和卡片指令同时送达。该检查覆盖呈现方式、消息落库及组件可渲染性，未对模型引用的每个金融点位进行独立审计。单题结果不能代表全目录的模型可渲染率。[逐次结果与指令摘要](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json) · [跨领域固定用例](../../contracts/openui/examples/implicit-analysis-cases.json)
+
+为隔离搜索结果的影响，另固定同一条豆包真实工具回执历史、用户原句和模型，分别替换系统指令，各生成两次。旧指令得到 0/2 个可渲染回答，其中一次在没有工具的请求上继续发出工具调用，另一次在同一图中混用了人民币/克与美元/盎司，且数值列含 null。单独更新选卡指令的两次仍继续请求工具。加入明确让模型根据已有证据收尾的指令后，这两次均返回了可渲染折线图。该受控样本不能确定真机原有豆包卡片的具体错误。[同证据分组结果](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json)
+
+独立的四道固定题使用本机 `gemma4:31b` 与同一份新版提示词。订单时间序列、同单位的本地价格序列及无数值的等待原因三题均通过组件与内容断言，要求纯文字的对照未出卡。可从项目根目录运行 `node Tools/openui-benchmark.mjs --replay docs/reviews/evidence/OPENUI_IMPLICIT_ANALYSIS_2026-12-03.json`。[原始回复](../reviews/evidence/OPENUI_IMPLICIT_ANALYSIS_2026-12-03.json)
+
+用户确认覆盖升级后，使用已有应用签名在 iPhone 16 Pro Max（iOS 27.2.1）保留数据安装。用手机已有的两个模型配置，从正常聊天发送入口分别发送原句，两次都完成。DeepSeek 保存 1 张上海金折线图卡和 71 个来源。豆包保存 1 张含国际与国内两幅分单位折线图、原因列表的卡片和 8 个来源。两条记录均无失败卡片。验证结束后重新安装、启动同一指令版本的正式 Release 包，再独立读取手机 SwiftData，确认旧的 3 条问题仍在，新建的两个会话各有 1 张目录版本 2 的卡片。截图取自该手机用落库程序渲染的首张卡片。[DeepSeek 真机画面](../reviews/evidence/GOLD_TREND_IPHONE_DEEPSEEK_2026-12-03.webp) · [豆包真机画面](../reviews/evidence/GOLD_TREND_IPHONE_DOUBAO_2026-12-03.webp) · [读库结果](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json)
+
+## 全量组件的双端聊天验收
+
+2026-12-03。固定基线的 65 种组件均已由双端聊天加载。一般问题使用 55 项目录。国际象棋和皇室战争各在主目录之上增加 5 项。按组件名去重后，包含 255 个顶层参数。共享回归检查每个参数至少有一个能实际求值的输入，也检查了旧预算的文字回退。[组件契约](../../contracts/openui/README.md) · [基础程序](../../contracts/openui/examples/native-chat-cases.json) · [20 组参数变体](../../contracts/openui/examples/native-chat-variants.json)
+
+| 验证路径 | 实际观察 |
+| --- | --- |
+| 正式聊天逐屏核对 | iPhone 17 模拟器（iOS 27.0）和 Android 16 模拟器（API 36）分别显示本轮新增的 34 种组件。另存棋盘与公式的深色大字画面、真实道路路线和点击视频后的画面。修复了 Android 复杂卡片高度裁切，以及竞技场首次显示黑屏。 |
+| 两端随包页面和状态 | 棋盘悔棋后着法减少一手，2 秒计时器归零，跨月选择写回 2027-01-05，点击第二个地点更新所选值。沙箱内脚本改变内容高度，宿主读到 168 像素。竞技场选手牌并点击己方场地后记录了部署的卡牌。 |
+| 图片与地图服务 | 双端真实下载并解码直链图片，使用博查查询「巴黎 埃菲尔铁塔」并展示对应主体。巴黎市政厅至卢浮宫的路线使用 OSRM 响应中的道路几何数据绘制。Android 模拟器通过测试机代理访问这些真实服务。 |
+| 真实模型的出站目录 | 从双端正常发送路径各向 DeepSeek 发出国际象棋和皇室战争问题。实际 HTTP 请求中的系统消息包含本领域签名，无另一领域的专用组件。未配置博查的这组请求均未包含搜图组件签名。离线目录另由共享回归核对。 |
+| 实体 iPhone 16 Pro Max | 使用手机已配置的 DeepSeek 和独立测试会话，分别取得一张国际象棋卡与一张皇室战争卡。前者包含 64 格棋盘和棋谱，后者对八卡速猪显示平均圣水 2.6、四卡循环 6，胜利条件为 Hog Rider。另以第一次真实回复中的中文卡名建立计算回归。 |
+| YouTube | 两端点击后均创建了指向真实视频的嵌入页。用同网络浏览器点击播放时，YouTube 要求登录确认，播放进度仍为零。可从卡片打开原视频。实际连续播放、离屏恢复仍待验。 |
+
+最终构建通过 iOS 已签名 Release 和 Android Release APK 构建。共享运行时的 16 个测试、iOS 3 个针对本次改动的应用测试和 Android 8 个仪器测试全部通过。Android 庆祝动画另在实际屏幕的内容区域检查到了可见彩色粒子。
+
+图片、棋谱、完整的手机模型程序和固定输入收录在同一份离线报告。Node 回归、iOS 应用测试和 Android 仪器测试使用仓库内可复跑的用例。新增 34 张卡逐项截图来自两端模拟器，实体 iPhone 记录覆盖两个教练场景。Android 实体设备、完整读屏、所有游戏模式与长会话性能属于后续发布验收。[逐项截图与真机原文](../reviews/GENERATIVE_UI_ALL_COMPONENTS_2026-12-03.html) · [交互用例](../../contracts/openui/examples/surface-interactions.json) · [iOS 应用测试](../../PaperButterflyTests/OpenUISurfaceInteractionTests.swift) · [Android 仪器测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUISurfaceInteractionTest.kt) · [逐项验收清单](../GENERATIVE_UI_MODE_A_TODO.md)
+
+## 中国象棋从正式聊天到困毙判负
+
+2026-12-03。关掉棋类扩展时的通用目录、国际象棋目录、中国象棋目录及离线指令均有回归。一般问法“教我走当头炮”和“教我走一个困毙的残局”分别经 iOS 与 Android 的正常发送、模型回复装配及随包棋盘渲染。两端模拟器的真实 DeepSeek 请求均含 `XiangqiBoard` 签名，未混入国际象棋棋盘。初次 iOS 困毙回复额外生成了一张参数写法有误的表，导致整卡回退。更新专用指令后，两端再次用原话各取得两张可以实际走子的卡。各模型的整体出卡率仍须单独采样。
+
+| 操作 | 观察 |
+| --- | --- |
+| iPhone 16 Pro Max 实体设备 | 手机使用已配置的 DeepSeek，两个新测试会话使用独立的内存聊天库。两题各生成一张中国象棋卡。分别走出炮二平五和车九平六，前者切到黑方并更新棋谱，后者显示“黑方困毙，红方胜”。 |
+| iPhone 17 与 Android 16 模拟器 | 在实际模型生成的两张卡上分别完成开局与困毙着法。固定交互用例另验跨端悔棋、黑方视角逐着回放、终局禁止继续落子和悔棋后的恢复。 |
+| 端内规则 | 开局有 44 种合法着法。覆盖炮架、无炮架吃子、蹩马腿、塞象眼、未过河卒、将帅照面、非法棋谱、将死、红黑双方困毙。将不能动而卒仍能走的局面继续行棋。 |
+| 构建与设备范围 | 通过共享运行时测试、iOS 应用测试、Android 仪器测试和两端 Release 构建。Android 本轮使用 API 36 模拟器。 |
+
+[两题双端画面与真机原文](../reviews/XIANGQI_2026-12-03.html) · [可复跑的规则检查](../../GenerativeUI/native/runtime.test.mjs) · [设备交互输入](../../contracts/openui/examples/surface-interactions.json)
+
+## 上游页面编排提示
+
+2026-12-03，将原先的精简签名目录和分项图表示例换成上游直连版的提示生成器、组件描述、编排规则和整页示例。通用离线提示从 8,540 增至 36,569 个 UTF-8 字节。逐字节比较了 iOS Release 模拟器 App 与 Android Debug APK 中的 12 份提示，并在六个真实 DeepSeek Flash 请求的 system 消息中匹配到对应的完整随包文件。[最终请求指纹、问题与实际组件](../reviews/evidence/OPENUI_UPSTREAM_PROMPT_2026-12-03.json)
+
+| 最终普通对话用例 | iPhone 17 模拟器 | Android 16 模拟器 |
+| --- | --- | --- |
+| 分析一下国内最近黄金价格波动和波动原因 | 1 页，有折线图、列表与标签，保存 34 个来源 | 1 页，有折线图、列表与标签，保存 72 个来源 |
+| 同一句追加“不要联网” | 1 页，有示意图、表格与列表，无行情图 | 1 页，有示意图、表格和分段选择，无行情图 |
+| 用一句纯文字解释金价溢价，不要图表和卡片 | 正文，0 张卡 | 正文，0 张卡 |
+
+从端内发送入口请求真实服务，再读取助手消息，检查落库和 JSC 求值。截图使用上述回复的原始程序在正式原生组件视图生成。23 项共享回归、TypeScript 检查、21 项 iOS 应用测试和 8 项 Android 仪器测试通过。覆盖全部 12 份提示中的 33 个整页示例实例、每项组件签名和说明，以及流式隐藏、取消和旧格式读取。[本轮两端首屏](../reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp)
+
+联调时模型也写过自定义函数、混用 Row 与 Grid 的参数，以及在 DSL 字符串内使用未转义的英文引号；这些输出仍可能触发原有回退。对明确可还原的图表高度错位和正文字号超出范围加入了共享回归。最终六次是固定问题的复测，不能据此推断全量模型成功率。本轮未覆盖实体手机安装、其他模型质量或行情数字审计。
+
+## 模型无原生联网时回退博查
+
+2026-12-03。关闭新增的端内预先搜索分支后，复现了模型拒绝函数工具时直接进入普通聊天的旧行为。两种路径均缺少博查请求和来源，一种使用无原生搜索的模型，另一种由原生搜索权限错误触发。启用修复后，双端请求回归验证博查优先返回摘要和链接，模型拒绝函数工具后的普通聊天请求仍携带这批证据。
+
+在 iPhone 17（iOS 27.0）与 Android 16（API 36）模拟器的正式发送入口，以配置博查 Key 的会话执行三种情况。真实服务请求经本机测试代理转送，凭据从登录钥匙串读取。
+
+| 用例 | iOS | Android |
+| --- | --- | --- |
+| DeepSeek V4 Pro，要求联网查找 OpenAI Structured Outputs | 首次模型请求含博查首批 4 条链接及摘要。重读助手消息有搜索活动和 8 条来源 | 首次模型请求含博查首批 4 条链接及摘要。重读助手消息有搜索活动和 10 条来源 |
+| DeepSeek V4 Pro，明确要求禁止联网和搜索 | 普通模型请求，0 条搜索活动和来源 | 普通模型请求，0 条搜索活动和来源 |
+| DeepSeek Flash，同一条联网问题 | 模型请求包含原生搜索，博查调用 0 次 | 模型请求包含原生搜索，博查调用 0 次 |
+
+覆盖了真实搜索、模型请求内容和来源保存。博查来源随请求变化，Kafka 试跑中结果未包含指定的官方域名。联调覆盖模拟器，实体手机与直连网络环境待验。
+
+## 双车错无效局面修复
+
+2026-12-03，在 iPhone 16 Pro Max 的原聊天记录中定位问题“教我怎么走象棋里面的双车错”。助手发出了组件，原始局面为 `3aka3/R4R3/9/9/9/9/9/9/9/9 w - - 0 1`，棋规库报告缺红帅。另以红帅位于 f0 做规则对照，原回复声称将死的 a8e8 仍可被 d9 或 f9 的黑士吃掉。历史记录继续保留原局，不擅自补棋子。
+
+修复后，“双车错”引用独立的合法教学局面。对真实模型再次发送原句，已连接 iPhone 和 Android 16 模拟器的 DeepSeek Flash 均返回带“双车错”局面名的棋盘。两端逐个点击 a5→a7、e7→e8、b6→b8、e8→e9、a7→a9，末着显示“黑方被将死，红方胜”。在实体 iPhone 重新读取原失败消息的程序并点击“双车错练习”，也能从起始局面走到将死；复测使用临时会话，未向用户旧聊天插入测试消息。[真机开局与终局](../reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp)
+
+共享回归 24 项及 TypeScript 检查通过。iPhone 17 模拟器与 Android 16 模拟器均通过共享原生视图交互用例，覆盖旧局缺帅、打开替代练习、双车错五着将死，以及原有的困毙判负和悔棋。Android 实体手机未测。[局面与走子回归](../../GenerativeUI/native/runtime.test.mjs) · [双端交互输入](../../contracts/openui/examples/surface-interactions.json)
+
+Swift Core 82 项测试通过。iOS Release 模拟器构建及 22 项应用测试通过，使用 `xcodebuild test` 和 `ENABLE_TESTABILITY=YES ONLY_ACTIVE_ARCH=YES`。Android `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest` 通过，含 115 项 JVM 单测。Android 模拟器用 `adb shell am instrument` 执行 15 项现有仪器测试，均通过。一项既有的棋盘 WebView 用例在默认渲染下出现超时和渲染进程退出，切换到软件渲染后全套通过。
+
+## 铃屋什造官网角色图
+
+2026-12-03。实测博查的「铃屋什造 百科」「鈴屋什造 東京喰種 公式 キャラクター」「Suzuya Juuzou Tokyo Ghoul official character」。三组各取至多 8 条网页候选，结果包括百科、社区插画和商品页，没有返回动画官网的角色专页。以官网日文角色名和页面所引用的 `suzuya_02.png` 核验白发四视图。[《东京喰种》动画官网](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
+
+iPhone 17 和 Android 16 模拟器均从聊天发送入口发送「把铃屋什造的图片展示出来」。两端均从官网下载并解码 400 × 550 图片，从助手消息读回 1 张图及其角色页，并使用正式图库视图呈现。Android 模拟器本地 DNS 无法解析外网域名，验收时用测试机的 HTTPS 隧道直连该站点。官网图片主体、图源和图库界面已人工核对。
+
+Swift 核心 83 项、iOS 聊天执行 21 项、Android 本地 115 项及仪器 3 项测试通过。共享来源索引目前仅登记铃屋什造。已覆盖精确别名与排除多人查询，普通人物介绍和嵌入 `SearchImage` 使用同一索引。这次真实服务验收限于显式搜图入口的图片下载和显示。普通介绍的真实模型输出、其他人物命中率及实体手机待验。
+
+
+## 生成式卡片逐元素入场
+
+2026-12-04。在 iPhone 17 和 Android 16 模拟器用固定金价样例走随包求值器和正式卡片视图，逐帧检查标题、摘要、三个标签和走势图按阅读顺序出现。卡片的最终位置在动画开始前已经确定。用同一个程序按历史消息方式重新显示时，两端都直接显示内容。Android 另以模拟器系统动画缩放关闭的设置复测，内容一次显示。
+
+共享 JavaScript 回归 25 项、TypeScript 类型检查、iOS Release 模拟器测试 22 项、Android Debug 仪器测试 9 项和 Android Release 构建通过。覆盖流式卡片首次登记、后续正文续写时保留首次时间、长表格按组入场和两端内嵌视图交互。动画帧来自固定程序，本轮未运行真实模型、未覆盖实体设备刷入或长回复上翻手势的真机验收。[iOS 卡片显示](../../PaperButterfly/Features/GenerativeUI/OpenUICard.swift) · [Android 入场动画](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/openui/OpenUIEntrance.kt) · [共享顺序与回归](../../GenerativeUI/native/runtime.test.mjs)
+
+
+## 卡片回弹与列表粗体
+
+2026-12-04。基线只以 98.5% 大小入场，且 iOS 在登记卡片后超过 450 毫秒会直接显示。Android 完成状态也有 450 毫秒的入场条件。本次改为从本轮新卡首次挂载触发，并用独立的缩放曲线过冲到 105.5%、轻微回落后归位。iPhone 模拟器录屏逐帧测得样例标题稳定宽度 331 像素，峰值 348 像素，之后回到原宽度。Android 模拟器用同一固定程序检查依次入场。
+
+使用与反馈一致的中文、数字及英文混排样例，检查列表原文与带描述的 `ListItem`。Android 仪器回归直接从显示节点取排版区间，验证两个粗体区间及可读文本。iOS 模拟器截图人工确认星号消失、重点变粗。JavaScript 25 项、TypeScript、iOS Release 模拟器 22 项、Android JVM、Android 9 项回归加 1 项入场采样，以及双端 Release 构建通过。本轮未发送模型请求或覆盖实体手机安装。
+
+
+## 卡片与后续正文按顺序呈现
+
+2026-12-04。基线在每次正文增量到达时一次性布局整个回复，跟随滚动能越过仍在入场的卡片。本次把呈现进度放在聊天视图中。回复可以继续接收和保存，视图只布局到第一个仍在入场的卡片。该卡片达到本地就绪和动画结束条件后，才呈现其后的正文、下一张卡或来源区。WebView 使用首次渲染的信号，空庆祝组件也能正常确认就绪。
+
+在 iPhone 17 模拟器的正式聊天列表一次喂入超出一屏的卡片和长尾正文。分阶段截图确认标题先进入视口，中途显示摘要和标签，尾部正文在入场后才显示。Android 仪器用同一条回复中已返回的尾部正文测试，入场前和入场中均查不到该正文，动画结束后可以读取。Swift 回归另检查两张卡的呈现边界，两端共用的 WebView 回归覆盖无可见内容的 `Celebration(false)`。
+
+JavaScript 26 项和 TypeScript 检查通过。iOS Release 模拟器 22 项，Android JVM 回归、仪器 10 项和双端 Release 构建通过。本轮使用本地输入，未调用模型，也未覆盖安装实体设备。[iOS 渲染顺序](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 渲染顺序](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/markdown/MarkdownMessageText.kt)
+
+2026-12-04。继续微调入场节奏，两端的分批间隔从 105 调到 115 毫秒，单组回弹从 360 调到 390 毫秒，九批动画约 1.3 秒。iOS Release 模拟器的双卡顺序回归通过，Android Debug 构建和动画结束前暂缓显示尾部正文的仪器回归通过。
+
+## 视口跟随与逐字正文
+
+2026-12-04。上一版只把当前卡片的开头带入视口，播完后一次显示已经收到的后续正文。这一版在每批元素入场时只滚动到足以看见该批元素的位置。卡片就绪并播完后，按可见字符逐个呈现正文。提前收到的第二张卡等待两卡之间的正文播完，末尾正文播放结束后再显示消息来源。
+
+iPhone 17 模拟器使用正式聊天列表与固定双卡回复。第一张卡片播出各批元素时，视口纵向偏移从约 1063 点增加到约 1457 点。分时截图可见卡间正文从前缀逐步增长，第二张卡出现后，末尾正文也逐字增长。iOS Release 模拟器 23 项测试通过，含对组合 Emoji 和双卡展示边界的检查。
+
+Android 16 模拟器从聊天的发送入口读取一次性返回的固定双卡回复。仪器测试检查第一张卡入场中有多次视口位移，记录卡间和末尾正文的每个中文前缀，并确认卡间正文未显示完整时第二张卡还未出现。Android JVM 115 项和仪器 11 项通过。实体设备的手势及视觉效果留待真机复验。全部验证使用本地输入。[iOS 聊天列表](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 聊天回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 首条消息与首段回复的定位
+
+2026-12-04。iPhone 17 模拟器从新会话输入并发送短问题。修复前，首条气泡里的文字距导航栏下沿 144 点。iOS 原先在短列表上也执行追尾，当前改为按实际可用高度判断是否需要滚动，空白提示移到滚动内容之外。修复后，等待时与首段正文出现时均为 28 点。固定回复增长至一屏之外后，末尾仍能进入视口。另用 40 条已保存消息确认打开长历史时能看到最新消息。
+
+Android 16 模拟器从同一发送路径核对，短问题在首段返回前后的纵向位置一致，长回复末尾跟随通过。Android 列表维持原有代码。iOS Release 模拟器的聊天执行与嵌入组件测试共 23 项通过。两端使用固定分段回复，实体设备留待复测。[iOS 聊天滚动](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 聊天滚动](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatScreen.kt)
+
+## 搜索来源逐条入场
+
+2026-12-04。此前来源预览在正文结束后整组出现。现在新回复的正文和卡片播完后，每隔约 175 毫秒呈现一条默认展开的来源。两端使用含卡片、末尾正文及四条来源的固定回复，从聊天发送入口验证了来源在正文之后出现。iPhone 17 与 Android 16 模拟器均观察到预览先显示已引用的第 2 条，随后加入第 1、3 条。第 4 条在打开「搜索详情」后可见。
+
+本轮使用端内固定输入，验证范围为聊天渲染。iOS Release 模拟器常规回归 23 项，Android JVM 115 项和模拟器仪器回归 11 项通过。实体手机上的动效与手势待复验。[iOS 来源面板](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 顺序回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 长卡后半段的入场顺序
+
+2026-12-04。用户录屏约 13.84 秒时，「核心档案」和「红色根脉与历史沿革」开始一起出现，约 14.24 秒时视口跳到后面的图表和表格。原有计划最多分九批，第九批以后的元素共用第九批。取消上限后，后续元素继续按原有约 115 毫秒间隔入场。表格和列表仍按每三行分组，末尾正文仍等到最后一批动画结束后出现。
+
+iPhone 17 模拟器在聊天列表用 14 项固定卡片采样画面，确认第 9 至 14 项分次出现，视口向下跟随。Android 16 模拟器通过发送入口记录 14 项各自的首次出现时刻，并检查双卡之间的正文、末尾正文及搜索来源顺序。共享 JavaScript 回归 26 项和 TypeScript 检查通过。验证使用固定输入，真机修复效果待复测。[共享入场计划](../../GenerativeUI/native/runtime.mjs) · [Android 聊天回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 卡片内的标题、说明与表格逐字显示
+
+2026-12-04。用户录屏约 10.18 秒时，「升学表现」及下面的说明整块出现，随后表格按组显示。原先逐字播放覆盖组件围栏之间和末尾的正文。现在共享入场计划也为卡片内独立的标题、说明及纯文字数字表格安排逐字播放。表头先显示，下面每一行从左到右填入，列宽按完整内容计算。接下来的视觉组件在文字显示完整后入场。
+
+iPhone 17 模拟器使用聊天长卡样例采集分时画面，确认「升学表」到「升学表现」、说明文字和表格数字均有逐字进度，后续组件在表格之后出现。Android 16 模拟器的仪器回归逐个核对标题、说明、表头及各单元格的文字前缀，还覆盖组件分批与末尾正文和来源的顺序。共享 JavaScript 27 项、TypeScript 检查、Android JVM 115 项和仪器回归 12 项通过。验证使用固定输入，真机效果待复测。[共享入场计划](../../GenerativeUI/native/runtime.mjs) · [Android 逐字回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 聊天区域与输入面板的边界
+
+2026-12-04。在 iPhone 17 模拟器的带标签栏聊天页中，旧布局在输入面板顶边位于屏幕第 682 点时，把消息滚动区一直算到第 874 点。修复后，输入面板单独参与布局，消息区按剩余空间裁剪。实测空闲、键盘弹出、多行草稿对应的聊天底边分别为 682、436、约 356 点，均与输入面板顶边对齐。
+
+iOS 用固定回复复测了流式正文的末行、长卡最后一节和末条来源，三处均能滚到输入面板上方。打开长历史会话时仍能看到最新消息。Android 的输入面板已经与消息列表分开，模拟器回归从聊天发送入口检查了来源、列表和输入面板的纵向位置。实体设备留待复测。[iOS 聊天布局](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 滚动回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 聊天气泡随卡片入场展开
+
+2026-12-04。上一版在组件开始弹出前就给气泡留出了整张卡片的高度。现在先测量完整排版，再按入场顺序扩大显示区域。组件位置和表格列宽沿用测量结果，气泡的底色与轮廓随可见高度变化。
+
+iPhone 17 模拟器在聊天列表里播放六项固定卡片。分时截图显示，只有开头正文时气泡约高 54 点，随后随内容经过约 191、321、444 点等高度。长卡最后一节和搜索来源仍能滚到输入面板上方。Android 16 模拟器的仪器回归检查了卡片高度逐步增加，并验证卡片、正文和来源的顺序。实体设备留待复测。[iOS 入场实现](../../PaperButterfly/Features/GenerativeUI/OpenUICard.swift) · [Android 高度回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 发送图标随回复呈现完成恢复
+
+旧版在本轮请求结束后就恢复发送箭头，卡片、末尾正文和搜索来源可能还在播放。现在方块同时反映请求状态和呈现进度，最后一项播完时恢复箭头。模型返回后，点方块可立即显示已保存的完整回复。
+
+iPhone 17 模拟器从正常发送入口使用固定回复检查了自然播放和点击方块两条路径。Android 16 模拟器在请求状态已结束时逐帧检查方块保留到来源出现，并验证结束和跳过动画后的显示。实体设备留待复测。[iOS 聊天视图](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 顺序回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+## 静态启动页
+
+2026-12-04。iPhone 17（iOS 27.0）和 Android 16（API 36）模拟器分别以浅色和深色冷启动。两端均显示完整的折纸蝴蝶和字样，随后自动进入对话首页。iOS 截图取自暂停进程后的原生启动阶段，另用正常启动录屏验证首屏切换。Android 截图取自冷启动录屏。Android 模拟器在飞行模式且 Wi-Fi 关闭时也进入「尚未配置模型」的首页，按 Home 后再打开会恢复该界面。[四种启动画面对照](../reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp)
+
+iOS Release 模拟器构建通过，共通过 23 项应用单测和 1 项界面回归。Android `:app:assembleDebug` 及 `:app:testDebugUnitTest` 通过，共 115 项 JVM 测试。本轮只验证本地启动，实体设备及 Android 8–11 启动画面待复测。[启动页特性档案](F_13_launch-screen.md)
+
+## 角色对话
+
+2026-12-04 初版记录。iPhone 17 和 Android 16 模拟器分别从底栏打开「角色」，创建档案，使用系统照片选择器导入头像和聊天背景。iOS 调整头像缩放，Android 另试了拖动取景。保存后重新读取数据库确认头像、背景和开场白持久化。两端页面均显示圆形头像和聊天区域背景。Android 初版将故事背景显示为开场白中的引用，重新进入同一角色后仍只有一条开场消息。后续从气泡移除引用，故事背景继续用于系统上下文。[初版双端截图](../reviews/evidence/CHARACTER_CHAT_SIMULATORS_2026-12-04.webp) · [开场白修订验证](#角色首轮兼容聊天内编辑与模型绑定)
+
+iOS `PaperButterflyTests` 25 项、`PaperButterflyUITests` 2 项通过，覆盖角色创建、重启后列表隔离、旧 SwiftData 数据库兼容及全局开关两种状态下的请求和回复。Android `:app:testDebugUnitTest` 116 项、模拟器 `AndroidJUnitRunner` 22 项和 Debug 构建通过，覆盖 Room 历史迁移、角色隔离、开场消息唯一性，以及传输预算保留首条助手消息。
+
+全局开启生成式界面时，双端从实际发送逻辑各发一条短消息到 DeepSeek Flash。本机转发器仅补充鉴权并检查出站请求。两个请求都包含角色设定、故事背景和开场白，没有组件目录或照片内容。两个真实回复都包含角色设定指定的暗号。Android 首次预检发现历史预算丢弃首轮开场，转发器在发网前拦截，修复后通过出站预检并收到 HTTP 200。本次未安装到实体设备。
+
+### 角色首轮兼容、聊天内编辑与模型绑定
+
+2026-12-04。读取 iPhone 16 Pro Max 的失败会话，DeepSeek Flash 返回 HTTP 400，原因是首条用户消息之前出现了助手开场白。带原生搜索工具的真实请求用固定短句复现了 400。将开场白放到系统上下文后返回 HTTP 200，并收到符合角色设定的短回复。修复版覆盖安装后，从手机数据库确认原会话收到正常的 DeepSeek Flash 回复。
+
+iPhone 17 模拟器从角色聊天右上角打开编辑器，更改名字、故事背景和模型，再打开编辑器确认选中的模型。读取存储确认角色绑定、会话标题和系统提示同步更新，聊天气泡只保留开场白。iOS 应用测试 26 项通过。Android JVM 116 项和 Android 16 模拟器仪器测试 22 项通过。两端测试均覆盖旧开场引用移除、保留已聊天消息，以及编辑完成后下一条请求使用新绑定；Android 构建覆盖 Room 6。包含编辑功能的新版覆盖安装并在 iPhone 16 Pro Max 启动，数据库已迁移且保留原角色的聊天记录。
+
+2026-12-04。角色聊天中助手头像的直径从 32 增至 36。iOS 模拟器构建与 Android Debug 构建通过。
+
+### 角色长文本编辑与列表预览
+
+2026-12-04。在 iPhone 17 模拟器输入约千字设定并切换到开场白。旧版需要额外滚动后才能切换，设定框离开可视区。改用内部可滚动的多行编辑器后，测试验证了切换焦点前后的输入框高度和完整文本，创建角色后重启的回归也通过。另用包含旧开场白、用户消息、有效回复和空生成占位的本机数据验证，角色列表显示有效回复。
+
+Android Debug 构建与 JVM 测试通过。Android 模拟器的角色编辑和存储筛选测试共 6 项通过，覆盖长设定切换到开场白并保存、跳过空占位、显示最新回复和纯图片消息。
+
+### 角色删除、回复改写和单图气泡
+
+2026-12-04。iPhone 17 与 Android 16 模拟器从角色聊天长按已完成的回复，保存编辑内容，再从角色编辑面板确认删除并返回列表。两端重新读取测试数据库和附件目录，确认改写保留原消息位置和后续记录，删除后所选角色的会话、消息和附件均已清理，另一角色的数据仍可读。Android 另测了角色回复运行期间的删除拦截。iOS 从改写后的历史重新组装模型请求，确认读取的是新正文。
+
+iOS 独立缩略图布局测试在 360 pt 的可用宽度下测得单图占 88 pt。Android 的同类测试确认单图占 88 dp。iOS 应用测试 29 项通过，角色界面专项通过。Android JVM 116 项及模拟器仪器测试 27 项通过。验证使用本机测试数据。
+
+### 角色聊天背景原色
+
+2026-12-04。iOS 和 Android 移除了角色聊天背景上的 48% 蒙层。双端构建通过。用同一蓝色样图进入聊天后，iPhone 17 模拟器截图和 Android 16 模拟器界面取样均与源图颜色一致。
+
+### 角色行为准则与发展大纲
+
+2026-12-04。iPhone 17 模拟器从角色列表创建角色，填写两项并保存，结束 App 后重新进入编辑器读回原文。iOS 应用测试 28 项通过，覆盖清除选填项、更新已打开会话的系统提示、历史消息保留与旧库读取，另有两项角色界面用例通过。Android Debug 构建、116 项 JVM 单测和 Android 16 模拟器上的 12 项编辑、发送与数据库仪器测试通过。模拟器已有的 Room 5 数据库覆盖安装后升到 Room 7，原有角色仍可读，两个新增列均为空。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [iOS 界面](../../PaperButterflyUITests/CharacterChatsTests.swift) · [Android 界面](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterEditorTest.kt) · [Android 发送](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt)
+
+双端模拟器各从正式发送逻辑向 DeepSeek Flash 发出一条测试消息。测试转发器核对出站系统消息包含行为准则、发展大纲、括号内第一人称规则及开场白，首条对话历史为用户发言，组件指令未进入请求。两次实际请求均返回 HTTP 200，客户端落库的答复都包含准则指定的「星灯」及大纲指定的「银钥匙」，括号内动作都采用省略主语的写法。本次未覆盖实体设备。

@@ -1,0 +1,41 @@
+[
+  {
+    "name": "ordered cards across split fences",
+    "events": [
+      {"textDelta":"行程说明\r\n\u0060\u0060"},
+      {"textDelta":"\u0060openui-la"},
+      {"textDelta":"ng\r\nroot = Card([title])\r\n"},
+      {"textDelta":"title = TextContent(\"门票\")\r\n\u0060\u0060\u0060"},
+      {"textDelta":"\r\n分项说明\n\u0060\u0060\u0060openui-lang\nroot = Card([title])\n"},
+      {"textDelta":"title = TextContent(\"餐饮\")\n\u0060\u0060\u0060"}
+    ],
+    "expected": [
+      {"kind":"markdown","text":"行程说明\r\n"},
+      {"kind":"openui","text":"root = Card([title])\r\ntitle = TextContent(\"门票\")\r\n","closed":true},
+      {"kind":"markdown","text":"分项说明\n"},
+      {"kind":"openui","text":"root = Card([title])\ntitle = TextContent(\"餐饮\")\n","closed":true}
+    ]
+  },
+  {
+    "name": "markers inside an ordinary code fence",
+    "events": [{"textDelta":"\u0060\u0060\u0060\u0060text\n\u0060\u0060\u0060openui-lang\ncode\n\u0060\u0060\u0060\n\u0060\u0060\u0060\u0060\n"}],
+    "expected": [{"kind":"markdown","text":"\u0060\u0060\u0060\u0060text\n\u0060\u0060\u0060openui-lang\ncode\n\u0060\u0060\u0060\n\u0060\u0060\u0060\u0060\n"}]
+  },
+  {
+    "name": "tool rewrites the draft",
+    "events": [
+      {"textDelta":"旧稿\n\u0060\u0060\u0060openui-lang\nroot = Card([])\n"},
+      {"draftInvalidated":true},
+      {"textDelta":"最终正文"}
+    ],
+    "expected": [{"kind":"markdown","text":"最终正文"}]
+  },
+  {
+    "name": "unterminated card",
+    "events": [{"textDelta":"预算详见正文。\n\u0060\u0060\u0060openui-lang\nroot = Card([])"}],
+    "expected": [
+      {"kind":"markdown","text":"预算详见正文。\n"},
+      {"kind":"openui","text":"root = Card([])","closed":false}
+    ]
+  }
+]

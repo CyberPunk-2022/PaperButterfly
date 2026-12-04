@@ -1,0 +1,123 @@
+name: PaperButterfly
+
+options:
+  bundleIdPrefix: com.xhyyxl
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+configs:
+  Debug: debug
+  Release: release
+
+packages:
+  PaperButterflyCore:
+    path: Packages/PaperButterflyCore
+
+targets:
+  PaperButterfly:
+    type: application
+    platform: iOS
+    sources:
+      - path: PaperButterfly
+    configFiles:
+      Debug: Configs/Debug.xcconfig
+      Release: Configs/Release.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.xhyyxl.paperbutterfly
+        PRODUCT_NAME: PaperButterfly
+        SWIFT_VERSION: 6.0
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: PaperButterfly/Resources/Info.plist
+        OTHER_LDFLAGS: $(inherited) -lc++
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    preBuildScripts:
+      - name: Build Generative UI Bundle
+        path: Tools/build-ios-generative-ui.sh
+        inputFiles:
+          - $(SRCROOT)/Tools/build-ios-generative-ui.sh
+          - $(SRCROOT)/package.json
+          - $(SRCROOT)/package-lock.json
+          - $(SRCROOT)/GenerativeUI/native/syntax.mjs
+          - $(SRCROOT)/GenerativeUI/native/controls.mjs
+          - $(SRCROOT)/GenerativeUI/native/runtime.mjs
+          - $(SRCROOT)/GenerativeUI/native/catalog.mjs
+          - $(SRCROOT)/GenerativeUI/native/build.mjs
+          - $(SRCROOT)/GenerativeUI/native/prompt.mjs
+          - $(SRCROOT)/contracts/openui/upstream/prompt-options.json
+          - $(SRCROOT)/contracts/openui/extensions/xiangqi.json
+          - $(SRCROOT)/contracts/openui/upstream/spec.json
+          - $(SRCROOT)/GenerativeUI/native/historyText.ts
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-lucide.ttf
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-lucide-license.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-runtime.js
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-chess-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-coach-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-general.html
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-map.html
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-math.html
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-chess.html
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-coach.html
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-offline-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-no-search-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-coach-offline-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-coach-no-search-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-chess-offline-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-chess-no-search-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-xiangqi.html
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-xiangqi-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-xiangqi-no-search-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-xiangqi-offline-prompt.txt
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-licenses.txt
+    dependencies:
+      - package: PaperButterflyCore
+  PaperButterflyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: PaperButterflyTests
+      - path: contracts/openui/examples/syntax-recovery.json
+        buildPhase: resources
+      - path: contracts/openui/examples/surface-interactions.json
+        buildPhase: resources
+      - path: contracts/openui/examples/native-chat-variants.json
+        buildPhase: resources
+      - path: contracts/openui/examples/native-chat-cases.json
+        buildPhase: resources
+      - path: contracts/v1/examples/budget-history-v1.json
+        buildPhase: resources
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: 6.0
+    dependencies:
+      - target: PaperButterfly
+  PaperButterflyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PaperButterflyUITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PaperButterfly
+    dependencies:
+      - target: PaperButterfly
+
+schemes:
+  PaperButterfly:
+    build:
+      targets:
+        PaperButterfly: all
+    run:
+      config: Debug
+    test:
+      targets:
+        - PaperButterflyTests
+        - PaperButterflyUITests
+    archive:
+      config: Release

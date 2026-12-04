@@ -1,0 +1,22 @@
+[
+  {"card":true,"prompt":"帮我做个三人周末当天往返预算。每人门票40元，餐费60元，只算这两项。"},
+  {"card":true,"prompt":"两个人周六去郊区，交通往返一共80元，门票每人50元，午饭总计120元。给我一份出游预算。"},
+  {"card":true,"prompt":"一家四口周末去博物馆，门票每人30元，打车共100元，午饭每人45元，做个预算。"},
+  {"card":true,"prompt":"做一份五人一日游预算，车费200元、午餐350元、景点门票150元，展示人均和各项占比。"},
+  {"card":true,"prompt":"预算三人去水族馆。门票每人120元，公交每人10元，晚餐总共180元。"},
+  {"card":true,"prompt":"给两人的周末露营做预算，营位100元，食材160元，来回交通80元。"},
+  {"card":true,"prompt":"按六人计算公园野餐预算，交通共120元，饮食共360元，活动材料共60元。"},
+  {"card":true,"prompt":"一个人一天逛城，交通24元，博物馆门票50元，两顿饭72元。做个旅行预算卡。"},
+  {"card":true,"prompt":"Estimate a three-person day trip. Tickets are $12 each, lunch $18 each, transit is $21 total. Make a budget card."},
+  {"card":true,"prompt":"三人周末岛上看海，船票共240元、餐费共150元、公交共60元。做预算并标明每人多少钱。"},
+  {"card":true,"prompt":"两人周末徒步，打车共90元，餐饮共130元，活动门票80元。用图表给我做预算。"},
+  {"card":true,"prompt":"四人去海边，两项开销是高铁共640元和午餐共240元。我要一份人均与总计都明确的出游预算。"},
+  {"card":false,"prompt":"解释预算和实际花费的区别，两句话就好。"},
+  {"card":false,"prompt":"3张40元门票共多少钱？只给我结果。"},
+  {"card":false,"prompt":"1000米等于多少公里？"},
+  {"card":false,"prompt":"把「预算有限」翻译成英语。"},
+  {"card":false,"prompt":"周末徒步要带什么？只给装备清单。"},
+  {"card":false,"prompt":"什么是人均预算？给我一个定义。"},
+  {"card":false,"prompt":"写一段普通 Markdown，介绍圆饼图能用来做什么。"},
+  {"card":false,"prompt":"预算超了以后怎么记账？帮我解释两个做法。"}
+]

@@ -1,0 +1,61 @@
+[
+  {
+    "name": "Pie",
+    "program": "root = Col([Title(\"旅行开支\"), Chart(\"pie\", [{name:\"交通\",cost:40},{name:\"住宿\",cost:60}], \"name\", [\"cost\"], \"number\")])"
+  },
+  {
+    "name": "Donut",
+    "program": "root = Col([Title(\"旅行开支\"), Chart(\"donut\", [{name:\"交通\",cost:40},{name:\"住宿\",cost:60}], \"name\", [\"cost\"], \"percent\")])"
+  },
+  {
+    "name": "Scatter",
+    "program": "root = Col([Title(\"不同车程的费用\"), Chart(\"scatter\", [{km:1,cost:10},{km:2,cost:12},{km:9,cost:18}], \"km\", [\"cost\"], null, false, 175)])"
+  },
+  {
+    "name": "StackedBar",
+    "program": "root = Col([Title(\"每月收支\"), Chart(\"bar\", [{m:\"一月\",a:2,b:4},{m:\"二月\",a:5,b:-3}], \"m\", [\"a\",\"b\"], null, true, 160)])"
+  },
+  {
+    "name": "StackedArea",
+    "program": "root = Col([Title(\"每月投入\"), Chart(\"area\", [{m:\"一月\",a:2,b:4},{m:\"二月\",a:5,b:3},{m:\"三月\",a:4,b:2}], \"m\", [\"a\",\"b\"], null, true, 160)])"
+  },
+  {
+    "name": "Inline",
+    "program": "root = Card([Title(\"行程状态\",\"2xl\"), Text([Icon(\"map-pin\",\"lg\",\"chart1\"), \" 北京 \", Badge(\"已确认\",\"purple\",\"circle-check\")], \"lg\", \"#315777\", \"medium\", true, false, true, 2), Table([\"项目\",\"进度\"],[[\"车票\",Badge(\"已出票\",\"success\",\"ticket\")],[\"预订\",null]]), Code(\"let days = 3\", \"swift\")], \"soft\", 3, 4)"
+  },
+  {
+    "name": "NumericForm",
+    "program": "root = Form([Title(\"旅行人数\"), Input($count,\"人数\",\"number\",\"请输入人数\",{required:true,numeric:true,min:1,max:10}), Text(\"人数：\" + $count), Button(\"提交人数\", null,\"solid\",\"primary\",\"md\",\"send\",false,true), Button(\"恢复\",@Reset($count),\"outline\")])\n$count = 2"
+  },
+  {
+    "name": "Actions",
+    "program": "root = Col([Text(\"份数 \" + $n), Button(\"加一\",@Set($n,$n+1),\"soft\",\"success\",\"sm\",\"plus\"),Button(\"复制行程\",@CopyToClipboard(\"北京行程\"),\"outline\"),Button(\"查看来源\",@OpenUrl(\"https://example.org\"),\"ghost\"),Button(\"继续\",@ToAssistant(\"介绍返程\"))])\n$n = 1"
+  },
+  {
+    "name": "Choices",
+    "program": "root = Form([RadioGroup($trip,[{value:\"bus\",label:\"公交\",description:\"全程约 25 分钟\"},{value:\"rail\",label:\"地铁\",description:\"沿途两站\"}],\"出行方式\",\"cards\",{required:true}),Checkbox($ok,\"已确认\",true,{required:true}), Select($s,[\"周六\",\"周日\"],\"出发日期\",\"请选择\",{required:true}),SegmentedControl($seat,[\"A\",\"B\"],true), Button(\"确认行程\")])\n$trip = \"bus\"\n$ok = true\n$s = \"\"\n$seat = \"A\""
+  },
+  {
+    "name": "Fields",
+    "program": "root = Form([TextArea($notes,\"说明\",\"填写备注\",3,{minLength:1,maxLength:40}),Input($mail,\"邮箱\",\"text\",null,{email:true,pattern:\"^[^ ]+$\"}),Input($url,\"主页\",\"text\",null,{url:true}),Slider($n,0,10,1,\"人数\",\"人\",[{value:2,label:\"双人\"},{value:5,label:\"五人\"}]),Button(\"提交\")])\n$notes = \"周末出行\"\n$mail = \"a@example.org\"\n$url = \"https://example.org\"\n$n = 2"
+  },
+  {
+    "name": "Layout",
+    "program": "root = Col([Row([Badge(\"先行\",\"pink\",\"flag\"),Badge(\"第二站\",\"neutral\"),Badge(\"第三站\",\"info\")],3,\"center\",\"between\",true),Grid([Title(\"出发\",\"3xl\",\"ink\"),Label(\"周六\")],2,100,2), List([ListItem(\"北京\",\"上午抵达\",\"train-front\",[Caption(\"二号站台\",\"muted\")]),ListItem(\"天津\",\"下午抵达\",\"2\")],\"number\",true),Markdown(\"## 提醒\\n- 带上车票\\n- 提前十分钟到站\")],3,\"stretch\")"
+  },
+  {
+    "name": "Review",
+    "program": "root = Col([Carousel([Flashcard(\"出发地\",\"北京\",\"点击翻面\"),Card([Text(\"天津\")],\"outline\",2,3)],180,2),Popover(\"详情\",[Quote(\"沿海慢行\",\"行程手册\")]),Divider(),Spacer()])"
+  },
+  {
+    "name": "ModelNamed",
+    "program": "root = Card([Title(\"花费占比\"), Chart(\"donut\", [{name:\"交通\", 金额:40}, {name:\"住宿\", 金额:60}], \"name\", [\"金额\"], \"percent\"), Caption(\"单位：元（共 100 元）\"), Button(\"解释占比\", variant=\"soft\", block=true)], variant=\"outline\")"
+  },
+  {"name": "LayoutActions", "program": "root = Col([Box([Text(\"海港步道\"),IconButton(\"bookmark\",@Set($spot,\"码头\"),\"收藏\",\"outline\")],\"row\",2,3,\"surface\",\"md\",true,\"100%\",96,1,\"center\",\"between\",true),Pressable([Text($spot)],@Set($spot,\"灯塔\"),true,2,\"surface\",\"lg\")])\n$spot = \"码头\""},
+  {"name": "CalendarTimer", "program": "root = Form([DatePicker($day,\"出发日期\",\"2026-12-01\",\"2026-12-31\",{\"required\":true}),Timer($seconds,\"休息倒计时\"),Text(@Duration($seconds))])\n$day = \"2026-12-03\"\n$seconds = 90"},
+  {"name": "HarborMedia", "program": "root = Col([Image(\"https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=640&q=80\",\"埃菲尔铁塔\",1.5,\"md\",\"contain\"),SearchImage(\"埃菲尔铁塔\",1.8,\"lg\",\"cover\")])"},
+  {"name": "RoadRoute", "program": "root = Col([Map([MapMarker(\"巴黎市政厅\",48.8565,2.3522,\"历史建筑\",\"landmark\"),MapMarker(\"卢浮宫\",48.8606,2.3376,\"博物馆\",\"palette\")],true,$place,230),Text($place)])\n$place = \"巴黎市政厅\""},
+  {"name": "VectorDrawing", "program": "root = Col([Svg([G([Circle(20,30,12,\"info\",\"ink\",1,0.85),Ellipse(55,30,15,9,\"success\",\"ink\",1,0.9),Rect(80,16,35,23,\"warning\",\"ink\",1,0.9,3),Line(10,53,120,53,\"ink\",1,0.8),Path(\"M12 84 Q32 50 52 84\",\"none\",\"primary\",3,1),Polyline(\"57,81 67,65 77,81\",\"none\",\"success\",2,0.9),Polygon(\"85,81 100,62 115,81\",\"warning\",\"ink\",1,0.8),SvgText(\"海港\",64,102,10,\"ink\",\"middle\",\"semibold\")],\"translate(0 2)\",1)],\"0 0 128 110\",\"海港图例\",240,190)])"},
+  {"name": "OpeningLesson", "program": "root = Col([ChessBoard($moves,\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\",\"line\",\"white\",[\"e4\",\"e5\",\"Nf3\"],\"easy\",[\"e2e4\"],[\"e4\"]),MoveList($moves,\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"),PositionSummary($moves,\"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\",\"white\")])\n$moves = []"},
+  {"name": "DeckLesson", "program": "root = Col([GameCard(\"Hog Rider\",\"md\",\"核心进攻牌\",\"success\"),DeckSim($deck,\"Hog Cycle\"),Arena($deck,\"Log Bait\")])\n$deck = [\"Hog Rider\",\"Ice Golem\",\"Musketeer\",\"Cannon\",\"Fireball\",\"The Log\",\"Skeletons\",\"Ice Spirit\"]"}
+]

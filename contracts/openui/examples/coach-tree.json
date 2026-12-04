@@ -1,0 +1,66 @@
+{
+  "name": "Col",
+  "props": {
+    "children": [
+      {
+        "name": "GameCard",
+        "props": {
+          "name": "Hog Rider",
+          "size": "md"
+        }
+      },
+      {
+        "name": "ElixirMeter",
+        "props": {
+          "value": 2.625,
+          "label": "Average"
+        }
+      },
+      {
+        "name": "DeckSummary",
+        "props": {
+          "cards": [
+            "Hog Rider",
+            "Ice Golem",
+            "Musketeer",
+            "Cannon",
+            "Fireball",
+            "The Log",
+            "Skeletons",
+            "Ice Spirit"
+          ]
+        }
+      },
+      {
+        "name": "DeckSim",
+        "props": {
+          "cards": [
+            "Hog Rider",
+            "Ice Golem",
+            "Musketeer",
+            "Cannon",
+            "Fireball",
+            "The Log",
+            "Skeletons",
+            "Ice Spirit"
+          ]
+        }
+      },
+      {
+        "name": "Arena",
+        "props": {
+          "cards": [
+            "Hog Rider",
+            "Ice Golem",
+            "Musketeer",
+            "Cannon",
+            "Fireball",
+            "The Log",
+            "Skeletons",
+            "Ice Spirit"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#F7F0FC</color>
+    <color name="launch_background">@color/ic_launcher_background</color>
+    <color name="launch_wordmark">#38284C</color>
+    <bool name="launch_dark_system_icons">true</bool>
+</resources>

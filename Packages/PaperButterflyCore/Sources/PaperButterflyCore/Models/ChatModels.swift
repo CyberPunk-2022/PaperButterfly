@@ -1,0 +1,126 @@
+import Foundation
+
+public enum ChatRole: String, Codable, Sendable {
+    case system
+    case user
+    case assistant
+    case tool
+}
+
+public struct ChatMessage: Hashable, Codable, Sendable, Identifiable {
+    public let id: UUID
+    public var role: ChatRole
+    public var content: [MessageContent]
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        role: ChatRole,
+        content: [MessageContent],
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.role = role
+        self.content = content
+        self.createdAt = createdAt
+    }
+}
+
+public enum MessageContent: Hashable, Codable, Sendable {
+    case text(String)
+    case image(ImageAttachment)
+    case imageAnalysis(ImageAnalysis)
+}
+
+public struct ImageAttachment: Hashable, Codable, Sendable, Identifiable {
+    public let id: UUID
+    public var mimeType: String
+    public var fileURL: URL
+    public var data: Data?
+
+    public init(
+        id: UUID = UUID(),
+        mimeType: String,
+        fileURL: URL,
+        data: Data? = nil
+    ) {
+        self.id = id
+        self.mimeType = mimeType
+        self.fileURL = fileURL
+        self.data = data
+    }
+}
+
+public struct ImageAnalysis: Hashable, Codable, Sendable {
+    public var summary: String
+    public var visibleText: [String]
+    public var relevantDetails: [String]
+    public var uncertainties: [String]
+
+    public init(
+        summary: String,
+        visibleText: [String] = [],
+        relevantDetails: [String] = [],
+        uncertainties: [String] = []
+    ) {
+        self.summary = summary
+        self.visibleText = visibleText
+        self.relevantDetails = relevantDetails
+        self.uncertainties = uncertainties
+    }
+}
+
+public struct ChatRequest: Sendable {
+    public var model: ModelConfiguration
+    public var messages: [ChatMessage]
+    public var parameters: GenerationParameters
+    /// Identifies historical turns that must survive context trimming.
+    public var requiredMessageIDs: Set<UUID>
+    public var webSearchEnabled: Bool
+    public var turnContext: ChatTurnContext?
+    public var webResearch: WebResearchOptions?
+    public var creationTools: ChatCreationTools?
+
+    public init(
+        model: ModelConfiguration,
+        messages: [ChatMessage],
+        parameters: GenerationParameters? = nil,
+        requiredMessageIDs: Set<UUID> = [],
+        webSearchEnabled: Bool = false,
+        turnContext: ChatTurnContext? = nil,
+        webResearch: WebResearchOptions? = nil,
+        creationTools: ChatCreationTools? = nil
+    ) {
+        self.model = model
+        self.messages = messages
+        self.parameters = parameters ?? model.defaultParameters
+        self.requiredMessageIDs = requiredMessageIDs
+        self.webSearchEnabled = webSearchEnabled
+        self.turnContext = turnContext
+        self.webResearch = webResearch
+        self.creationTools = creationTools
+    }
+}
+
+public enum ChatStreamEvent: Sendable, Equatable {
+    case status(String)
+    case contextTrimmed(omittedMessages: Int)
+    case toolLoopStopped
+    case reasoningDelta(String)
+    case reasoningStepCompleted(Int)
+    case webSearch(ChatWebSearchUpdate)
+    case researchActivity(ChatActivity)
+    case discardDraft
+    case textDelta(String)
+    case completed(usage: TokenUsage?, stoppedNormally: Bool = false)
+}
+
+public struct TokenUsage: Sendable, Equatable {
+    public var inputTokens: Int
+    public var outputTokens: Int
+
+    public init(inputTokens: Int, outputTokens: Int) {
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+    }
+}

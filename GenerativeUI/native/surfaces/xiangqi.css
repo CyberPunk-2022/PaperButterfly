@@ -1,0 +1,186 @@
+.xq {
+  --wood: #f3dfb8;
+  --grain: #866542;
+  --face: #fff1d2;
+  --red: #a12723;
+  --black: #293635;
+  color: var(--iui-ink);
+  width: 100%;
+  max-width: 500px;
+  margin: 0 auto;
+}
+[data-theme="dark"] .xq {
+  --wood: #9f805e;
+  --grain: #433024;
+  --face: #eddbb8;
+  --red: #982722;
+  --black: #202c2d;
+}
+.xq-status,
+.xq-tools,
+.xq-score {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+.xq-status {
+  font-size: 0.88rem;
+  font-weight: 650;
+  padding: 0 0 0.4em;
+}
+.xq-side {
+  display: inline-block;
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 100%;
+  background: #455556;
+}
+.xq-side.red {
+  background: #c54236;
+}
+[data-theme="dark"] .xq-side.black {
+  background: #b4bfbe;
+}
+.xq-board {
+  position: relative;
+  aspect-ratio: 9/10;
+  background: var(--wood);
+  border-radius: 7px;
+  color: var(--grain);
+  container-type: inline-size;
+}
+.xq-lines,
+.xq-intersections {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.xq-river {
+  fill: currentColor;
+  font:
+    48px "Songti SC",
+    "Noto Serif CJK SC",
+    serif;
+  letter-spacing: 0.08em;
+}
+.xq-intersections {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-rows: repeat(10, minmax(0, 1fr));
+}
+button.xq-point {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  touch-action: manipulation;
+}
+.xq-piece {
+  display: grid;
+  place-items: center;
+  width: 87%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  background: var(--face);
+  box-shadow:
+    inset 0 0 0 2px var(--face),
+    inset 0 0 0 3px currentColor,
+    0 1px 2px #36261270;
+  color: var(--black);
+  font:
+    700 clamp(14px, 6.4vw, 32px) / 1 "Songti SC",
+    "Noto Serif CJK SC",
+    serif;
+  font-size: 6.6cqw;
+}
+.xq-piece.red {
+  color: var(--red);
+}
+.xq-point.target::after,
+.xq-point.selected::after,
+.xq-point.latest::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+}
+.xq-point.target::after {
+  width: 22%;
+  height: 22%;
+  background: #176956;
+  box-shadow: 0 0 0 2px #fff8;
+}
+.xq-point.target:has(.xq-piece)::after,
+.xq-point.selected::after {
+  inset: 0;
+  width: auto;
+  height: auto;
+  background: none;
+  border: 2px solid #176956;
+}
+.xq-point.latest::before {
+  top: 2%;
+  right: 3%;
+  width: 17%;
+  height: 17%;
+  background: #1b6559;
+  z-index: 1;
+}
+.xq-files {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  text-align: center;
+  color: var(--iui-muted);
+  font-size: 0.73rem;
+  margin: 0.15rem 0 0.45rem;
+}
+.xq-tools {
+  flex-wrap: wrap;
+}
+.xq-tools button,
+.xq-score button {
+  font-size: 0.83rem;
+  min-height: 32px;
+  padding: 3px 9px;
+}
+.xq-score {
+  flex-wrap: wrap;
+  max-height: 8rem;
+  overflow-y: auto;
+  align-content: flex-start;
+  margin-top: 0.45rem;
+  line-height: 1.4;
+}
+.xq-score button {
+  background: transparent;
+  border-color: transparent;
+}
+.xq-score [aria-current="step"] {
+  border-color: var(--iui-border-strong);
+  background: var(--iui-surface);
+}
+.xq-score small {
+  margin-right: 0.35em;
+  color: var(--iui-muted);
+}
+.xq-muted {
+  font-size: 0.8rem;
+  color: var(--iui-muted);
+}
+
+.xq-lesson {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25em 0.7em;
+  font-size: 0.85rem;
+  margin-bottom: 0.45rem;
+}

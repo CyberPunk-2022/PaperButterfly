@@ -1,0 +1,19 @@
+{
+  "name": "Card",
+  "props": {
+    "children": [
+      {"name": "TextContent", "props": {"text": "周末旅行预算", "style": "large-heavy"}},
+      {"name": "TextContent", "props": {"text": "3 人 · 当日往返", "style": "small"}},
+      {"name": "StatTiles", "props": {"items": [
+        {"label": "总预算", "value": "¥300", "icon": "wallet"},
+        {"label": "每人", "value": "¥100", "icon": "user"}
+      ]}},
+      {"name": "PieChart", "props": {
+        "labels": ["门票 ¥120", "餐饮 ¥180"],
+        "values": [120, 180],
+        "variant": "donut",
+        "appearance": "semiCircular"
+      }}
+    ]
+  }
+}

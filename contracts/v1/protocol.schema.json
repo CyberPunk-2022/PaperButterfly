@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PaperButterfly mobile Gateway v1",
+  "oneOf": [
+    {"$ref": "#/$defs/TurnCommand"},
+    {"$ref": "#/$defs/RunReceipt"},
+    {"$ref": "#/$defs/RunEvent"},
+    {"$ref": "#/$defs/RunSnapshot"},
+    {"$ref": "#/$defs/RunError"}
+  ],
+  "$defs": {
+    "Id": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "GalleryManifest": {
+      "type": "object",
+      "properties": {
+        "messageId": {"$ref": "#/$defs/Id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "orderedAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}, "minItems": 1}
+      },
+      "required": ["messageId", "revision", "orderedAssetIds"]
+    },
+    "SelectedRef": {
+      "type": "object",
+      "properties": {
+        "messageId": {"$ref": "#/$defs/Id"},
+        "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "position": {"type": "integer", "minimum": 1},
+        "assetId": {"$ref": "#/$defs/Id"}
+      },
+      "required": ["messageId", "revision", "position", "assetId"]
+    },
+    "RunStatus": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "waiting_job",
+        "completed",
+        "failed",
+        "cancel_requested",
+        "cancelled",
+        "needs_review"
+      ]
+    },
+    "Asset": {
+      "type": "object",
+      "properties": {
+        "assetId": {"$ref": "#/$defs/Id"},
+        "originMessageId": {"$ref": "#/$defs/Id"},
+        "kind": {"type": "string", "enum": ["image", "video", "audio"]},
+        "origin": {"type": "string", "enum": ["upload", "web", "generated"]},
+        "sourceUrl": {"type": "string"},
+        "previewUrl": {"type": "string"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "sourceId": {"$ref": "#/$defs/Id"},
+        "parentAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}}
+      },
+      "required": ["assetId", "originMessageId", "kind", "origin"]
+    },
+    "Source": {
+      "type": "object",
+      "properties": {
+        "sourceId": {"$ref": "#/$defs/Id"},
+        "url": {"type": "string"},
+        "title": {"type": "string"},
+        "excerpt": {"type": "string"}
+      },
+      "required": ["sourceId", "url"]
+    },
+    "Job": {
+      "type": "object",
+      "properties": {
+        "jobId": {"$ref": "#/$defs/Id"},
+        "kind": {"type": "string", "enum": ["image", "video"]},
+        "state": {"type": "string", "enum": ["prepared", "submitting", "submitted", "succeeded", "failed", "unknown"]},
+        "inputAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}},
+        "outputAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}},
+        "providerJobId": {"$ref": "#/$defs/Id"}
+      },
+      "required": ["jobId", "kind", "state", "inputAssetIds"]
+    },
+    "Context": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "messageId": {"$ref": "#/$defs/Id"},
+              "role": {"type": "string", "enum": ["user", "assistant", "system"]},
+              "text": {"type": "string"}
+            },
+            "required": ["messageId", "role", "text"]
+          }
+        },
+        "summary": {"type": "string"},
+        "assetCatalog": {"type": "array", "items": {"$ref": "#/$defs/Asset"}},
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}}
+      },
+      "required": ["messages", "assetCatalog", "sources"]
+    },
+    "TurnCommand": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "clientRequestId": {"$ref": "#/$defs/Id"},
+        "conversationId": {"$ref": "#/$defs/Id"},
+        "userMessageId": {"$ref": "#/$defs/Id"},
+        "assistantMessageId": {"$ref": "#/$defs/Id"},
+        "text": {"type": "string"},
+        "context": {"$ref": "#/$defs/Context"},
+        "selectedRefs": {"type": "array", "items": {"$ref": "#/$defs/SelectedRef"}},
+        "galleryManifests": {"type": "array", "items": {"$ref": "#/$defs/GalleryManifest"}},
+        "profiles": {
+          "type": "object",
+          "properties": {
+            "chat": {"$ref": "#/$defs/Id"},
+            "vision": {"$ref": "#/$defs/Id"},
+            "image": {"$ref": "#/$defs/Id"},
+            "video": {"$ref": "#/$defs/Id"}
+          },
+          "required": ["chat"]
+        },
+        "policy": {
+          "type": "object",
+          "properties": {"allowWeb": {"type": "boolean"}, "allowCreation": {"type": "boolean"}},
+          "required": ["allowWeb", "allowCreation"]
+        },
+        "parentMessageId": {"anyOf": [{"$ref": "#/$defs/Id"}, {"type": "null"}]},
+        "retryOf": {"$ref": "#/$defs/Id"}
+      },
+      "required": [
+        "schemaVersion",
+        "clientRequestId",
+        "conversationId",
+        "userMessageId",
+        "assistantMessageId",
+        "text",
+        "context",
+        "selectedRefs",
+        "galleryManifests",
+        "profiles",
+        "policy"
+      ]
+    },
+    "RunError": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "errorCode": {"$ref": "#/$defs/Id"},
+        "message": {"type": "string"},
+        "action": {"$ref": "#/$defs/Id"},
+        "missingAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}}
+      },
+      "required": ["schemaVersion", "errorCode", "message", "action"]
+    },
+    "RunReceipt": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "runId": {"$ref": "#/$defs/Id"},
+        "status": {"$ref": "#/$defs/RunStatus"},
+        "lastSequence": {"type": "integer", "minimum": 0}
+      },
+      "required": ["schemaVersion", "runId", "status", "lastSequence"]
+    },
+    "TextDelta": {
+      "type": "object",
+      "properties": {
+        "messageId": {"$ref": "#/$defs/Id"},
+        "segmentId": {"$ref": "#/$defs/Id"},
+        "revision": {"type": "integer", "minimum": 1},
+        "offset": {"type": "integer", "minimum": 0},
+        "text": {"type": "string"}
+      },
+      "required": ["messageId", "segmentId", "revision", "offset", "text"]
+    },
+    "TextReset": {
+      "type": "object",
+      "properties": {
+        "messageId": {"$ref": "#/$defs/Id"},
+        "segmentId": {"$ref": "#/$defs/Id"},
+        "newRevision": {"type": "integer", "minimum": 1},
+        "replacementText": {"type": "string"}
+      },
+      "required": ["messageId", "segmentId", "newRevision", "replacementText"]
+    },
+    "SourceAdded": {"type": "object", "properties": {"source": {"$ref": "#/$defs/Source"}}, "required": ["source"]},
+    "AssetReady": {"type": "object", "properties": {"asset": {"$ref": "#/$defs/Asset"}}, "required": ["asset"]},
+    "GalleryReady": {
+      "type": "object",
+      "properties": {
+        "messageId": {"$ref": "#/$defs/Id"},
+        "candidateAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}, "minItems": 1, "uniqueItems": true}
+      },
+      "required": ["messageId", "candidateAssetIds"]
+    },
+    "RunReview": {
+      "type": "object",
+      "properties": {
+        "jobId": {"$ref": "#/$defs/Id"},
+        "reason": {"type": "string"},
+        "allowedActions": {
+          "type": "array",
+          "items": {"type": "string", "enum": ["reconcile", "close_without_retry"]},
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "required": ["jobId", "reason", "allowedActions"]
+    },
+    "RunStarted": {"type": "object", "properties": {"messageId": {"$ref": "#/$defs/Id"}}, "required": ["messageId"]},
+    "StageChanged": {"type": "object", "properties": {"stage": {"$ref": "#/$defs/Id"}}, "required": ["stage"]},
+    "RunCompleted": {
+      "type": "object",
+      "properties": {"outputAssetIds": {"type": "array", "items": {"$ref": "#/$defs/Id"}}},
+      "required": ["outputAssetIds"]
+    },
+    "RunFailed": {"type": "object", "properties": {"error": {"$ref": "#/$defs/RunError"}}, "required": ["error"]},
+    "RunCancelled": {"type": "object", "properties": {}, "required": []},
+    "RunEvent": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "runId": {"$ref": "#/$defs/Id"},
+        "seq": {"type": "integer", "minimum": 1},
+        "type": {
+          "type": "string",
+          "enum": [
+            "run.started",
+            "stage.changed",
+            "text.delta",
+            "text.reset",
+            "source.added",
+            "gallery.ready",
+            "asset.ready",
+            "job.updated",
+            "run.needs_review",
+            "run.completed",
+            "run.failed",
+            "run.cancelled"
+          ]
+        },
+        "payload": {"type": "object"}
+      },
+      "required": ["schemaVersion", "runId", "seq", "type", "payload"],
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"const": "run.started"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/RunStarted"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "stage.changed"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/StageChanged"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "text.delta"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/TextDelta"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "text.reset"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/TextReset"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "source.added"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/SourceAdded"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "gallery.ready"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/GalleryReady"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "asset.ready"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/AssetReady"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "job.updated"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/Job"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "run.needs_review"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/RunReview"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "run.completed"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/RunCompleted"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "run.failed"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/RunFailed"}}}
+        },
+        {
+          "if": {"properties": {"type": {"const": "run.cancelled"}}},
+          "then": {"properties": {"payload": {"$ref": "#/$defs/RunCancelled"}}}
+        }
+      ]
+    },
+    "RunSnapshot": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "runId": {"$ref": "#/$defs/Id"},
+        "status": {"$ref": "#/$defs/RunStatus"},
+        "throughSequence": {"type": "integer", "minimum": 0},
+        "messageProjection": {
+          "type": "object",
+          "properties": {
+            "messageId": {"$ref": "#/$defs/Id"},
+            "segments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "segmentId": {"$ref": "#/$defs/Id"},
+                  "revision": {"type": "integer", "minimum": 1},
+                  "text": {"type": "string"}
+                },
+                "required": ["segmentId", "revision", "text"]
+              }
+            }
+          },
+          "required": ["messageId", "segments"]
+        },
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/Asset"}},
+        "jobs": {"type": "array", "items": {"$ref": "#/$defs/Job"}},
+        "error": {"anyOf": [{"$ref": "#/$defs/RunError"}, {"type": "null"}]}
+      },
+      "required": [
+        "schemaVersion",
+        "runId",
+        "status",
+        "throughSequence",
+        "messageProjection",
+        "sources",
+        "assets",
+        "jobs",
+        "error"
+      ]
+    }
+  }
+}

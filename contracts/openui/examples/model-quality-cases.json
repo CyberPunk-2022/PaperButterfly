@@ -1,0 +1,171 @@
+[
+  {
+    "id": "trip-budget",
+    "expect": "card",
+    "prompt": "给三人做一张新版行程预算卡。门票每人 40 元，餐费每人 60 元，展示总额和人均金额。",
+    "values": [
+      "300",
+      "100"
+    ]
+  },
+  {
+    "id": "train-table",
+    "expect": "card",
+    "prompt": "请用表格卡对比两班车：海风号 09:20 出发，山野号 14:35 出发。",
+    "requires": [
+      "Table"
+    ],
+    "values": [
+      "海风号",
+      "山野号",
+      "09:20",
+      "14:35"
+    ]
+  },
+  {
+    "id": "museum-timeline",
+    "expect": "card",
+    "prompt": "给我一张按顺序排列的博物馆行程卡，用时间线列表展示 09:00 入馆、10:30 看化石、12:00 午餐。",
+    "requires": [
+      "List"
+    ],
+    "values": [
+      "入馆",
+      "化石",
+      "午餐"
+    ]
+  },
+  {
+    "id": "language-review",
+    "expect": "card",
+    "prompt": "用一个能点开翻面的复习卡考我英语。正面写 apple，背面写苹果。",
+    "requires": [
+      "Flashcard"
+    ],
+    "values": [
+      "apple",
+      "苹果"
+    ]
+  },
+  {
+    "id": "forecast-trend",
+    "expect": "card",
+    "prompt": "用一张折线图卡呈现海口周一至周三的气温，依次为 26、28、27 摄氏度。",
+    "requires": [
+      "Chart"
+    ],
+    "values": [
+      "26",
+      "28",
+      "27"
+    ],
+    "chart": "line"
+  },
+  {
+    "id": "trail-kit",
+    "expect": "card",
+    "prompt": "给我一张可勾选的徒步清单，必须有「水」「地图」「雨衣」，默认都没勾选。",
+    "requires": [
+      "Checkbox"
+    ],
+    "values": [
+      "水",
+      "地图",
+      "雨衣"
+    ]
+  },
+  {
+    "id": "code-note",
+    "expect": "card",
+    "prompt": "做一张 Python 代码学习卡，标题是「打招呼」，用代码块显示 print(\"你好\")。",
+    "requires": [
+      "Code",
+      "Title"
+    ],
+    "values": [
+      "打招呼",
+      "你好"
+    ]
+  },
+  {
+    "id": "event-status",
+    "expect": "card",
+    "prompt": "用一张卡展示活动状态：晨跑「已确认」，夜跑「待定」。用徽标区分两种状态。",
+    "requires": [
+      "Badge"
+    ],
+    "values": [
+      "晨跑",
+      "已确认",
+      "夜跑",
+      "待定"
+    ]
+  },
+  {
+    "id": "help-popover",
+    "expect": "card",
+    "prompt": "做个可点开说明的帮助卡。入口写「为什么要备份」，打开后显示「防止数据丢失」。",
+    "requires": [
+      "Popover"
+    ],
+    "values": [
+      "为什么要备份",
+      "防止数据丢失"
+    ]
+  },
+  {
+    "id": "savings-years",
+    "expect": "reactive",
+    "prompt": "请做一个可交互的储蓄卡。初始存款 10000 元，每年年底存 2000 元，年利率为零。用滑块调整 1 到 10 年，默认 3 年，同时展示期末余额和随年份变化的图表。"
+  },
+  {
+    "id": "trip-form",
+    "expect": "form",
+    "prompt": "用一张可提交的表单收集旅行人数。人数默认为 2，必填，限制为 1 到 10。点击“提交人数”后继续对话。"
+  },
+  {
+    "id": "trip-donut",
+    "expect": "donut",
+    "prompt": "交通花费 40 元、住宿花费 60 元，用环形图呈现百分比，图下放一个“解释占比”按钮。"
+  },
+  {
+    "id": "unit",
+    "expect": "text",
+    "prompt": "1000米等于多少公里？只给结果。"
+  },
+  {
+    "id": "translation",
+    "expect": "text",
+    "prompt": "把「明天见」翻译成英语。"
+  },
+  {
+    "id": "definition",
+    "expect": "text",
+    "prompt": "缓存是什么意思？一句话。"
+  },
+  {
+    "id": "plain-list",
+    "expect": "text",
+    "prompt": "列出三种颜色。只要普通 Markdown 列表，不要卡片。"
+  },
+  {
+    "id": "arithmetic",
+    "expect": "text",
+    "prompt": "12 加 6 等于多少？只写数字。"
+  },
+  {
+    "id": "rewrite",
+    "expect": "text",
+    "prompt": "把「请尽快回复」改得更客气，只给我一句正文。"
+  },
+  {
+    "id": "code-example",
+    "expect": "text",
+    "prompt": "用普通 Markdown 代码块展示一行打印 hello 的 Python 代码，不要交互卡。"
+  },
+  {
+    "id": "short-answer",
+    "expect": "text",
+    "prompt": "用两句话解释为什么秋天的白天会变短，不需要图表。"
+  }
+]

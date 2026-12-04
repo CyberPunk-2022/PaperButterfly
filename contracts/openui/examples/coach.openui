@@ -1,0 +1,2 @@
+root = Col([GameCard("Hog Rider", "md"), ElixirMeter(2.625, "Average"), DeckSummary(cards), DeckSim(cards), Arena(cards)])
+cards = ["Hog Rider","Ice Golem","Musketeer","Cannon","Fireball","The Log","Skeletons","Ice Spirit"]

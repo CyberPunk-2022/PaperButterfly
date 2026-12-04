@@ -1,0 +1,14 @@
+root = Col([layout, words, fields, media, drawing])
+layout = Row([Box([grid], "col", 2, 4), Carousel([Card([Title("Trip", "lg")], "soft")], 180), Popover("Details", "Open daily"), Divider(), Spacer()], 2, "center", "between", true)
+grid = Grid([Text("Harbor walk"), Caption("One day"), Label("Route"), Badge("Easy", "success", "check"), Link("Info", "https://example.org/trip")], 2)
+words = Col([List(["Meet", ListItem("Walk", "At the harbor")], "number"), Markdown("**Route**"), Quote("Keep walking", "Guide"), Code("return 1", "js"), Math("x^2", true)])
+fields = Form([Button("Start"), IconButton("info", null, "Information"), Pressable([Text("Choose")]), Input($name, "Name"), TextArea($notes, "Notes"), Select($city, ["Paris", "Lyon"], "City"), SegmentedControl($city, ["Paris", "Lyon"]), Slider($hours, 1, 12, 1, "Duration", "h"), Checkbox($ready, "Ready"), RadioGroup($city, ["Paris", "Lyon"]), DatePicker($day, "Date"), Timer($seconds, "Break")])
+$name = "Ana"
+$notes = ""
+$city = "Paris"
+$hours = 3
+$ready = false
+$day = "2026-12-03"
+$seconds = 30
+media = Col([Image("https://example.org/harbor.jpg", "Harbor"), SearchImage("harbor at dawn"), Icon("ship"), Table(["Day","Hours"], [["Thu",3]]), Chart("area", [{day:"Thu", hours:3}], "day", ["hours"]), YouTube("abcdefghijk", "Trip"), Map([MapMarker("Harbor", 48.85, 2.35)], false), Flashcard("City?", "Paris"), Celebration(true), HtmlView("<p>Harbor</p>", 100, "Harbor")])
+drawing = Svg([G([Circle(2,3,1), Ellipse(3,2,1,2), Rect(0,0,4,2), Line(0,1,4,2), Path("M0 0L4 2"), Polyline("0,0 1,2 2,1"), Polygon("0,0 2,0 1,2"), SvgText("N",2,2)], "translate(1 1)")], "0 0 8 8", "Map key")

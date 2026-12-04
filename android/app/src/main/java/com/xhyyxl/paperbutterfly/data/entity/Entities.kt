@@ -1,0 +1,140 @@
+package com.xhyyxl.paperbutterfly.data.entity
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import java.util.UUID
+
+/**
+ * 服务商配置实体
+ * 对应 iOS 端的 ProviderProfileEntity
+ */
+@Entity(tableName = "provider_profiles")
+data class ProviderProfileEntity(
+    @PrimaryKey
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val providerType: String, // Provider protocol identifier.
+    val baseUrl: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * 模型配置实体
+ * 对应 iOS 端的 ModelProfileEntity
+ */
+@Entity(tableName = "model_profiles")
+data class ModelProfileEntity(
+    @PrimaryKey
+    val id: String = UUID.randomUUID().toString(),
+    val providerId: String,
+    val displayName: String,
+    val modelIdentifier: String,
+    val capabilities: Int = CAPABILITY_TEXT_ONLY, // Bitmap: 1=text, 2=vision, 4=streaming, 8=tools
+    val temperature: Double? = null,
+    val maximumOutputTokens: Int? = null,
+    val contextWindowTokens: Int? = null,
+    val isDefault: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    companion object {
+        const val CAPABILITY_TEXT_ONLY = 1
+        const val CAPABILITY_VISION = 2
+        const val CAPABILITY_STREAMING = 4
+        const val CAPABILITY_TOOLS = 8
+    }
+
+    fun hasVisionCapability(): Boolean = (capabilities and CAPABILITY_VISION) != 0
+    fun hasStreamingCapability(): Boolean = (capabilities and CAPABILITY_STREAMING) != 0
+    fun hasToolsCapability(): Boolean = (capabilities and CAPABILITY_TOOLS) != 0
+}
+
+/**
+ * 对话会话实体
+ * 对应 iOS 端的 ConversationEntity
+ */
+@Entity(tableName = "conversations")
+data class ConversationEntity(
+    @PrimaryKey
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val modelProfileId: String,
+    val visionModelProfileId: String? = null,
+    val systemPrompt: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val characterId: String? = null
+) {
+    val allowsGenerativeUI: Boolean get() = characterId == null
+}
+
+@Entity(tableName = "character_profiles")
+data class CharacterProfileEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val setting: String,
+    val greeting: String,
+    val scene: String,
+    val avatar: ByteArray? = null,
+    val background: ByteArray? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val modelProfileId: String? = null,
+    val visionModelProfileId: String? = null,
+    val behaviorGuidelines: String? = null,
+    val storyOutline: String? = null
+) {
+    val systemPrompt: String
+        get() = buildString {
+            append("你正在与用户进行角色对话。以「$name」的身份继续对话，保持角色的语气、设定和故事连续性。使用普通文本或 Markdown。")
+            append("\n\n角色设定\n$setting\n\n故事开场背景\n$scene")
+            behaviorGuidelines?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\n\nAI 行为准则\n$it") }
+            storyOutline?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                append("\n\n故事发展大纲（结合用户行动逐步推进）\n$it")
+            }
+        }
+
+    val legacyOpeningMessage: String
+        get() = if (scene.isBlank()) greeting else {
+            scene.lineSequence().joinToString("\n") { "> $it" } + "\n\n" + greeting
+        }
+}
+
+/**
+ * 消息实体
+ * 对应 iOS 端的 MessageEntity
+ */
+@Entity(tableName = "messages", indices = [Index(value = ["clientRequestId"], unique = true)])
+data class MessageEntity(
+    @PrimaryKey
+    val id: String = UUID.randomUUID().toString(),
+    val conversationId: String,
+    val parentMessageId: String? = null, // 支持对话分支和重新生成
+    val role: String, // user, assistant, system
+    val text: String,
+    val status: String = STATUS_COMPLETED, // pending, streaming, completed, failed, cancelled
+    val modelIdentifier: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val errorMessage: String? = null,
+    val imageAttachmentsJson: String? = null, // JSON 序列化的附件列表
+    val responseDetailsJson: String? = null,
+    val clientRequestId: String? = null,
+    val executionMode: String? = null
+) {
+    val canRewriteCharacterReply: Boolean
+        get() = role == ROLE_ASSISTANT && status == STATUS_COMPLETED && clientRequestId != null && text.isNotBlank()
+
+    companion object {
+        const val ROLE_USER = "user"
+        const val ROLE_ASSISTANT = "assistant"
+        const val ROLE_SYSTEM = "system"
+
+        const val STATUS_PENDING = "pending"
+        const val STATUS_STREAMING = "streaming"
+        const val STATUS_COMPLETED = "completed"
+        const val STATUS_FAILED = "failed"
+        const val STATUS_CANCELLED = "cancelled"
+    }
+}

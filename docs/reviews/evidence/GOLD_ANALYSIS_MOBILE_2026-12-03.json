@@ -1,0 +1,208 @@
+{
+  "question": "分析一下国内最近黄金价格波动和波动原因",
+  "date": "2026-12-03",
+  "upstreamCommit": "068982d3135664386641faab7f2c31feebb1969f",
+  "promptSha256": {
+    "baseline": "1116657c8668ee9d163cd91366bd0652762bdb1571a8da5637f3851d86f3142c",
+    "candidate": "ca5a81488a1c171103336250be77c2c91309aa68fb911f28d7d5b694c68642e5"
+  },
+  "oldPhoneTurns": [
+    {
+      "question": "调研下国内最近黄金走向",
+      "model": "deepseek-flash",
+      "sources": 48,
+      "successfulCards": 0,
+      "rejectedCards": 0
+    },
+    {
+      "question": "调研下国内最近黄金价格走势和波动原因",
+      "model": "doubao-seed-2-1-lite-260915",
+      "sources": 12,
+      "successfulCards": 0,
+      "rejectedCards": 1
+    },
+    {
+      "question": "分析一下国内最近黄金价格波动和波动原因",
+      "model": "deepseek-flash",
+      "sources": 38,
+      "successfulCards": 0,
+      "rejectedCards": 0
+    }
+  ],
+  "updatedSimulatorTurns": [
+    {
+      "platform": "ios",
+      "model": "deepseek-flash",
+      "requestedPlainText": false,
+      "cardsReadBack": 2,
+      "components": [
+        "Caption",
+        "Chart",
+        "Col",
+        "List",
+        "ListItem",
+        "Title"
+      ],
+      "chartTypes": [
+        "line"
+      ],
+      "sourcesSaved": 89,
+      "toolResultMessagesSent": 0,
+      "finalOnlyInstructions": false,
+      "assistantTextSha256": "8c7a401bf56d156f65afad71e662062c914fdeb5f17f6aa09be19b5893ebdb73"
+    },
+    {
+      "platform": "ios",
+      "model": "deepseek-flash",
+      "requestedPlainText": true,
+      "cardsReadBack": 0,
+      "components": [],
+      "chartTypes": [],
+      "sourcesSaved": 37,
+      "toolResultMessagesSent": 0,
+      "finalOnlyInstructions": false,
+      "assistantTextSha256": "02a23279d52040164f5f309bdc3883854d10eb0ea3c92f134fbc53e4eeb5ee3a"
+    },
+    {
+      "platform": "ios",
+      "model": "doubao-seed-2-1-lite-260915",
+      "requestedPlainText": true,
+      "cardsReadBack": 0,
+      "components": [],
+      "chartTypes": [],
+      "sourcesSaved": 12,
+      "toolResultMessagesSent": 3,
+      "finalOnlyInstructions": true,
+      "assistantTextSha256": "84eb2df1755ce259ecc0a93d6607a5fdda56990ae2207c011a4b8ba5644b8090"
+    },
+    {
+      "platform": "android",
+      "model": "doubao-seed-2-1-lite-260915",
+      "requestedPlainText": false,
+      "cardsReadBack": 1,
+      "components": [
+        "Caption",
+        "Col",
+        "Table",
+        "Text",
+        "Title"
+      ],
+      "chartTypes": [],
+      "sourcesSaved": 0,
+      "toolResultMessagesSent": 4,
+      "finalOnlyInstructions": true,
+      "assistantTextSha256": "f49c8e21aa2177232bbeca077dfa82cd996771e56edafadbe3600e608bf4edf6"
+    },
+    {
+      "platform": "ios",
+      "model": "doubao-seed-2-1-lite-260915",
+      "requestedPlainText": false,
+      "cardsReadBack": 1,
+      "components": [
+        "Caption",
+        "Chart",
+        "Col",
+        "List",
+        "ListItem",
+        "Title"
+      ],
+      "chartTypes": [
+        "line"
+      ],
+      "sourcesSaved": 12,
+      "toolResultMessagesSent": 3,
+      "finalOnlyInstructions": true,
+      "assistantTextSha256": "8f8243bbc73bd80b66f040df52ab3285a83aad3c8dfe15033be164b881957a67"
+    },
+    {
+      "platform": "android",
+      "model": "deepseek-flash",
+      "requestedPlainText": false,
+      "cardsReadBack": 1,
+      "components": [
+        "Caption",
+        "Chart",
+        "Col",
+        "Divider",
+        "Table",
+        "Title"
+      ],
+      "chartTypes": [
+        "line"
+      ],
+      "sourcesSaved": 80,
+      "toolResultMessagesSent": 0,
+      "finalOnlyInstructions": false,
+      "assistantTextSha256": "07084d94aa12dc01ae360afaf7bb5fa5f7d7dd7fadc1acf89061a0a2c63897b1"
+    }
+  ],
+  "sameEvidenceComparison": {
+    "model": "doubao-seed-2-1-lite-260915",
+    "description": "Same final tool history from one real iOS request, two independent generations per system instruction variant.",
+    "results": [
+      {
+        "arm": "baseline",
+        "repeat": 1,
+        "finish": "tool_calls",
+        "valid": 0,
+        "fences": 0
+      },
+      {
+        "arm": "baseline",
+        "repeat": 2,
+        "finish": "stop",
+        "valid": 0,
+        "fences": 1
+      },
+      {
+        "arm": "final",
+        "repeat": 1,
+        "finish": "stop",
+        "valid": 1,
+        "fences": 1
+      },
+      {
+        "arm": "final",
+        "repeat": 2,
+        "finish": "stop",
+        "valid": 1,
+        "fences": 1
+      },
+      {
+        "arm": "routing",
+        "repeat": 1,
+        "finish": "tool_calls",
+        "valid": 0,
+        "fences": 0
+      },
+      {
+        "arm": "routing",
+        "repeat": 2,
+        "finish": "tool_calls",
+        "valid": 0,
+        "fences": 0
+      }
+    ]
+  },
+  "physicalRelease": {
+    "device": "iPhone 16 Pro Max",
+    "os": "iOS 27.2.1",
+    "existingGoldTurnsRetained": 3,
+    "turns": [
+      {
+        "conversation": "黄金走势复测 · DeepSeek",
+        "model": "deepseek-flash",
+        "catalogVersion": 2,
+        "cards": 1,
+        "sources": 71
+      },
+      {
+        "conversation": "黄金走势复测 · 豆包",
+        "model": "doubao-seed-2-1-lite-260915",
+        "catalogVersion": 2,
+        "cards": 1,
+        "sources": 8
+      }
+    ]
+  }
+}

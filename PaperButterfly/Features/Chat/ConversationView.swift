@@ -1,0 +1,1731 @@
+import AVKit
+import PhotosUI
+import SwiftUI
+import SwiftData
+import UIKit
+import PaperButterflyCore
+
+struct ConversationView: View {
+    let conversation: ConversationEntity
+    let character: CharacterProfileEntity?
+    let availableModels: [ModelProfileEntity]
+    let availableProviders: [ProviderProfileEntity]
+    let onCharacterDeleted: (() -> Void)?
+
+    @Query private var messages: [MessageEntity]
+    @StateObject private var controller: ChatSessionController
+    @State private var isShowingCamera = false
+    @State private var rewindCandidate: MessageEntity?
+    @State private var isPresentingTitleEditor = false
+    @State private var isPresentingCharacterEditor = false
+    @State private var replyToRewrite: MessageEntity?
+    @State private var capabilitySummary: String?
+    @AppStorage(GenerativeUIPreferences.enabled) private var generativeUIEnabled = false
+    @FocusState private var isDraftFocused: Bool
+
+    init(
+        conversation: ConversationEntity,
+        model: ModelProfileEntity,
+        provider: ProviderProfileEntity,
+        availableModels: [ModelProfileEntity],
+        availableProviders: [ProviderProfileEntity],
+        container: AppContainer,
+        modelContext: ModelContext,
+        character: CharacterProfileEntity? = nil,
+        onCharacterDeleted: (() -> Void)? = nil
+    ) {
+        self.conversation = conversation
+        self.character = character
+        self.onCharacterDeleted = onCharacterDeleted
+        self.availableModels = availableModels
+        self.availableProviders = availableProviders
+        let conversationID = conversation.id
+        _messages = Query(
+            filter: #Predicate { $0.conversationID == conversationID },
+            sort: [SortDescriptor(\MessageEntity.createdAt)]
+        )
+        _controller = StateObject(
+            wrappedValue: ChatSessionController(
+                conversation: conversation,
+                model: model,
+                provider: provider,
+                availableModels: availableModels,
+                availableProviders: availableProviders,
+                container: container,
+                modelContext: modelContext
+            )
+        )
+    }
+
+    var body: some View {
+        MessageList(
+            messages: messages,
+            liveResponseMessageID: controller.liveResponseMessageID,
+            lastSentAssistantID: controller.lastSentAssistantID,
+            liveResponseDetails: controller.liveResponseDetails,
+            liveGenerativeReply: controller.liveGenerativeReply,
+            newCardIDs: controller.newCardIDs,
+            generativeUIEnabled: conversation.allowsGenerativeUI && generativeUIEnabled,
+            allowsCardMarkup: conversation.allowsGenerativeUI,
+            character: character,
+            liveStatus: controller.statusText,
+            isSending: controller.isSending,
+            onRewind: { rewindCandidate = $0 },
+            onRewrite: { replyToRewrite = $0 },
+            onResumeVideo: controller.resumeVideo,
+            onBackgroundTap: { isDraftFocused = false },
+            onCardSend: { controller.send(history: messages, cardMessage: $0) }
+        ) { isPresenting, showCompleteReply in
+            if let statusText = controller.statusText,
+               !messages.contains(where: { $0.id == controller.liveResponseMessageID }) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+            }
+
+            ComposerView(
+                draft: $controller.draft,
+                isDraftFocused: $isDraftFocused,
+                imageAttachments: controller.imageAttachments,
+                isBusy: controller.isSending || isPresenting,
+                stopLabel: controller.isSending ? "停止生成" : "显示完整回复",
+                onShowCapabilities: { Task { capabilitySummary = await controller.capabilitySummary() } },
+                onSend: { controller.send(history: messages) },
+                onStop: controller.isSending ? controller.stop : showCompleteReply,
+                onOpenCamera: openCamera,
+                onAppendImage: controller.appendImageAttachment,
+                onImageImportError: { controller.presentedError = $0.localizedDescription },
+                onRemoveImage: controller.removeImageAttachment
+            )
+        }
+        .sheet(isPresented: $isShowingCamera) {
+            CameraPicker { image in
+                do {
+                    controller.appendImageAttachment(try ImageAttachmentStore.makeDraftAttachment(from: image))
+                } catch {
+                    controller.presentedError = error.localizedDescription
+                }
+                isShowingCamera = false
+            } onCancel: {
+                isShowingCamera = false
+            }
+            .ignoresSafeArea()
+        }
+        .navigationTitle(conversation.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if character == nil {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("修改标题", systemImage: "pencil") {
+                        isPresentingTitleEditor = true
+                    }
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                if character != nil {
+                    Button("编辑角色", systemImage: "slider.horizontal.3") {
+                        isPresentingCharacterEditor = true
+                    }
+                    .disabled(controller.isSending)
+                } else {
+                    modelSelectionMenu
+                }
+            }
+        }
+        .sheet(isPresented: $isPresentingCharacterEditor) {
+            CharacterEditorView(character: character, conversation: conversation, models: availableModels,
+                                providers: availableProviders, onSaved: controller.useSavedModel,
+                                onDeleted: onCharacterDeleted)
+        }
+        .sheet(item: $replyToRewrite) { message in
+            CharacterReplyEditor(text: message.text) { text in
+                try controller.rewriteCharacterReply(message, text: text)
+            }
+        }
+        .sheet(isPresented: $isPresentingTitleEditor) {
+            ConversationTitleEditor(conversation: conversation)
+        }
+        .alert("对话能力", isPresented: Binding(get: { capabilitySummary != nil }, set: { if !$0 { capabilitySummary = nil } })) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(capabilitySummary ?? "")
+        }
+        .confirmationDialog(
+            "回溯对话",
+            isPresented: Binding(
+                get: { rewindCandidate != nil },
+                set: { if !$0 { rewindCandidate = nil } }
+            ),
+            presenting: rewindCandidate
+        ) { message in
+            Button("回溯到这里", role: .destructive) {
+                controller.rewind(to: message, in: messages)
+                rewindCandidate = nil
+            }
+            Button("取消", role: .cancel) {
+                rewindCandidate = nil
+            }
+        } message: { message in
+            Text(rewindDescription(for: message))
+        }
+        .alert(
+            "生成失败",
+            isPresented: Binding(
+                get: { controller.presentedError != nil },
+                set: { if !$0 { controller.presentedError = nil } }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(controller.presentedError ?? "未知错误")
+        }
+    }
+
+    private func openCamera() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            controller.presentedError = "当前设备不可用相机。"
+            return
+        }
+
+        isShowingCamera = true
+    }
+
+    private var modelSelectionMenu: some View {
+        Menu {
+            Section("对话模型") {
+                ForEach(availableModels) { model in
+                    Button {
+                        guard let provider = availableProviders.first(where: { $0.id == model.providerID }) else {
+                            controller.presentedError = "找不到 \(model.displayName) 对应的服务商配置。"
+                            return
+                        }
+                        controller.selectModel(model, provider: provider)
+                    } label: {
+                        Label(
+                            "\(providerName(for: model)) · \(model.displayName)",
+                            systemImage: conversation.modelProfileID == model.id
+                                ? "checkmark.circle.fill"
+                                : "circle"
+                        )
+                    }
+                }
+            }
+
+            if !currentModelSupportsVision, !visionModels.isEmpty {
+                Section("视觉辅助模型") {
+                    Button {
+                        controller.selectVisionModel(nil)
+                    } label: {
+                        Label(
+                            "自动选择",
+                            systemImage: conversation.visionModelProfileID == nil
+                                ? "checkmark.circle.fill"
+                                : "circle"
+                        )
+                    }
+
+                    ForEach(visionModels) { model in
+                        Button {
+                            controller.selectVisionModel(model)
+                        } label: {
+                            Label(
+                                "\(providerName(for: model)) · \(model.displayName)",
+                                systemImage: conversation.visionModelProfileID == model.id
+                                    ? "checkmark.circle.fill"
+                                    : "circle"
+                            )
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+        }
+        .accessibilityLabel("选择对话模型和视觉辅助模型")
+    }
+
+    private var visionModels: [ModelProfileEntity] {
+        availableModels.filter { $0.capabilities.contains(.vision) }
+    }
+
+    private var currentModelSupportsVision: Bool {
+        availableModels
+            .first(where: { $0.id == conversation.modelProfileID })?
+            .capabilities
+            .contains(.vision) ?? false
+    }
+
+    private func providerName(for model: ModelProfileEntity) -> String {
+        availableProviders.first(where: { $0.id == model.providerID })?.name ?? "未知服务商"
+    }
+
+    private func rewindDescription(for message: MessageEntity) -> String {
+        if message.role == .user {
+            return "将删除这条用户消息及其后的内容，并将文字和图片放回输入框。"
+        }
+
+        if message.role == .assistant,
+           [.failed, .cancelled, .pending].contains(message.status) {
+            return "将删除这条未完成的助手消息，以及它之后的所有消息。"
+        }
+
+        return "将保留这条助手答复，并将下一条用户消息的文字和图片放回输入框。"
+    }
+}
+
+private struct ChatMessageScrollView<Content: View>: View {
+    var onBackgroundTap: () -> Void = {}
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    content
+                }
+                .padding()
+                .coordinateSpace(name: OpenUIEntranceBounds.coordinateSpace)
+                .background {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: onBackgroundTap)
+                        .accessibilityHidden(true)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .accessibilityIdentifier("chat.transcript")
+        }
+        .clipped()
+    }
+}
+
+private struct MessageList<Footer: View>: View {
+    let messages: [MessageEntity]
+    let liveResponseMessageID: UUID?
+    let lastSentAssistantID: UUID?
+    let liveResponseDetails: ChatResponseDetails?
+    let liveGenerativeReply: GenerativeReply?
+    let newCardIDs: Set<String>
+    let generativeUIEnabled: Bool
+    let allowsCardMarkup: Bool
+    let character: CharacterProfileEntity?
+    let liveStatus: String?
+    let isSending: Bool
+    let onRewind: (MessageEntity) -> Void
+    let onRewrite: (MessageEntity) -> Void
+    let onResumeVideo: (MessageEntity) -> Void
+    let onBackgroundTap: () -> Void
+    let onCardSend: (String) -> Void
+    @ViewBuilder let footer: (Bool, @escaping () -> Void) -> Footer
+
+    @State private var followsLatest = true
+    @State private var userScrolling = false
+    @State private var presentedCards: Set<String> = []
+    @State private var bufferedText: BufferedCardText?
+    @State private var revealedSources = 0
+    @State private var settledSourceMessageID: UUID?
+    @State private var skippedPresentationID: UUID?
+    @State private var entranceBounds: [Int: CGRect] = [:]
+    @State private var currentEntranceStage: Int?
+    @State private var viewport: CGRect = .zero
+    @State private var scrollableHeight: CGFloat = 0
+    @State private var entranceScroll = ScrollPosition()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct BufferedCardText {
+        let cardID: String
+        var source: ProseSource
+        var visible = 0
+    }
+
+    private struct ProseSource: Equatable {
+        let text: String
+        let waiting: Bool
+    }
+
+    private struct SourcePlayback: Equatable {
+        let messageID: UUID
+        let count: Int
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            transcript
+                .background {
+                    if let character { CharacterChatBackdrop(data: character.background) }
+                }
+                .environment(\.openUISend, !allowsCardMarkup || isSending || isPresenting ? nil : onCardSend)
+            footer(isPresenting, showCompleteReply)
+        }
+    }
+
+    private var transcript: some View {
+        ScrollViewReader { proxy in
+            ChatMessageScrollView(onBackgroundTap: onBackgroundTap) {
+                ForEach(messages) { message in
+                    MessageBubble(
+                        message: message,
+                        allowsCardMarkup: allowsCardMarkup,
+                        character: character,
+                        responseDetails: message.id == liveResponseMessageID
+                            ? liveResponseDetails ?? message.responseDetails
+                            : message.responseDetails,
+                        generativeReply: displayedReply(for: message),
+                        pendingCardID: message.id == messages.last?.id ? pendingCardID : nil,
+                        isRevealingText: message.id == messages.last?.id && bufferedText != nil,
+                        visibleSourceCount: sourceEntranceCount(for: message),
+                        onCardStage: { step in
+                            currentEntranceStage = step
+                            followEntranceStage(step)
+                        },
+                        onCardPresented: cardPresented,
+                        liveStatus: message.id == liveResponseMessageID ? liveStatus : nil,
+                        canRewind: !isSending && !isPresenting,
+                        onRewind: onRewind,
+                        onRewrite: onRewrite,
+                        onResumeVideo: onResumeVideo
+                    )
+                    .id(message.id)
+                }
+            }
+            .scrollPosition($entranceScroll)
+            .onPreferenceChange(OpenUIEntranceBounds.self) { entranceBounds = $0 }
+            .onScrollGeometryChange(for: CGRect.self) { Self.contentViewport($0) } action: { _, rect in
+                viewport = rect
+            }
+            .onChange(of: currentProseSource) { _, source in
+                if let source { bufferedText?.source = source }
+                else { bufferedText = nil }
+            }
+            .task(id: activeProsePlayback) {
+                guard let id = activeProsePlayback else { return }
+                while let buffer = bufferedText, buffer.cardID == id, !Task.isCancelled {
+                    if buffer.visible >= buffer.source.text.count {
+                        if !buffer.source.waiting { bufferedText = nil }
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(20))
+                    guard !Task.isCancelled, bufferedText?.cardID == id else { break }
+                    bufferedText?.visible += 1
+                }
+            }
+            .task(id: sourcePlayback) {
+                guard let playback = sourcePlayback, settledSourceMessageID != playback.messageID else { return }
+                while revealedSources < playback.count {
+                    try? await Task.sleep(for: .milliseconds(175))
+                    guard !Task.isCancelled else { return }
+                    revealedSources += 1
+                }
+                try? await Task.sleep(for: .milliseconds(MessageWebSources.animationMillis + 24))
+                guard !Task.isCancelled else { return }
+                settledSourceMessageID = playback.messageID
+            }
+            .onScrollPhaseChange { _, phase, context in
+                let wasScrolling = userScrolling
+                userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
+                if userScrolling {
+                    followsLatest = false
+                } else if wasScrolling {
+                    let geometry = context.geometry
+                    followsLatest = geometry.contentSize.height - Self.contentViewport(geometry).maxY <= 64
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentSize.height - geometry.containerSize.height)
+            } action: { _, height in
+                scrollableHeight = height
+                if pendingCardID == nil {
+                    if followsLatest && !userScrolling { scrollToLatest(proxy: proxy) }
+                } else if let step = currentEntranceStage {
+                    followEntranceStage(step)
+                }
+            }
+            .onChange(of: liveResponseMessageID) { _, id in
+                if id != nil {
+                    followsLatest = true
+                }
+            }
+            .onChange(of: lastSentAssistantID) {
+                presentedCards.removeAll()
+                bufferedText = nil
+                revealedSources = 0
+            }
+            .onChange(of: pendingCardID) { currentEntranceStage = nil }
+            .onChange(of: messages.last?.id) {
+                bufferedText = nil
+                if pendingCardID == nil && followsLatest && !userScrolling { scrollToLatest(proxy: proxy) }
+            }
+            .task(id: pendingCardID) {
+                guard let id = pendingCardID else { return }
+                await Task.yield()
+                if !Task.isCancelled && scrollableHeight > 1 && followsLatest && !userScrolling {
+                    proxy.scrollTo(id, anchor: .top)
+                }
+            }
+            .onAppear {
+                Task { @MainActor in
+                    await Task.yield()
+                    await Task.yield()
+                    scrollToLatest(proxy: proxy)
+                }
+            }
+            .overlay(alignment: .top) {
+                if messages.isEmpty {
+                    ContentUnavailableView(
+                        "开始对话",
+                        systemImage: "bubble.left.and.bubble.right",
+                        description: Text("在下方输入消息。")
+                    )
+                    .padding(.top, 80)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onBackgroundTap)
+                }
+            }
+        }
+    }
+
+    private static func contentViewport(_ geometry: ScrollGeometry) -> CGRect {
+        // ScrollGeometry.visibleRect also covers the scroll view's content insets.
+        let offset = geometry.contentOffset
+        return CGRect(
+            origin: CGPoint(x: offset.x + geometry.contentInsets.leading, y: offset.y + geometry.contentInsets.top),
+            size: geometry.containerSize
+        )
+    }
+
+    private var pendingCardID: String? {
+        guard !presentationSkipped, bufferedText == nil, let message = messages.last else { return nil }
+        return generativeReply(for: message)?.blocks.lazy.compactMap { $0.payload?.surface }
+            .first {
+                $0.catalogVersion == GenerativeUICatalog.version &&
+                newCardIDs.contains($0.surfaceId) && !presentedCards.contains($0.surfaceId)
+            }?.surfaceId
+    }
+
+    private func sourceEntranceCount(for message: MessageEntity) -> Int? {
+        guard !reduceMotion, message.id != skippedPresentationID,
+              message.id == lastSentAssistantID, message.status == .completed else { return nil }
+        return revealedSources
+    }
+
+    private var sourcePlayback: SourcePlayback? {
+        guard liveResponseMessageID == nil, bufferedText == nil, pendingCardID == nil,
+              let message = messages.last, sourceEntranceCount(for: message) != nil,
+              let details = message.responseDetails, details.usedWebSearch, !details.sources.isEmpty else { return nil }
+        return SourcePlayback(messageID: message.id, count: min(MessageWebSources.previewLimit, details.sources.count))
+    }
+
+    private var presentationSkipped: Bool {
+        lastSentAssistantID != nil && skippedPresentationID == lastSentAssistantID
+    }
+
+    private var isPresenting: Bool {
+        guard !presentationSkipped else { return false }
+        if pendingCardID != nil || bufferedText != nil { return true }
+        if let playback = sourcePlayback { return settledSourceMessageID != playback.messageID }
+        guard let last = messages.last, last.id == lastSentAssistantID else { return false }
+        return last.status == .pending || last.status == .streaming
+    }
+
+    private func showCompleteReply() {
+        skippedPresentationID = lastSentAssistantID
+        bufferedText = nil
+    }
+
+    private func followEntranceStage(_ step: Int) {
+        guard followsLatest, !userScrolling, scrollableHeight > 1, viewport.height > 0,
+              let bounds = entranceBounds[step] else { return }
+        let target = min(bounds.maxY, bounds.minY + viewport.height * 0.56)
+        let distance = target + 24 - viewport.maxY
+        guard distance > 1 else { return }
+        withAnimation(.easeOut(duration: 0.14)) {
+            entranceScroll.scrollTo(y: viewport.minY + distance)
+        }
+    }
+
+    private func cardPresented(_ id: String) {
+        guard !presentationSkipped, presentedCards.insert(id).inserted,
+              let source = proseSource(after: id) else { return }
+        if !source.text.isEmpty || source.waiting {
+            bufferedText = BufferedCardText(cardID: id, source: source)
+        }
+    }
+
+    private var currentProseSource: ProseSource? {
+        bufferedText.flatMap { proseSource(after: $0.cardID) }
+    }
+
+    private func proseSource(after id: String) -> ProseSource? {
+        guard let last = messages.last,
+              let tail = generativeReply(for: last)?.markdownAfterCard(id) else { return nil }
+        return ProseSource(text: tail.text, waiting: last.status == .streaming && !tail.hasFollowingBlock)
+    }
+
+    private var activeProsePlayback: String? {
+        guard let buffer = bufferedText,
+              !buffer.source.waiting || buffer.visible < buffer.source.text.count else { return nil }
+        return buffer.cardID
+    }
+
+    private func displayedReply(for message: MessageEntity) -> GenerativeReply? {
+        let reply = generativeReply(for: message)
+        guard message.id == messages.last?.id, let buffer = bufferedText else { return reply }
+        return reply?.revealingMarkdown(after: buffer.cardID, characters: buffer.visible) ?? reply
+    }
+
+    private func generativeReply(for message: MessageEntity) -> GenerativeReply? {
+        guard generativeUIEnabled, message.role == .assistant else { return nil }
+        switch message.status {
+        case .completed: return message.generativeReply
+        case .streaming: return message.id == liveResponseMessageID ? liveGenerativeReply : nil
+        default: return nil
+        }
+    }
+
+    private func scrollToLatest(proxy: ScrollViewProxy) {
+        if scrollableHeight > 1, let lastID = messages.last?.id {
+            proxy.scrollTo(lastID, anchor: .bottom)
+        }
+    }
+}
+
+private struct CreatedMediaView: View {
+    let kind: CreatedMedia.Kind
+    let url: URL
+    @State private var playing = false
+
+    var body: some View {
+        if kind == .image {
+            GeneratedImageView(url: url)
+        } else {
+            Button("播放视频", systemImage: "play.circle.fill") { playing = true }
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $playing) { CreatedVideoPlayer(url: url) }
+            ShareLink(item: url) { Label("分享", systemImage: "square.and.arrow.up").font(.caption) }
+        }
+    }
+}
+
+private struct CreatedVideoPlayer: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer
+
+    init(url: URL) {
+        _player = State(initialValue: AVPlayer(url: url))
+    }
+
+    var body: some View {
+        NavigationStack {
+            VideoPlayer(player: player)
+                .navigationTitle("生成的视频")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("完成") { dismiss() } }
+        }
+        .onAppear { player.play() }
+        .onDisappear { player.pause() }
+    }
+}
+
+private struct MessageBubble: View {
+    let message: MessageEntity
+    let allowsCardMarkup: Bool
+    let character: CharacterProfileEntity?
+    let responseDetails: ChatResponseDetails?
+    let generativeReply: GenerativeReply?
+    let pendingCardID: String?
+    let isRevealingText: Bool
+    let visibleSourceCount: Int?
+    let onCardStage: (Int) -> Void
+    let onCardPresented: (String) -> Void
+    let liveStatus: String?
+    let canRewind: Bool
+    let onRewind: (MessageEntity) -> Void
+    let onRewrite: (MessageEntity) -> Void
+    let onResumeVideo: (MessageEntity) -> Void
+    @State private var didCopy = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            if message.role == .user {
+                Spacer(minLength: 48)
+            } else if let character, message.role == .assistant {
+                CharacterAvatar(name: character.name, data: character.avatar, size: 36)
+                    .padding(.top, 4)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                if !message.imageAttachments.isEmpty {
+                    MessageImageGrid(attachments: message.imageAttachments)
+                }
+
+                if let responseDetails {
+                    MessageActivityTimeline(details: responseDetails, liveStatus: liveStatus)
+                    ForEach(responseDetails.media) { result in
+                        if let url = ImageAttachmentStore.availableMediaURL(result, conversationID: message.conversationID, messageID: message.id) {
+                            CreatedMediaView(kind: result.kind, url: url)
+                        }
+                    }
+                    if responseDetails.videoTask != nil, canRewind {
+                        Button("查询视频结果", systemImage: "arrow.clockwise") { onResumeVideo(message) }
+                            .font(.subheadline)
+                    }
+                }
+
+                let images = message.role == .assistant ? responseDetails?.displayImages ?? [] : []
+                let comparesImages = responseDetails?.displayImagesSideBySide == true
+                if message.text.isEmpty && !images.isEmpty {
+                    ChatImageGallery(images: images, comparison: comparesImages && images.count == 2)
+                }
+
+                if message.text.isEmpty && message.status == .pending && responseDetails == nil {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if message.text.isEmpty && message.status == .failed {
+                    Text("请求未完成")
+                        .fontWeight(.semibold)
+                } else if !message.text.isEmpty {
+                    MarkdownMessageText(
+                        markdown: message.text,
+                        widgetsEnabled: allowsCardMarkup && message.role == .assistant,
+                        isStreaming: isRevealingText || message.status == .pending || message.status == .streaming,
+                        generativeReply: generativeReply,
+                        images: images,
+                        comparesImages: comparesImages,
+                        pendingCardID: pendingCardID,
+                        onCardStage: onCardStage,
+                        onCardPresented: onCardPresented
+                    )
+                }
+
+                if pendingCardID == nil, !isRevealingText, let responseDetails, responseDetails.usedWebSearch, liveStatus == nil {
+                    MessageWebSources(details: responseDetails, isComplete: message.status == .completed,
+                                      visibleCount: visibleSourceCount)
+                }
+
+                if message.status == .failed {
+                    Label(
+                        shortenedError(message.errorMessage),
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                } else if message.status == .cancelled {
+                    Text("已停止")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if pendingCardID == nil && !isRevealingText {
+                    HStack(spacing: 8) {
+                        if let copyText {
+                            Button {
+                                copyToPasteboard(copyText)
+                            } label: {
+                                Label(didCopy ? "已复制" : "复制", systemImage: didCopy ? "checkmark" : "doc.on.doc")
+                                    .labelStyle(.iconOnly)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 24, height: 24)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(didCopy ? "已复制" : "复制消息")
+                        }
+
+                        Button {
+                            onRewind(message)
+                        } label: {
+                            Label("回溯到这里", systemImage: "arrow.uturn.backward")
+                                .labelStyle(.iconOnly)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canRewind)
+                        .accessibilityLabel("回溯到这条消息")
+                    }
+                }
+            }
+            .padding(12)
+            .background(
+                message.role == .user
+                    ? Color.accentColor.opacity(0.16)
+                    : Color.secondary.opacity(0.12),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
+            .background {
+                if character?.background != nil {
+                    RoundedRectangle(cornerRadius: 16).fill(Color(uiColor: .systemBackground).opacity(0.9))
+                }
+            }
+            .contextMenu {
+                if character != nil, canRewind, message.canRewriteCharacterReply {
+                    Button("改写", systemImage: "pencil") { onRewrite(message) }
+                }
+            }
+
+            if message.role != .user {
+                Spacer(minLength: character == nil ? 48 : 12)
+            }
+        }
+    }
+
+    private func shortenedError(_ message: String?) -> String {
+        guard let message, !message.isEmpty else {
+            return "生成失败"
+        }
+
+        if message.count <= 90 {
+            return message
+        }
+
+        return String(message.prefix(90)) + "…"
+    }
+
+    private var copyText: String? {
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty {
+            guard allowsCardMarkup, message.role == .assistant else { return text }
+            let visible = ChatWidget.replacingFences(in: message.generativeReply?.textSnapshot ?? text, isStreaming: message.status == .pending || message.status == .streaming, openUISummary: GenerativeUICatalog.readableSummary)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return visible.isEmpty ? nil : visible
+        }
+
+        let errorMessage = message.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if message.status == .failed, let errorMessage, !errorMessage.isEmpty {
+            return errorMessage
+        }
+
+        return nil
+    }
+
+    private func copyToPasteboard(_ text: String) {
+        UIPasteboard.general.string = text
+        didCopy = true
+
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))
+            didCopy = false
+        }
+    }
+}
+
+private struct CharacterReplyEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var text: String
+    let onSave: (String) throws -> Void
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .accessibilityLabel("回复正文")
+                .padding()
+                .navigationTitle("改写回复")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("取消") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存") {
+                            do {
+                                try onSave(text)
+                                dismiss()
+                            } catch {
+                                errorMessage = error.localizedDescription
+                            }
+                        }
+                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .alert("无法改写回复", isPresented: Binding(get: { errorMessage != nil }, set: {
+                    if !$0 { errorMessage = nil }
+                })) {
+                    Button("好", role: .cancel) {}
+                } message: {
+                    Text(errorMessage ?? "")
+                }
+        }
+    }
+}
+
+private struct MessageDisclosure<Content: View>: View {
+    let title: String
+    let subtitle: String?
+    let icon: String?
+    let accent: Color
+    let isActive: Bool
+    let content: () -> Content
+    @State private var isExpanded = false
+
+    init(
+        _ title: String,
+        subtitle: String? = nil,
+        icon: String? = nil,
+        accent: Color = .primary,
+        isActive: Bool = false,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.icon = icon
+        self.accent = accent
+        self.isActive = isActive
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                isExpanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    if isActive {
+                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                    } else if let icon {
+                        Image(systemName: icon)
+                            .foregroundStyle(accent)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .foregroundStyle(accent)
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(isExpanded ? Text("已展开") : Text("已收起"))
+            .accessibilityHint(Text(subtitle ?? ""))
+
+            if isExpanded {
+                content()
+            }
+        }
+    }
+}
+
+private struct MessageActivityTimeline: View {
+    let details: ChatResponseDetails
+    let liveStatus: String?
+
+    var body: some View {
+        let activities = details.visibleActivities
+        if !activities.isEmpty || details.usedWebSearch {
+            MessageDisclosure(
+                "执行过程",
+                subtitle: liveStatus ?? details.activitySummary ?? (details.usedWebSearch ? "搜索汇总" : nil),
+                icon: "list.bullet",
+                accent: .secondary,
+                isActive: liveStatus != nil
+            ) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(activities) { activity in
+                        MessageActivityRow(activity: activity)
+                    }
+                    if activities.isEmpty {
+                        if details.usedWebSearch {
+                            Text("搜索汇总").font(.caption.weight(.medium))
+                            ForEach(details.searchQueries, id: \.self) { query in
+                                detailText(query)
+                            }
+                        }
+                    }
+                }
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.22))
+                        .frame(width: 1)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(.footnote)
+        } else if let liveStatus {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(liveStatus).font(.footnote).foregroundStyle(.secondary)
+            }
+            .frame(minHeight: 32)
+        }
+    }
+
+    private func detailText(_ text: String) -> some View {
+        Text(verbatim: text)
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct MessageActivityRow: View {
+    let activity: ChatActivity
+
+    var body: some View {
+        let detail = [
+            activity.kind == .contextTrim ? nil : activity.displayState,
+            activity.preview,
+            activity.results.isEmpty ? nil : "\(activity.results.count) 条结果"
+        ].compactMap { $0 }.joined(separator: " · ")
+        if activity.hasDetails {
+            MessageDisclosure(
+                activity.title, subtitle: detail, icon: icon,
+                accent: activity.state == .failed ? .red : .primary
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !activity.text.isEmpty {
+                        Text(verbatim: activity.text).textSelection(.enabled)
+                    }
+                    ForEach(Array(activity.queries.enumerated()), id: \.offset) { _, query in
+                        Text(verbatim: query).textSelection(.enabled)
+                    }
+                    if let page = activity.page {
+                        MessageWebSourceLink(source: page, showsFullURL: activity.kind == .fetchPage)
+                    }
+                    ForEach(Array(activity.results.enumerated()), id: \.offset) { _, source in
+                        MessageWebSourceLink(source: source)
+                    }
+                    if let errorCode = activity.errorCode {
+                        Text(errorCode).foregroundStyle(.red)
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 20)
+                .padding(.bottom, 4)
+            }
+        } else {
+            Label {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(activity.title)
+                    Text(detail).font(.caption2).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: icon)
+            }
+            .foregroundStyle(activity.state == .failed ? Color.red : Color.primary)
+            .frame(minHeight: 44, alignment: .leading)
+        }
+    }
+
+    private var icon: String {
+        switch activity.kind {
+        case .thinking: "text.bubble"
+        case .search: "magnifyingglass"
+        case .imageSearch: "photo.on.rectangle"
+        case .readPage, .fetchPage: "doc.text"
+        case .contextTrim: "arrow.down.right.and.arrow.up.left"
+        case .findInPage: "doc.text.magnifyingglass"
+        case .web, .research: "globe"
+        case .image, .createImage: "photo"
+        case .createVideo: "film"
+        }
+    }
+}
+
+private struct MessageWebSources: View {
+    static let previewLimit = 3
+    static let animationMillis = 390
+    let details: ChatResponseDetails
+    let isComplete: Bool
+    let visibleCount: Int?
+
+    var body: some View {
+        let sources = details.sources.filter(\.cited) + details.sources.filter { !$0.cited }
+        let preview = sources.prefix(Self.previewLimit)
+        let displayed = preview.prefix(visibleCount ?? preview.count)
+        VStack(alignment: .leading, spacing: 8) {
+            let title = sources.isEmpty
+                ? (isComplete ? "搜索未返回可用来源" : "联网搜索")
+                : "来源（\(sources.count)）"
+            Label(title, systemImage: "globe")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ForEach(displayed) { source in
+                MessageWebSourceLink(source: source)
+                    .transition(.asymmetric(
+                        insertion: .modifier(active: OpenUIPop(progress: 0), identity: OpenUIPop(progress: 1)),
+                        removal: .identity
+                    ))
+            }
+            if displayed.count == preview.count && (!details.searchQueries.isEmpty || sources.count > preview.count) {
+                MessageDisclosure("搜索详情") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !details.searchQueries.isEmpty {
+                            Text("搜索关键词").foregroundStyle(.secondary)
+                            ForEach(details.searchQueries, id: \.self) { query in
+                                Text(verbatim: query)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                        ForEach(sources.dropFirst(preview.count)) { MessageWebSourceLink(source: $0) }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.caption)
+            }
+        }
+        .animation(visibleCount == nil ? nil : .linear(duration: Double(Self.animationMillis) / 1000), value: visibleCount)
+        .padding(.top, 6)
+    }
+}
+
+private struct MessageWebSourceLink: View {
+    let source: ChatWebSource
+    var showsFullURL = false
+
+    var body: some View {
+        Link(destination: source.url) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: source.title ?? source.url.host ?? source.url.absoluteString)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(2)
+                if let host = source.url.host {
+                    Text(verbatim: showsFullURL ? source.url.absoluteString : (source.cited ? "已引用 · \(host)" : host))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+private func galleryOrder(blocks: [MarkdownBlock], images: [ChatWebImage]) -> (remaining: [ChatWebImage], inline: [ChatWebImage]) {
+    let cards = blocks.compactMap { block -> ChatImageCards? in
+        guard case let .widget(.imageCards(card)) = block else { return nil }
+        return card
+    }
+    let profile = singleProfile(in: blocks)
+    let portraits = images.filter { $0.portraitFor != nil && $0.portraitFor == profile?.title }
+    let order = ChatImageCards.galleryOrder(images: images.filter { !portraits.contains($0) }, cards: cards)
+    return (order.remaining, order.inline + portraits)
+}
+
+func profileCard(in markdown: String) -> ChatWidget.Profile? {
+    singleProfile(in: MarkdownBlockParser.parse(markdown, widgetsEnabled: true, isStreaming: false))
+}
+
+private func singleProfile(in blocks: [MarkdownBlock]) -> ChatWidget.Profile? {
+    let profiles = blocks.compactMap { block -> ChatWidget.Profile? in
+        guard case let .widget(.profile(profile)) = block else { return nil }
+        return profile
+    }
+    return profiles.count == 1 ? profiles.first : nil
+}
+
+func displayedGalleryImages(markdown: String, images: [ChatWebImage], allowsCardMarkup: Bool = true) -> [ChatWebImage] {
+    guard !images.isEmpty, allowsCardMarkup else { return images }
+    let blocks = MarkdownBlockParser.parse(markdown, widgetsEnabled: true, isStreaming: false)
+    let order = galleryOrder(blocks: blocks, images: images)
+    return order.remaining + order.inline
+}
+
+struct MarkdownMessageText: View {
+    private let blocks: [MarkdownBlock]
+    private let isStreaming: Bool
+    private let remainingImages: [ChatWebImage]
+    private let comparesImages: Bool
+    private let pendingCardID: String?
+    private let onCardStage: ((Int) -> Void)?
+    private let onCardPresented: (String) -> Void
+
+    init(markdown: String, widgetsEnabled: Bool, isStreaming: Bool, generativeReply: GenerativeReply?,
+         images: [ChatWebImage], comparesImages: Bool,
+         pendingCardID: String? = nil,
+         onCardStage: ((Int) -> Void)? = nil,
+         onCardPresented: @escaping (String) -> Void = { _ in }) {
+        self.isStreaming = isStreaming
+        self.comparesImages = comparesImages
+        self.pendingCardID = pendingCardID
+        self.onCardStage = onCardStage
+        self.onCardPresented = onCardPresented
+        let parsed = generativeReply?.blocks.flatMap { block -> [MarkdownBlock] in
+            switch block.kind {
+            case "markdown":
+                return MarkdownBlockParser.parse(block.payload?.markdown ?? block.fallbackText,
+                                                 widgetsEnabled: widgetsEnabled, isStreaming: isStreaming, openUISummary: GenerativeUICatalog.readableSummary)
+            case "openui":
+                if let surface = block.payload?.surface, surface.catalogVersion == GenerativeUICatalog.version { return [.generativeSurface(surface, block.fallbackText)] }
+                return [.generativeFallback(block.fallbackText)]
+            default:
+                return [.generativeFallback(block.fallbackText)]
+            }
+        } ?? MarkdownBlockParser.parse(markdown, widgetsEnabled: widgetsEnabled, isStreaming: isStreaming, openUISummary: GenerativeUICatalog.readableSummary)
+        blocks = Self.visibleBlocks(parsed, through: pendingCardID)
+        let ordered = galleryOrder(blocks: blocks, images: images)
+        remainingImages = ordered.remaining + ordered.inline
+    }
+
+    static func visibleBlocks(_ blocks: [MarkdownBlock], through pendingCardID: String?) -> [MarkdownBlock] {
+        guard let pendingCardID, let index = blocks.firstIndex(where: {
+            if case .generativeSurface(let surface, _) = $0 { return surface.surfaceId == pendingCardID }
+            return false
+        }) else { return blocks }
+        return Array(blocks.prefix(through: index))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !remainingImages.isEmpty {
+                ChatImageGallery(images: remainingImages, comparison: comparesImages && remainingImages.count == 2)
+                    .id(remainingImages.map(\.url))
+            }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: MarkdownBlock) -> some View {
+        switch block {
+        case let .heading(level, text):
+            MarkdownInlineText(text)
+                .font(headingFont(for: level))
+                .fontWeight(.bold)
+        case let .paragraph(text):
+            MarkdownInlineText(text)
+        case let .list(isOrdered, items):
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(isOrdered ? "\(index + 1)." : "•")
+                            .foregroundStyle(.secondary)
+                        MarkdownInlineText(item)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .layoutPriority(1)
+                    }
+                }
+            }
+        case let .quote(text):
+            HStack(alignment: .top, spacing: 8) {
+                Capsule()
+                    .fill(Color.accentColor.opacity(0.7))
+                    .frame(width: 3)
+                MarkdownInlineText(text)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+            }
+            .padding(.leading, 2)
+        case let .code(code):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(code)
+                    .font(.system(.body, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(10)
+            }
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        case let .table(headers, rows):
+            MarkdownTable(headers: headers, rows: rows)
+        case let .widget(widget):
+            Text(widget.plainText)
+        case .unavailableWidget:
+            Text(ChatWidget.unavailableText).font(.footnote).foregroundStyle(.secondary)
+        case let .generativeSurface(surface, fallbackText):
+            OpenUICard(
+                program: surface.program, fallback: fallbackText,
+                animateEntrance: pendingCardID == surface.surfaceId,
+                onStage: onCardStage,
+                onPresented: { onCardPresented(surface.surfaceId) }
+            )
+                .disabled(isStreaming || pendingCardID == surface.surfaceId)
+                .id(surface.surfaceId)
+        case let .generativeFallback(fallbackText):
+            if fallbackText == ChatWidget.unavailableText {
+                Text(fallbackText).font(.footnote).foregroundStyle(.secondary)
+            } else {
+                Text(verbatim: fallbackText)
+            }
+        }
+    }
+
+    private func headingFont(for level: Int) -> Font {
+        switch level {
+        case 1:
+            .title3
+        case 2:
+            .headline
+        default:
+            .subheadline
+        }
+    }
+}
+
+private struct MarkdownInlineText: View {
+    let markdown: String
+
+    init(_ markdown: String) {
+        self.markdown = markdown
+    }
+
+    var body: some View {
+        Text(attributedText)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var attributedText: AttributedString {
+        do {
+            return try AttributedString(
+                markdown: markdown,
+                options: AttributedString.MarkdownParsingOptions(
+                    interpretedSyntax: .full,
+                    failurePolicy: .returnPartiallyParsedIfPossible
+                )
+            )
+        } catch {
+            return AttributedString(markdown)
+        }
+    }
+}
+
+private struct MarkdownTable: View {
+    let headers: [String]
+    let rows: [[String]]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+                GridRow {
+                    ForEach(headers.indices, id: \.self) { index in
+                        MarkdownInlineText(headers[index])
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+                Divider()
+                    .gridCellColumns(max(headers.count, 1))
+                ForEach(rows.indices, id: \.self) { rowIndex in
+                    GridRow {
+                        ForEach(headers.indices, id: \.self) { columnIndex in
+                            MarkdownInlineText(cell(rowIndex, columnIndex))
+                                .font(.subheadline)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+        }
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func cell(_ rowIndex: Int, _ columnIndex: Int) -> String {
+        guard rows[rowIndex].indices.contains(columnIndex) else {
+            return ""
+        }
+        return rows[rowIndex][columnIndex]
+    }
+}
+
+enum MarkdownBlock {
+    case heading(level: Int, text: String)
+    case paragraph(String)
+    case list(isOrdered: Bool, items: [String])
+    case quote(String)
+    case code(String)
+    case table(headers: [String], rows: [[String]])
+    case widget(ChatWidget)
+    case unavailableWidget
+    case generativeSurface(GenerativeReplyBlock.Surface, String)
+    case generativeFallback(String)
+}
+
+enum MarkdownBlockParser {
+    static func parse(_ markdown: String, widgetsEnabled: Bool, isStreaming: Bool, openUISummary: (String) -> String? = { _ in nil }) -> [MarkdownBlock] {
+        let lines = markdown.components(separatedBy: .newlines)
+        let pendingIndex = widgetsEnabled && isStreaming && ChatWidget.isCardFencePrefix(
+            lines.last?.trimmingCharacters(in: .whitespaces) ?? ""
+        ) ? lines.count - 1 : nil
+        var blocks: [MarkdownBlock] = []
+        var index = 0
+
+        while index < lines.count, index != pendingIndex {
+            let line = lines[index]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else {
+                index += 1
+                continue
+            }
+
+            if let opening = ChatWidget.markdownFence(trimmed) {
+                let isCard = widgetsEnabled && (trimmed == ChatWidget.fence || trimmed == ChatWidget.openUIFence)
+                index += 1
+                var codeLines: [String] = []
+                while index < lines.count {
+                    let marker = lines[index].trimmingCharacters(in: .whitespaces)
+                    if isCard ? marker == "```" : ChatWidget.closesMarkdownFence(marker, opening: opening) { break }
+                    codeLines.append(lines[index])
+                    index += 1
+                }
+                let closed = index < lines.count
+                if closed { index += 1 }
+                let code = codeLines.joined(separator: "\n")
+                if isCard {
+                    if closed, trimmed == ChatWidget.fence, let widget = ChatWidget.decode(code) {
+                        blocks.append(.widget(widget))
+                    } else if closed, trimmed == ChatWidget.openUIFence, let summary = openUISummary(code) {
+                        blocks.append(.generativeFallback(summary))
+                    } else if closed || !isStreaming {
+                        blocks.append(.unavailableWidget)
+                    }
+                } else {
+                    blocks.append(.code(code))
+                }
+                continue
+            }
+
+            if let heading = heading(in: trimmed) {
+                blocks.append(.heading(level: heading.level, text: heading.text))
+                index += 1
+                continue
+            }
+
+            if index + 1 < lines.count,
+               isTableSeparator(lines[index + 1]) {
+                let headers = tableCells(line)
+                index += 2
+                var rows: [[String]] = []
+                while index < lines.count,
+                      lines[index].contains("|"),
+                      !lines[index].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    rows.append(tableCells(lines[index]))
+                    index += 1
+                }
+                blocks.append(.table(headers: headers, rows: rows))
+                continue
+            }
+
+            if trimmed.hasPrefix(">") {
+                let quoteText = String(trimmed.dropFirst())
+                    .trimmingCharacters(in: .whitespaces)
+                if !quoteText.isEmpty {
+                    blocks.append(.quote(quoteText))
+                }
+                index += 1
+                continue
+            }
+
+            if let firstItem = listItem(in: trimmed) {
+                let isOrdered = firstItem.isOrdered
+                var items = [firstItem.text]
+                index += 1
+                while index < lines.count,
+                      let item = listItem(in: lines[index].trimmingCharacters(in: .whitespaces)),
+                      item.isOrdered == isOrdered {
+                    items.append(item.text)
+                    index += 1
+                }
+                blocks.append(.list(isOrdered: isOrdered, items: items))
+                continue
+            }
+
+            var paragraphLines = [trimmed]
+            index += 1
+            while index < lines.count, index != pendingIndex,
+                  !isBlockStart(lines, at: index) {
+                let nextLine = lines[index].trimmingCharacters(in: .whitespaces)
+                if nextLine.isEmpty { break }
+                paragraphLines.append(nextLine)
+                index += 1
+            }
+            blocks.append(.paragraph(paragraphLines.joined(separator: "\n")))
+        }
+
+        return blocks
+    }
+
+    private static func heading(in line: String) -> (level: Int, text: String)? {
+        let level = line.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(level) else { return nil }
+        let text = line.dropFirst(level).trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : (level, text)
+    }
+
+    private static func listItem(in line: String) -> (isOrdered: Bool, text: String)? {
+        if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+            return (false, String(line.dropFirst(2)))
+        }
+
+        guard let periodIndex = line.firstIndex(of: "."),
+              line[..<periodIndex].allSatisfy(\.isNumber),
+              line.index(after: periodIndex) < line.endIndex,
+              line[line.index(after: periodIndex)] == " " else {
+            return nil
+        }
+        return (true, String(line[line.index(periodIndex, offsetBy: 2)...]))
+    }
+
+    private static func isTableSeparator(_ line: String) -> Bool {
+        let cells = tableCells(line)
+        return !cells.isEmpty && cells.allSatisfy { cell in
+            let characters = cell.filter { !$0.isWhitespace }
+            return characters.contains("-") && characters.allSatisfy { $0 == "-" || $0 == ":" }
+        }
+    }
+
+    private static func tableCells(_ line: String) -> [String] {
+        var content = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        if content.hasPrefix("|") { content.removeFirst() }
+        if content.hasSuffix("|") { content.removeLast() }
+        return content.split(separator: "|", omittingEmptySubsequences: false).map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    private static func isBlockStart(_ lines: [String], at index: Int) -> Bool {
+        let line = lines[index].trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return true }
+        if ChatWidget.markdownFence(line) != nil || heading(in: line) != nil || line.hasPrefix(">") || listItem(in: line) != nil {
+            return true
+        }
+        return index + 1 < lines.count && isTableSeparator(lines[index + 1])
+    }
+}
+
+private struct ComposerView: View {
+    @Binding var draft: String
+    var isDraftFocused: FocusState<Bool>.Binding
+    let imageAttachments: [DraftImageAttachment]
+    let isBusy: Bool
+    let stopLabel: String
+    let onShowCapabilities: () -> Void
+    let onSend: () -> Void
+    let onStop: () -> Void
+    let onOpenCamera: () -> Void
+    let onAppendImage: (DraftImageAttachment) -> Void
+    let onImageImportError: (Error) -> Void
+    let onRemoveImage: (UUID) -> Void
+
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button(action: onShowCapabilities) {
+                HStack(spacing: 8) {
+                    Label("能力", systemImage: "sparkles")
+                        .foregroundStyle(.primary)
+                    Text("搜索 · 读网页 · 生图 · 视频")
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.footnote)
+                .frame(minHeight: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("对话能力")
+
+            if !imageAttachments.isEmpty {
+                DraftImageStrip(
+                    attachments: imageAttachments,
+                    onRemove: onRemoveImage
+                )
+            }
+
+            HStack(alignment: .bottom, spacing: 10) {
+                Button(action: onOpenCamera) {
+                    Image(systemName: "camera")
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .accessibilityLabel("拍照上传")
+
+                TextField("发消息…", text: $draft, axis: .vertical)
+                    .font(.system(size: 17))
+                    .lineLimit(1...5)
+                    .textFieldStyle(.plain)
+                    .focused(isDraftFocused)
+                    .disabled(isBusy)
+                    .padding(.vertical, 7)
+
+                PhotosPicker(
+                    selection: $selectedPhotoItems,
+                    maxSelectionCount: 8,
+                    matching: .images
+                ) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34, height: 34)
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusy)
+                .accessibilityLabel("从相册选择图片")
+                .onChange(of: selectedPhotoItems) { _, items in
+                    loadSelectedPhotos(items)
+                }
+
+                sendOrStopButton
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 23, style: .continuous)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.10), radius: 18, x: 0, y: 6)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 23, style: .continuous)
+                .stroke(Color(.separator).opacity(0.18), lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .background(.ultraThinMaterial)
+    }
+
+    @ViewBuilder
+    private var sendOrStopButton: some View {
+        if isBusy {
+            Button(action: onStop) {
+                Image(systemName: "stop.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.primary))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(stopLabel)
+        } else {
+            Button(action: onSend) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(canSend ? Color.primary : Color.secondary.opacity(0.35)))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .accessibilityLabel("发送")
+        }
+    }
+
+    private var canSend: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !imageAttachments.isEmpty
+    }
+
+    private func loadSelectedPhotos(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else {
+            return
+        }
+
+        Task {
+            defer {
+                selectedPhotoItems = []
+            }
+
+            for item in items {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else {
+                        throw ImageAttachmentError.invalidImage
+                    }
+                    onAppendImage(try ImageAttachmentStore.makeDraftAttachment(from: data))
+                } catch {
+                    onImageImportError(error)
+                }
+            }
+        }
+    }
+}
+
+private struct DraftImageStrip: View {
+    let attachments: [DraftImageAttachment]
+    let onRemove: (UUID) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(attachments) { attachment in
+                    ZStack(alignment: .topTrailing) {
+                        Image(uiImage: attachment.image)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 62, height: 62)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        Button {
+                            onRemove(attachment.id)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(.black.opacity(0.65)))
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 6, y: -6)
+                    }
+                    .padding(.top, 6)
+                    .padding(.trailing, 6)
+                }
+            }
+        }
+    }
+}
+
+struct MessageImageGrid: View {
+    let attachments: [PersistedMessageImageAttachment]
+
+    var body: some View {
+        if let attachment = attachments.first, attachments.count == 1 {
+            thumbnail(attachment)
+        } else {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.fixed(88), spacing: 6), count: gridColumnCount),
+                alignment: .leading,
+                spacing: 6
+            ) {
+                ForEach(attachments, id: \.id) { attachment in
+                    thumbnail(attachment)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func thumbnail(_ attachment: PersistedMessageImageAttachment) -> some View {
+        if let image = UIImage(contentsOfFile: attachment.resolvedFileURL.path) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 88, height: 88)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .accessibilityLabel("消息图片")
+        }
+    }
+
+    private var gridColumnCount: Int {
+        min(max(attachments.count, 1), 3)
+    }
+}

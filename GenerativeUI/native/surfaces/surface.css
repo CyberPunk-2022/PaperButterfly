@@ -1,0 +1,148 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  background: transparent;
+  margin: 0;
+  font:
+    16px/1.4 -apple-system,
+    BlinkMacSystemFont,
+    Roboto,
+    sans-serif;
+  color: var(--iui-ink);
+  overflow-x: hidden;
+}
+#root {
+  display: flow-root;
+  width: 100%;
+}
+section {
+  min-width: 0;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input[type="date"] {
+  border: 1px solid var(--iui-border-strong);
+  border-radius: 9px;
+  padding: 7px 12px;
+  background: var(--iui-surface);
+  min-height: 36px;
+}
+button:disabled {
+  opacity: 0.5;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+input[type="date"] {
+  display: block;
+  margin-top: 5px;
+}
+small {
+  display: block;
+  color: var(--iui-muted);
+}
+.clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 600;
+}
+.formula {
+  overflow-x: auto;
+  padding: 3px;
+}
+.interactive-frame,
+.video {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.video {
+  aspect-ratio: 16/9;
+  height: auto;
+}
+.poster {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  background: #212121;
+  color: white;
+}
+.poster img:not([src]) {
+  display: none;
+}
+.poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.62;
+}
+.poster span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-shadow: 0 1px 3px black;
+}
+.places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.places [aria-pressed="true"],
+.map-pin.active {
+  background: #205cab;
+  color: white;
+}
+.map-pin {
+  background: #fff;
+  color: #174983;
+  font-weight: bold;
+  border: 2px solid #376ac1;
+  border-radius: 50%;
+  text-align: center;
+  line-height: 24px;
+}
+.confetti {
+  position: relative;
+  overflow: hidden;
+  height: 56px;
+}
+.confetti i {
+  position: absolute;
+  width: 6px;
+  height: 10px;
+  animation: fall 1.6s ease-in infinite;
+}
+@keyframes fall {
+  from {
+    top: -20%;
+    transform: rotate(0deg);
+  }
+  to {
+    top: 110%;
+    transform: rotate(300deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .confetti i {
+    animation: none;
+    top: 45%;
+  }
+}
+[data-theme="dark"] {
+  --openui-text-neutral-primary: #ececf1;
+  --openui-text-neutral-secondary: #b1b2b7;
+  --openui-foreground: #25262a;
+}

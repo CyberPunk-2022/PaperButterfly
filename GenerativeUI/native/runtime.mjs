@@ -1,0 +1,776 @@
+import {
+  normalizeArguments,
+  normalizeLiterals,
+  cardFences,
+  completeStatements,
+} from "./syntax.mjs";
+import { actions, wireForms } from "./controls.mjs";
+import Color from "color";
+import { createParser, evaluateRoot, markReactive } from "@openuidev/lang-core";
+import { legacySummary } from "./historyText.ts";
+export { legacySummary };
+import { names, bindings, calls, chessNames, coachNames } from "./catalog.mjs";
+
+const schema = __OPENUI_SCHEMA__;
+const glyphs = __OPENUI_GLYPHS__;
+const parser = createParser(schema);
+const allowed = new Set([...names, ...calls, "Action"]);
+const reactive = {};
+markReactive(reactive);
+const components = Object.fromEntries(
+  names.map((name) => [
+    name,
+    {
+      props: { shape: bindings[name] ? { [bindings[name]]: reactive } : {} },
+    },
+  ]),
+);
+import { functions as generalFunctions } from "./upstream-functions/index.mjs";
+import { chessFunctions } from "./surfaces/upstream/chess/functions.ts";
+import { coachFunctions } from "./surfaces/upstream/coach/functions.ts";
+import {
+  stateValue,
+  validateSurface,
+  surfaceSummary,
+} from "./surface-contract.mjs";
+const functions = {
+  ...Object.fromEntries(
+    [...generalFunctions, ...chessFunctions, ...coachFunctions].map((f) => [
+      f.name,
+      f.fn,
+    ]),
+  ),
+  Range({ start, end, step = 1 }) {
+    const count = Math.max(0, Math.ceil((end - start) / step));
+    if (!Number.isFinite(count) || count > 64) throw Error("Range limit");
+    return Array.from({ length: count }, (_, i) => start + i * step);
+  },
+  Pow: ({ base, exponent }) => Math.pow(base, exponent),
+  Percent: ({ part, total }) => (total === 0 ? 0 : (100 * part) / total),
+  Plural: ({ n, word, plural }) =>
+    n + " " + (n === 1 ? word : (plural ?? word + "s")),
+  Format({ value, kind = "number", decimals, currency }) {
+    requireValue(Number.isFinite(value));
+    const money =
+      kind === "currency" || (kind === "compact" && currency != null);
+    const fraction =
+      decimals == null
+        ? kind === "currency"
+          ? 2
+          : kind === "number"
+            ? 2
+            : 1
+        : Math.max(0, Math.min(10, Math.trunc(decimals)));
+    const options = {
+      maximumFractionDigits: fraction,
+      minimumFractionDigits: kind === "currency" ? fraction : 0,
+    };
+    if (money)
+      Object.assign(options, {
+        style: "currency",
+        currency: /^[a-z]{3}$/i.test(currency ?? "")
+          ? currency.toUpperCase()
+          : "USD",
+      });
+    if (kind === "compact") options.notation = "compact";
+    return (
+      new Intl.NumberFormat("en-US", options).format(value) +
+      (kind === "percent" ? "%" : "")
+    );
+  },
+};
+const callable = Object.fromEntries(
+  Object.entries(functions).map(([k, fn]) => [
+    k,
+    { ...schema.functions[k], fn },
+  ]),
+);
+function requireValue(condition) {
+  if (!condition) throw Error("Unsupported card");
+}
+
+function withinProgramLimit(source) {
+  if (typeof source !== "string" || source.length > 8192) return false;
+  let bytes = 0;
+  for (const ch of source) {
+    const cp = ch.codePointAt(0);
+    bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+    if (bytes > 8192) return false;
+  }
+  return true;
+}
+
+// Bound expansion of named references before the upstream parser materializes them.
+function checkSource(source) {
+  const lines = source
+    .trim()
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  requireValue(
+    lines.length > 0 && lines.length <= 64 && /^root\s*=/.test(lines[0]),
+  );
+  const definitions = new Map();
+  let loops = 0;
+  for (const line of lines) {
+    const stripped = line.replace(/"(?:\\[^\r\n]|[^"\\\r\n])*"/g, '""');
+    const match = /^(\$?[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(stripped);
+    requireValue(
+      match &&
+        !definitions.has(match[1]) &&
+        !/[^ -\x7e]/.test(stripped) &&
+        !/\b(?:__proto__|constructor|prototype)\b/.test(line),
+    );
+    const expr = match[2],
+      stack = [];
+    requireValue(!/[^\w\s$@.,:?"()[\]{}+*/%!=<>-]/.test(expr.replace(/&&|\|\|/g, "")));
+    for (const char of expr) {
+      if ("([{".includes(char)) stack.push(char);
+      const close = ")]}".indexOf(char);
+      if (close >= 0) requireValue(stack.pop() === "([{"[close]);
+      requireValue(stack.length <= 20);
+    }
+    requireValue(!stack.length);
+    for (const [, at, name] of expr.matchAll(/(@?)([a-zA-Z_]\w*)\s*\(/g)) {
+      requireValue(
+        allowed.has(name) &&
+          (at === "@"
+            ? calls.includes(name)
+            : names.includes(name) || name === "Action"),
+      );
+      if (name === "Each") loops++;
+    }
+    definitions.set(match[1], expr);
+  }
+  requireValue(loops <= 1);
+  const visiting = new Set(),
+    sizes = new Map();
+  function size(name) {
+    if (sizes.has(name)) return sizes.get(name);
+    requireValue(!visiting.has(name));
+    visiting.add(name);
+    const expr = definitions.get(name);
+    let count = expr.length;
+    // A property (p.done) or object key (done: ...) is not a reference to a statement named done.
+    const refs = /\.\s*[A-Za-z_]\w*|[{,]\s*[A-Za-z_]\w*\s*(?=:)|(\$?[A-Za-z_]\w*)/g;
+    for (const [, word] of expr.matchAll(refs)) {
+      if (definitions.has(word)) count += size(word);
+      requireValue(count <= 48000);
+    }
+    visiting.delete(name);
+    sizes.set(name, count);
+    return count;
+  }
+  for (const name of definitions.keys()) size(name);
+}
+const colors = new Set([
+  "default",
+  "neutral",
+  "ink",
+  "faint",
+  "canvas",
+  "surface",
+  "purple",
+  "pink",
+  "chart1",
+  "chart2",
+  "chart3",
+  "chart4",
+  "chart5",
+  "chart6",
+  "muted",
+  "primary",
+  "success",
+  "warning",
+  "danger",
+  "info",
+]);
+function validateFields(shape, value) {
+  if (value == null || !shape) return;
+  if (shape.enum) requireValue(shape.enum.includes(value));
+  if (shape.type && !Array.isArray(shape.type)) {
+    if (shape.type === "array") requireValue(Array.isArray(value));
+    else requireValue(typeof value === shape.type);
+  }
+}
+function readable(value) {
+  if (value == null) return "";
+  if (Array.isArray(value)) return value.map(readable).join("");
+  if (typeof value !== "object") return String(value);
+  if (value.props) {
+    const p = value.props;
+    return readable(p.text ?? p.label ?? p.title ?? p.name ?? p.children ?? "");
+  }
+  return JSON.stringify(value);
+}
+// Attach presentation order to the evaluated tree, after validating the model's program.
+function planEntrance(root) {
+  const containers = new Set(["Col", "Row", "Grid", "Box", "Card", "Form"]);
+  const times = [];
+  let nextTime = 0;
+  let duration = 0;
+  let surfaces = 0;
+  const step = (characters = null) => {
+    const index = times.push(nextTime) - 1;
+    const length = characters == null ? 390 : characters * 20;
+    duration = Math.max(duration, nextTime + length);
+    nextTime += characters == null ? 115 : Math.max(115, length + 20);
+    return index;
+  };
+  const count = (text) => Array.from(String(text)).length;
+  const visit = (node, inVisualGroup = false) => {
+    const { name, props } = node;
+    if (name === "Spacer") return;
+    if (name === "Divider") {
+      node.entranceStep = Math.max(0, times.length - 1);
+      duration = Math.max(duration, (times[node.entranceStep] ?? 0) + 390);
+      return;
+    }
+    if (containers.has(name) && props.children?.length) {
+      const first = times.length;
+      for (const child of props.children) visit(child, inVisualGroup || name !== "Col");
+      if (name === "Card" || name === "Box") {
+        node.entranceDecoration = Math.min(first, Math.max(0, times.length - 1));
+        duration = Math.max(duration, (times[node.entranceDecoration] ?? 0) + 390);
+      }
+    } else if (!inVisualGroup && (name === "Title" || name === "Text") && typeof props.text === "string") {
+      node.entranceTyping = true;
+      node.entranceStep = step(count(props.text));
+    } else if (name === "Table" && props.rows.every((row) =>
+      row.every((cell) => typeof cell === "string" || typeof cell === "number"))) {
+      const steps = [];
+      node.entranceTextOffsets = [props.columns, ...props.rows].map((row) => {
+        let characters = 0;
+        const offsets = row.map((cell) => {
+          const offset = characters;
+          characters += count(cell);
+          return offset;
+        });
+        steps.push(step(characters));
+        return offsets;
+      });
+      [node.entranceHeader, ...node.entranceRows] = steps;
+    } else if (name === "List" || name === "Table") {
+      const rows = name === "List" ? props.items : props.rows;
+      if (name === "Table") node.entranceHeader = step();
+      let current;
+      node.entranceRows = rows.map((_, i) => {
+        if (i % 3 === 0) current = step();
+        return current;
+      });
+    } else {
+      node.entranceStep = step();
+      if (props.surfaceGroup) node.entranceSurface = surfaces++;
+    }
+  };
+  visit(root);
+  return { times: times.length ? times : [0], duration, surfaces };
+}
+
+export function run(input) {
+  try {
+    const request = JSON.parse(input);
+    if (Array.isArray(request.questions))
+      return JSON.stringify({ group: catalogGroup(request.questions) });
+    if (typeof request.completedText === "string")
+      return JSON.stringify({
+        text: closeCompletedFence(request.completedText),
+      });
+    const { program: source, changes = {}, legacy, repair = true } = request;
+    if (legacy) return JSON.stringify({ summary: legacySummary(source) });
+    requireValue(withinProgramLimit(source));
+    // Upstream accepts quoted Unicode keys. Preserve string literals verbatim.
+    const normalized = repair
+      ? normalizeLiterals(source)
+      : { source, fixes: [] };
+    requireValue(completeStatements(normalized.source));
+    const program = normalized.source.replace(
+      /"(?:\\[^\r\n]|[^"\\\r\n])*"|([,{])(\s*)([\p{L}_][\p{L}\p{N}_]*)(?=\s*:)/gu,
+      (token, prefix, space, key) =>
+        key && /[^\x00-\x7f]/.test(key)
+          ? prefix + space + JSON.stringify(key)
+          : token,
+    );
+    checkSource(program);
+    const fixes = new Set(normalized.fixes);
+    const parsed = parser.parse(
+      normalizeArguments(program, schema.$defs, repair ? fixes : null),
+    );
+    requireValue(
+      parsed.root &&
+        !parsed.meta.incomplete &&
+        !parsed.meta.errors.length &&
+        !parsed.meta.orphaned.length &&
+        !parsed.meta.unresolved.length &&
+        !parsed.queryStatements.length &&
+        !parsed.mutationStatements.length,
+    );
+    const state = { ...parsed.stateDeclarations };
+    for (const [name, value] of Object.entries(state)) {
+      requireValue(stateValue(value));
+      if (
+        Object.hasOwn(changes, name) &&
+        stateValue(changes[name]) &&
+        Array.isArray(value) === Array.isArray(changes[name]) &&
+        (typeof changes[name] === typeof value ||
+          changes[name] === null ||
+          value === null ||
+          (typeof value === "string" && typeof changes[name] === "number") ||
+          (typeof value === "number" && typeof changes[name] === "string"))
+      )
+        state[name] = changes[name];
+    }
+    const errors = [];
+    const ctx = {
+      getState: (k) => state[k],
+      resolveRef: () => undefined,
+      functions: callable,
+      actions: schema.actions,
+    };
+    const root = evaluateRoot(parsed, { library: { components }, errors, ctx });
+    requireValue(!errors.length);
+    const summary = [],
+      limit = { nodes: 0 },
+      rendered = new WeakSet();
+    function clean(value, depth = 0) {
+      requireValue(depth < 34);
+      if (typeof value === "number")
+        requireValue(Number.isFinite(value) && Math.abs(value) <= 1e15);
+      if (typeof value === "string") requireValue(value.length <= 4096);
+      if (!value || typeof value !== "object") return value;
+      if (Array.isArray(value)) {
+        requireValue(value.length <= 128);
+        return value.map((it) => clean(it, depth + 1));
+      }
+      if (value.type !== "element") {
+        requireValue(
+          !value.k && !value.__reactive && Object.keys(value).length <= 32,
+        );
+        return Object.fromEntries(
+          Object.entries(value).map(([k, v]) => [k, clean(v, depth + 1)]),
+        );
+      }
+      const name = value.typeName,
+        shape = schema.$defs[name];
+      requireValue(names.includes(name) && ++limit.nodes <= 160);
+      const props = {},
+        raw = value.props;
+      for (const key of shape.required ?? []) requireValue(raw[key] != null);
+      for (const [key, v] of Object.entries(raw)) {
+        requireValue(Object.hasOwn(shape.properties, key));
+        if (v == null) continue;
+        if (key === bindings[name]) {
+          requireValue(
+            v?.__reactive === "assign" && Object.hasOwn(state, v.target),
+          );
+          const bound = state[v.target];
+          const type =
+            name === "Checkbox"
+              ? "boolean"
+              : ["Slider", "Timer"].includes(name)
+                ? "number"
+                : "string";
+          requireValue(
+            name === "ChessBoard" || name === "XiangqiBoard"
+              ? Array.isArray(bound) &&
+                  bound.every((m) => typeof m === "string" && m.length <= 256)
+              : name === "Input"
+                ? bound == null || ["number", "string"].includes(typeof bound)
+                : typeof bound === type,
+          );
+          props.binding = v.target;
+          if (
+            name === "Input" &&
+            !raw.type &&
+            typeof parsed.stateDeclarations[v.target] === "number"
+          )
+            props.type = "number";
+          props[key] = clean(bound, depth + 1);
+        } else if (key === "action") {
+          props.plan = actions(
+            v,
+            raw.label,
+            parsed.stateDeclarations,
+            state,
+            ctx,
+          );
+        } else {
+          validateFields(shape.properties[key], v);
+          props[key] = clean(v, depth + 1);
+        }
+      }
+      validateSurface(name, props, requireValue);
+      const surface =
+        name === "XiangqiBoard"
+          ? "xiangqi"
+          : chessNames.includes(name)
+            ? "chess"
+            : coachNames.includes(name)
+              ? "coach"
+              : name === "Math"
+                ? "math"
+                : ["Map", "MapMarker"].includes(name)
+                  ? "map"
+                  : [
+                        "Svg",
+                        "Circle",
+                        "Ellipse",
+                        "Rect",
+                        "Line",
+                        "Path",
+                        "Polyline",
+                        "Polygon",
+                        "SvgText",
+                        "G",
+                        "HtmlView",
+                        "DatePicker",
+                        "Timer",
+                        "YouTube",
+                        "Celebration",
+                      ].includes(name)
+                    ? "general"
+                    : null;
+      if (surface) props.surfaceGroup = surface;
+      if (props.background) {
+        const token = {
+          neutral: "#85878b",
+          muted: "#737983",
+          faint: "#979aa1",
+          chart1: "#4387c5",
+          chart2: "#419585",
+          chart3: "#9366b7",
+          chart4: "#ca833d",
+          chart5: "#c36681",
+          chart6: "#529cab",
+          surface: "#84909d24",
+          ink: "#59636e",
+          primary: "#3579bb",
+          info: "#478dc4",
+          danger: "#be5362",
+          success: "#4d906e",
+          warning: "#b88635",
+          purple: "#916ab7",
+          pink: "#c07198",
+        };
+        try {
+          props.bgRGBA = Color(token[props.background] ?? props.background)
+            .rgb()
+            .array();
+        } catch {}
+      }
+      const extra = surfaceSummary(name, props);
+      if (extra) summary.push(extra);
+      const displayable = (item) =>
+        typeof item === "string" || rendered.has(item);
+      if (props.children)
+        requireValue(
+          Array.isArray(props.children) &&
+            props.children.every((item) => rendered.has(item)),
+        );
+      if (name === "List") requireValue(props.items.every(displayable));
+      if (["Popover", "Flashcard"].includes(name)) {
+        for (const key of name === "Popover"
+          ? ["trigger", "content"]
+          : ["front", "back"])
+          requireValue(
+            typeof props[key] === "string" ||
+              (Array.isArray(props[key]) && props[key].every(displayable)),
+          );
+      }
+      if (["Select", "SegmentedControl", "RadioGroup"].includes(name)) {
+        requireValue(
+          props.options.length > 0 &&
+            props.options.every(
+              (option) =>
+                typeof option === "string" ||
+                (typeof option?.value === "string" &&
+                  typeof option.label === "string"),
+            ),
+        );
+      }
+      if (name === "Button" && !props.plan)
+        props.plan = actions(
+          null,
+          props.label,
+          parsed.stateDeclarations,
+          state,
+          ctx,
+        );
+      if (name === "Text" && Array.isArray(props.text))
+        props.text = props.text.flat();
+      if (name === "Text")
+        requireValue(
+          typeof props.text === "string" ||
+            (Array.isArray(props.text) && props.text.every(displayable)),
+        );
+      if (name === "Slider")
+        requireValue(
+          [props.min, props.max, props.value].every(Number.isFinite) &&
+            props.max > props.min &&
+            props.value >= props.min &&
+            props.value <= props.max &&
+            (props.step ?? 1) > 0 &&
+            (props.step ?? 1) <= props.max - props.min &&
+            (props.max - props.min) / (props.step ?? 1) <= 1000,
+        );
+      if (name === "Slider" && props.marks)
+        requireValue(
+          props.marks.every(
+            (mark) =>
+              mark &&
+              Number.isFinite(mark.value) &&
+              mark.value >= props.min &&
+              mark.value <= props.max &&
+              typeof mark.label === "string",
+          ),
+        );
+      if (name === "Table") {
+        requireValue(
+          props.columns.length > 0 &&
+            props.columns.length <= 12 &&
+            props.columns.every((c) => typeof c === "string") &&
+            props.rows.every((row) => Array.isArray(row)),
+        );
+        props.rows = props.rows.map((row) =>
+          row.map((cell) =>
+            cell == null
+              ? ""
+              : typeof cell === "boolean"
+                ? String(cell)
+                : typeof cell === "object" && !rendered.has(cell)
+                  ? JSON.stringify(cell)
+                  : cell,
+          ),
+        );
+      }
+      if (name === "Chart") {
+        requireValue(
+          props.data.every(
+            (row) =>
+              row &&
+              !Array.isArray(row) &&
+              typeof row === "object" &&
+              Object.values(row).every((v) =>
+                ["number", "string"].includes(typeof v),
+              ),
+          ),
+        );
+        requireValue(
+          ["line", "bar", "area", "pie", "donut", "scatter"].includes(
+            props.type,
+          ) &&
+            props.data.length &&
+            props.data.length <= 64,
+        );
+        props.x ??=
+          Object.keys(props.data[0]).find(
+            (k) => typeof props.data[0][k] === "string",
+          ) ?? Object.keys(props.data[0])[0];
+        if (!props.series?.length)
+          props.series = Object.keys(props.data[0]).filter(
+            (k) => k !== props.x && typeof props.data[0][k] === "number",
+          );
+        requireValue(
+          Array.isArray(props.series) &&
+            props.series.every((k) => typeof k === "string") &&
+            new Set(props.series).size === props.series.length &&
+            props.series.length > 0 &&
+            props.series.length <= 4 &&
+            props.data.every(
+              (r) =>
+                r[props.x] != null &&
+                props.series.every((k) => Number.isFinite(r[k])),
+            ),
+        );
+      }
+      if (props.type === "scatter" && name === "Chart")
+        requireValue(
+          props.data.every((r) => Number.isFinite(Number(r[props.x]))),
+        );
+      if (props.color && !colors.has(props.color)) {
+        try {
+          const ink = Color(props.color).rgb();
+          props.rgba = ink.array();
+          const onDark = Color("#202124"),
+            onLight = Color("#f7f7f7");
+          for (const [key, background, target] of [
+            ["darkInk", onDark, Color("white")],
+            ["lightInk", onLight, Color("black")],
+          ]) {
+            let foreground = ink;
+            for (
+              let i = 0;
+              i < 16 && foreground.contrast(background) < 4.5;
+              i++
+            )
+              foreground = foreground.mix(target, 0.15);
+            props[key] = foreground.rgb().array();
+          }
+        } catch {
+          /* Use the platform's foreground for an unknown color. */
+        }
+      }
+      if (name === "Icon" || props.icon) {
+        const key = String(name === "Icon" ? props.name : props.icon)
+          .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+          .toLowerCase();
+        props.glyph = glyphs[key] || glyphs["circle-help"] || "ⓘ";
+      }
+      if (name === "ListItem" && props.marker)
+        props.markerGlyph = glyphs[props.marker] ?? "";
+      if (props.text || props.title || props.label || props.code)
+        summary.push(
+          readable(props.text ?? props.title ?? props.label ?? props.code),
+        );
+      if (name === "Chart")
+        summary.push(
+          ...props.data.map((r) =>
+            [r[props.x], ...props.series.map((k) => k + " " + r[k])].join(
+              " · ",
+            ),
+          ),
+        );
+      if (name === "Table")
+        summary.push(
+          props.columns.join(" · "),
+          ...props.rows.map((row) => row.map(readable).join(" · ")),
+        );
+      if (name === "Slider")
+        summary.push(String(props.value) + (props.unit ?? ""));
+      if (name === "Popover" || name === "Flashcard") {
+        for (const key of ["trigger", "content", "front", "back"])
+          if (typeof props[key] === "string") summary.push(props[key]);
+      }
+      if (name === "List")
+        summary.push(...props.items.filter((item) => typeof item === "string"));
+      if (name === "Checkbox")
+        summary.push(props.checked ? "已选中" : "未选中");
+      if (
+        [
+          "Select",
+          "RadioGroup",
+          "SegmentedControl",
+          "Input",
+          "TextArea",
+        ].includes(name) &&
+        props.value
+      )
+        summary.push(props.value);
+      const node = { name, props };
+      rendered.add(node);
+      return node;
+    }
+    const tree = clean(root);
+    wireForms(tree, parsed.stateDeclarations);
+    const entrance = planEntrance(tree);
+    const children = tree.props.children ?? [];
+    const title = children.find((n) => n?.name === "Title")?.props.text;
+    const description = children.find((n) => n?.name === "Text")?.props.text;
+    const table = children.find(
+      (n) =>
+        n?.name === "Table" &&
+        n.props.columns[0] === "人物资料" &&
+        n.props.columns.length === 2,
+    );
+    let portraitSubject;
+    if (
+      typeof title === "string" &&
+      typeof description === "string" &&
+      table &&
+      table.props.rows.length <= 8
+    ) {
+      const rows = table.props.rows.map(([label, value]) => ({
+        label: String(label),
+        value: String(value),
+      }));
+      const aliases = rows
+        .filter((row) => ["外文名", "原名", "英文名"].includes(row.label))
+        .map((row) => row.value)
+        .slice(0, 3);
+      portraitSubject = {
+        title,
+        summary: description,
+        rows,
+        portrait: aliases.length
+          ? { query: aliases[0] + " 人物图片", aliases }
+          : null,
+      };
+    }
+    return JSON.stringify({
+      tree,
+      entrance,
+      repairs: [...fixes],
+      portraitSubject,
+      summary: summary.join("\n").slice(0, 4096) || "界面卡片",
+    });
+  } catch {
+    return "null";
+  }
+}
+
+// Called only after the provider reports a normal stop. Never invent missing DSL tokens.
+export function canRecoverProgram(program) {
+  if (!withinProgramLimit(program)) return false;
+  const result = JSON.parse(run(JSON.stringify({ program })));
+  return result != null && result.summary !== "界面卡片";
+}
+export function closeCompletedFence(text) {
+  if (
+    typeof text !== "string" ||
+    text.length > 262144 ||
+    !text.includes("```openui-lang")
+  )
+    return text;
+  const cards = cardFences(text),
+    last = cards.at(-1);
+  if (
+    !last ||
+    last.closed ||
+    cards.length > 8 ||
+    !last.body.trim() ||
+    !canRecoverProgram(last.body)
+  )
+    return text;
+  return text + (text.endsWith("\n") ? "" : "\n") + "```";
+}
+export { cardFences };
+
+export function catalogGroup(questions) {
+  function explicitDomain(text) {
+    if (/chinese chess/i.test(text)) return "xiangqi";
+    if (
+      /国际象棋|國際象棋|西洋棋|西洋象棋|\bchess\b|checkmate|sicilian|西西里防御|王翼弃兵/i.test(
+        text,
+      )
+    )
+      return "chess";
+    if (
+      /中[国國]象[棋碁]|中式象棋|中国棋谱|xiangqi|chinese chess|当头炮|當頭炮|屏风马|屏風馬|顺手炮|顺炮|列炮|飞相局|仙人指路|楚河汉界|双车错|雙車錯|困毙|困斃|蹩马腿|塞象眼|将帅照面|将帅对面|[炮砲车車马馬兵卒相象仕士帅帥将將][一二三四五六七八九1-9１-９][平进進退][一二三四五六七八九1-9１-９]/i.test(
+        text,
+      )
+    )
+      return "xiangqi";
+    if (/象棋|象碁/i.test(text)) return "xiangqi";
+    if (
+      /皇室战争|部落冲突[：:]?皇室|圣水|野猪骑士|clash royale|hog cycle|elixir/i.test(
+        text,
+      )
+    )
+      return "coach";
+    return null;
+  }
+  const [current = "", ...history] = questions;
+  const explicit = explicitDomain(current);
+  if (explicit) return explicit;
+  const score = /棋谱|棋譜|开局库/.test(current);
+  if (
+    score ||
+    /^(?:继续|再|那|这|换|走|下一|帮我换|重新|重来|what about|again|continue|next|swap|play)/i.test(
+      current.trim(),
+    )
+  ) {
+    const previous = history.map(explicitDomain).find(Boolean);
+    if (previous) return previous;
+  }
+  return score ? "chess" : "";
+}

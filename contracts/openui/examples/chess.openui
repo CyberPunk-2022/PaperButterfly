@@ -1,0 +1,2 @@
+root = Col([ChessBoard($moves, null, "free", "white"), MoveList(["e4","e5"]), PositionSummary(["e4","e5"], null, "white"), EvalBar(0.4, "White"), ChessPiece("wN", "lg")])
+$moves = ["e4","e5"]

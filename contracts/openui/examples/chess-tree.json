@@ -1,0 +1,52 @@
+{
+  "name": "Col",
+  "props": {
+    "children": [
+      {
+        "name": "ChessBoard",
+        "props": {
+          "moves": {
+            "state": "$moves"
+          },
+          "fen": null,
+          "mode": "free",
+          "side": "white"
+        }
+      },
+      {
+        "name": "MoveList",
+        "props": {
+          "moves": [
+            "e4",
+            "e5"
+          ]
+        }
+      },
+      {
+        "name": "PositionSummary",
+        "props": {
+          "moves": [
+            "e4",
+            "e5"
+          ],
+          "fen": null,
+          "side": "white"
+        }
+      },
+      {
+        "name": "EvalBar",
+        "props": {
+          "value": 0.4,
+          "label": "White"
+        }
+      },
+      {
+        "name": "ChessPiece",
+        "props": {
+          "piece": "wN",
+          "size": "lg"
+        }
+      }
+    ]
+  }
+}
