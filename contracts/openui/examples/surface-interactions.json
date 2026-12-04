@@ -37,7 +37,7 @@
   {
     "name": "竞技场下牌",
     "program": "root = Col([Arena([\"Hog Rider\",\"Ice Golem\",\"Musketeer\",\"Cannon\",\"Fireball\",\"The Log\",\"Skeletons\",\"Ice Spirit\"])])",
-    "ready": "document.querySelector('canvas')?.width>50",
+    "ready": "parseFloat(document.querySelector('canvas')?.style.width)>50",
     "action": "const c=document.querySelector('canvas'),r=c.getBoundingClientRect();const fire=(type,x,y)=>c.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:1,clientX:r.x+x*r.width/360,clientY:r.y+y*r.height/808}));fire('pointerdown',75,752);fire('pointerup',75,752);fire('pointerdown',84,520);fire('pointerup',84,520);",
     "after": "document.querySelector('canvas')?.getAttribute('aria-label')?.includes('deployed')===true"
   },
