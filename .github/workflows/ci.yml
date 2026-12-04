@@ -100,8 +100,10 @@ jobs:
 
   ios:
     name: iOS
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -120,8 +122,8 @@ jobs:
       - name: Build iOS app and run app unit tests
         run: |
           simulator=$(xcrun simctl list devices available --json | jq -er '
-            [.devices | to_entries | reverse[] | select(.key | contains("SimRuntime.iOS-"))
-              | .value[] | select(.isAvailable and (.name | startswith("iPhone ")))][0].udid')
+            .devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
+              | map(select(.isAvailable and .name == "iPhone 17")) | first | .udid')
           xcrun simctl bootstatus "$simulator" -b
           xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly \
             -destination "platform=iOS Simulator,id=$simulator" \
