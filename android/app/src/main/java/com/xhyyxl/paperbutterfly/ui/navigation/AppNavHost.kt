@@ -79,6 +79,7 @@ import com.xhyyxl.paperbutterfly.ui.settings.ModelManagementScreen
 import com.xhyyxl.paperbutterfly.ui.settings.ProviderEditScreen
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterChatsScreen
 import com.xhyyxl.paperbutterfly.ui.settings.SettingsScreen
+import com.xhyyxl.paperbutterfly.updates.UpdateViewModel
 
 internal val LocalTabBarPadding = staticCompositionLocalOf { 0.dp }
 
@@ -94,7 +95,7 @@ private enum class AppTab(
 }
 
 @Composable
-fun AppNavHost(navController: NavHostController = rememberNavController()) {
+internal fun AppNavHost(updates: UpdateViewModel, navController: NavHostController = rememberNavController()) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val selectedTab = AppTab.entries.firstOrNull { tab ->
         backStackEntry?.destination?.hierarchy?.any { destination -> destination.route == tab.route } == true
@@ -121,7 +122,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     ) {
         CompositionLocalProvider(LocalTabBarPadding provides tabPadding) {
-            AppDestinations(navController)
+            AppDestinations(navController, updates)
         }
         if (showTabs) {
             AppTabBar(
@@ -193,7 +194,7 @@ private fun AppTabBar(
 }
 
 @Composable
-private fun AppDestinations(navController: NavHostController) {
+private fun AppDestinations(navController: NavHostController, updates: UpdateViewModel) {
     val editorDialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
     NavHost(
@@ -263,7 +264,8 @@ private fun AppDestinations(navController: NavHostController) {
                 SettingsScreen(
                     onAddProvider = { navController.navigate(Routes.providerEdit()) },
                     onEditProvider = { providerId -> navController.navigate(Routes.providerEdit(providerId)) },
-                    onOpenModels = { navController.navigate(Routes.MODEL_MANAGEMENT) }
+                    onOpenModels = { navController.navigate(Routes.MODEL_MANAGEMENT) },
+                    updates = updates
                 )
             }
 

@@ -14,7 +14,7 @@ PaperButterfly is a native AI client for personal use on iOS and Android. Instal
 
 ## Quick start
 
-You can currently [build from source](#build-from-source) and install the app on a device. The minimum versions are iOS 18 and Android 8.0 (API 26). The app interface currently uses Simplified Chinese. The steps below include the labels to look for.
+Download the signed Android APK from [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) or the [GitCode project](https://gitcode.com/CyberPunk-2022/PaperButterfly). For iOS, [build from source](#build-from-source) and install the app on a device. The minimum versions are iOS 18 and Android 8.0 (API 26). The app interface currently uses Simplified Chinese. The steps below include the labels to look for.
 
 1. Open **Settings → Add provider** (**设置 → 添加服务商**). Choose a preset or enter a custom Base URL, then supply the API key issued by your provider.
 2. Tap **Test connection and fetch models** (**测试连接并获取模型**) and select a chat model. If your provider does not expose a model list, enter the model ID manually.
@@ -124,7 +124,7 @@ The app icon source is [`Tools/PaperButterflyIcon.svg`](Tools/PaperButterflyIcon
 
 ## Release plans
 
-The Android distribution plan uses **GitHub Releases and GitCode Releases**, with the same signed APK and release notes on both platforms. In-app checks against repository releases, update prompts, and the two-repository publishing workflow are planned. Building from source is the current installation path.
+Android releases use **GitHub Releases and GitCode Releases**, with the same signed APK and release notes on both platforms. The app checks both repositories and can download a newer APK for confirmation in the Android installer. To check manually, open **Settings → App version → Check for updates** (**设置 → 应用版本 → 检查更新**). [Android updates and release assets](docs/features/F_15_android-app-updates.md)
 
 Product priorities include context handling in long conversations, reusing images between search and creation, and recovering task state after a network interruption or restart. [Product and development plan](docs/PRODUCT_PLAN.md)
 

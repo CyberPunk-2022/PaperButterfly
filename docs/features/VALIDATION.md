@@ -627,3 +627,9 @@ iOS 独立缩略图布局测试在 360 pt 的可用宽度下测得单图占 88 p
 2026-12-04。iPhone 17 模拟器从角色列表创建角色，填写两项并保存，结束 App 后重新进入编辑器读回原文。iOS 应用测试 28 项通过，覆盖清除选填项、更新已打开会话的系统提示、历史消息保留与旧库读取，另有两项角色界面用例通过。Android Debug 构建、116 项 JVM 单测和 Android 16 模拟器上的 12 项编辑、发送与数据库仪器测试通过。模拟器已有的 Room 5 数据库覆盖安装后升到 Room 7，原有角色仍可读，两个新增列均为空。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [iOS 界面](../../PaperButterflyUITests/CharacterChatsTests.swift) · [Android 界面](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterEditorTest.kt) · [Android 发送](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt)
 
 双端模拟器各从正式发送逻辑向 DeepSeek Flash 发出一条测试消息。测试转发器核对出站系统消息包含行为准则、发展大纲、括号内第一人称规则及开场白，首条对话历史为用户发言，组件指令未进入请求。两次实际请求均返回 HTTP 200，客户端落库的答复都包含准则指定的「星灯」及大纲指定的「银钥匙」，括号内动作都采用省略主语的写法。本次未覆盖实体设备。
+
+## Android 应用内更新
+
+2026-12-04。在独立 Android 16 模拟器安装测试签名的 1.0.0，使用两仓格式的本地发行版响应提供同证书的 1.0.1。首帧后自动弹出版本和更新说明。点「稍后」并重开时未重复提示，设置内手动检查能重新弹出。GitHub 测试下载返回 503 后，App 从 GitCode 测试地址下载同 SHA-256 的安装包。首次安装打开该应用的系统授权页，返回后在 Android 安装器确认更新。安装后包管理器显示 1.0.1，数据库和正常对话界面均读回旧消息。[模拟器完整流程](../reviews/evidence/ANDROID_APP_UPDATES_2026-12-04.webp)
+
+当前正式签名的 1.0.0 首发候选包完成签名和 APK 对齐检查，并在同一独立模拟器全新安装。用正式的 GitHub、GitCode 接口从设置检查，两仓均无已发布版本，App 显示当前已是最新可用版本。Android Debug、Release 构建和 123 项 JVM 测试通过，包含 7 项更新测试。发布工具从 APK 生成版本信息及 SHA-256，并拒绝调试 APK。两仓公开 Release 的真实下载和不同厂商实体机的安装确认留待发布验证。[特性档案](F_15_android-app-updates.md)

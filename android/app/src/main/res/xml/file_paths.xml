@@ -3,4 +3,5 @@
     <!-- 相机拍摄的临时文件（读取后会删除） -->
     <cache-path name="camera" path="camera/" />
     <cache-path name="shared_images" path="shared-images/" />
+    <cache-path name="updates" path="updates/" />
 </paths>

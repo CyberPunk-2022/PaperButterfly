@@ -81,19 +81,22 @@ import kotlinx.coroutines.CancellationException
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
 import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import com.xhyyxl.paperbutterfly.ui.theme.ServerRackIcon
+import com.xhyyxl.paperbutterfly.updates.UpdateViewModel
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     onAddProvider: () -> Unit,
     onEditProvider: (String) -> Unit,
-    onOpenModels: () -> Unit
+    onOpenModels: () -> Unit,
+    updates: UpdateViewModel
 ) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
     val providers by viewModel.providers.collectAsState()
     val models by viewModel.models.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+    val update by updates.state.collectAsState()
     val modelsByProvider = remember(models) { models.groupBy { it.providerId } }
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboard = LocalClipboardManager.current
@@ -106,6 +109,11 @@ fun SettingsScreen(
     var hasBochaKey by remember { mutableStateOf(false) }
     var mediaEditor by remember { mutableStateOf<CreatedMedia.Kind?>(null) }
     LaunchedEffect(viewModel) { hasBochaKey = viewModel.hasBochaKey() }
+    LaunchedEffect(update.feedback) {
+        val message = update.feedback ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message)
+        updates.clearFeedback()
+    }
 
     fun showSnackbar(message: String) {
         scope.launch { snackbarHostState.showSnackbar(message) }
@@ -237,6 +245,13 @@ fun SettingsScreen(
         }
         SettingsGroup("说明") {
             SettingsNote("可为同一个服务商保存多个模型；对话中可随时切换主模型，历史消息保留原模型标识。")
+        }
+        SettingsGroup("应用版本") {
+            SettingsNote("纸蝴蝶 ${updates.versionName}")
+            TextButton(
+                onClick = { updates.check(manual = true) },
+                enabled = !update.checking && update.prompt == null
+            ) { Text(if (update.checking) "正在检查…" else "检查更新") }
         }
     }
 

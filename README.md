@@ -14,7 +14,7 @@
 
 ## 快速开始
 
-目前可以[从源码构建](#从源码构建)并安装到设备。iOS 需要 iOS 18 或更新版本，Android 需要 Android 8.0（API 26）或更新版本。
+Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) 或 [GitCode 项目发行版](https://gitcode.com/CyberPunk-2022/PaperButterfly) 下载签名 APK。iOS 用户可以[从源码构建](#从源码构建)并安装到设备。iOS 需要 iOS 18 或更新版本，Android 需要 Android 8.0（API 26）或更新版本。
 
 1. 打开 **设置 → 添加服务商**，选一个预设或使用自定义 Base URL，填写服务商提供的 API Key。
 2. 点 **测试连接并获取模型**，从列表选择聊天模型。服务商未开放模型列表时，可以手动填入模型 ID。
@@ -124,7 +124,7 @@ iOS 应用测试可从 Xcode 的 **Product → Test** 运行。涉及模型、�
 
 ## 发布计划
 
-Android 计划通过 **GitHub Releases 和 GitCode Releases** 分发。同一版本会使用同一份签名 APK 和更新说明。App 内检查更新、提示新版本和双仓自动发布仍在规划中。现阶段可以从源码构建。
+Android 在 **GitHub Releases 和 GitCode Releases** 分发同一份签名 APK 和更新说明。App 已接入两仓的更新检查和下载。用户也可以打开「设置 → 应用版本 → 检查更新」，在 Android 系统界面确认安装。 [Android 更新与发版附件](docs/features/F_15_android-app-updates.md)
 
 产品开发优先处理长对话的上下文、搜索图片到继续创作时的素材复用，以及断网或重启后的任务状态。[产品与开发计划](docs/PRODUCT_PLAN.md)
 
