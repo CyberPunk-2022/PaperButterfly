@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      build_android_candidate:
+        description: Build an unsigned Android release candidate
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  OPENUI_TELEMETRY_DISABLED: '1'
+
+jobs:
+  openui:
+    name: OpenUI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: npm ci
+      - name: Install Android SDK components
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Build debug APK and run JVM tests
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+        working-directory: android
+      - name: Build unsigned release APK
+        if: github.ref_type == 'tag' || inputs.build_android_candidate
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Check tagged APK version
+        if: github.ref_type == 'tag'
+        run: |
+          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk)
+          version=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" <<< "$badging")
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match APK versionName $version"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref_type == 'tag' || inputs.build_android_candidate
+        with:
+          name: android-release-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
+  ios:
+    name: iOS
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Test Swift package
+        run: swift test --package-path Packages/PaperButterflyCore
+      - name: Build iOS app and run app unit tests
+        run: |
+          simulator=$(xcrun simctl list devices available --json | jq -er '
+            [.devices | to_entries | reverse[] | select(.key | contains("SimRuntime.iOS-"))
+              | .value[] | select(.isAvailable and (.name | startswith("iPhone ")))][0].udid')
+          xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            -only-testing:PaperButterflyTests -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO test
