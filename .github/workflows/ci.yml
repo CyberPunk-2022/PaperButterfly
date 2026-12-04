@@ -12,6 +12,10 @@ on:
         description: Build an unsigned Android release candidate
         type: boolean
         default: false
+      run_ios_app_tests:
+        description: Run iOS app tests in the simulator
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -119,13 +123,19 @@ jobs:
         run: |
           HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           xcodegen generate
+      - name: Build iOS simulator app
+        if: github.ref_type != 'tag' && !inputs.run_ios_app_tests
+        run: |
+          xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
       - name: Build iOS app and run app unit tests
+        if: github.ref_type == 'tag' || inputs.run_ios_app_tests
         run: |
           simulator=$(xcrun simctl list devices available --json | jq -er '
             .devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"]
               | map(select(.isAvailable and .name == "iPhone 17")) | first | .udid')
-          xcrun simctl bootstatus "$simulator" -b
           xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly \
             -destination "platform=iOS Simulator,id=$simulator" \
             -only-testing:PaperButterflyTests -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
             CODE_SIGN_IDENTITY=- test

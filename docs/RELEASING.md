@@ -1,6 +1,6 @@
 # CI 与 Android 双仓发布
 
-GitHub 是主仓。推送 `main`、向 `main` 提交 PR 或推送正式版本标签时，[CI](https://github.com/CyberPunk-2022/PaperButterfly/actions/workflows/ci.yml) 会运行 OpenUI 类型检查与测试、Android JVM 单测与调试构建、Swift 包测试以及 iOS 模拟器上的 App 单测。需要单独试跑未签名 Android Release 构建时，可手动运行工作流并勾选 **Build an unsigned Android release candidate**。
+GitHub 是主仓。推送 `main`、向 `main` 提交 PR 或推送正式版本标签时，[CI](https://github.com/CyberPunk-2022/PaperButterfly/actions/workflows/ci.yml) 会运行 OpenUI 类型检查与测试、Android JVM 单测与调试构建、Swift 包测试和 iOS 模拟器 App 构建。正式标签还会在 iPhone 17 模拟器上跑完整 App 单测。模拟器测试失败时会重试该用例一次。手动运行工作流时，可按需勾选 **Build an unsigned Android release candidate** 或 **Run iOS app tests in the simulator**。
 
 正式标签会生成未签名 APK。维护者在发布 Mac 上确认发版，使用原签名证书生成可安装的 APK，再用同一套附件发布到 GitHub 和 GitCode。贡献者的 PR 及云端 CI 使用只读仓库令牌。发布密钥文件和密码由发布 Mac 保管。
 
@@ -33,4 +33,4 @@ GitHub 是主仓。推送 `main`、向 `main` 提交 PR 或推送正式版本标
 
 上传中断后从同一目录重跑发布命令。脚本会保留已经校验一致的附件，遇到同名异内容的文件时会停下。两家平台分别更新发行状态，发布命令可能在其中一家已成功后中断，可以用原文件继续完成。安卓更新发现规则见 [F_15 Android 应用内更新](features/F_15_android-app-updates.md)。
 
-iOS 模拟器在 CI 上构建和运行单测。iOS 安装包走 Xcode 的归档和 Apple 分发流程。
+iOS 安装包走 Xcode 的归档和 Apple 分发流程。
