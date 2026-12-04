@@ -16,7 +16,9 @@ App 按 Android 的 `versionCode` 选择能在当前系统安装的较新版本�
 
 ## 准备发布附件
 
-在项目根目录执行下面的命令，将路径换成正式签名的安装包。脚本从 APK 读取版本和最低系统版本并计算 SHA-256。
+日常发版从标签触发的 CI 构建开始。维护者在发布 Mac 签名后，由脚本向双仓投递同一套附件和发行说明。[CI 与双仓发布步骤](../RELEASING.md)
+
+已有正式签名安装包时，也能单独生成两份更新附件。在项目根目录执行下面的命令，将路径换成正式签名的 APK。
 
 ```bash
 python3 Tools/prepare_android_update.py /path/to/PaperButterfly-1.0.0-android.apk \

@@ -126,6 +126,8 @@ iOS 应用测试可从 Xcode 的 **Product → Test** 运行。涉及模型、�
 
 Android 在 **GitHub Releases 和 GitCode Releases** 分发同一份签名 APK 和更新说明。App 已接入两仓的更新检查和下载。用户也可以打开「设置 → 应用版本 → 检查更新」，在 Android 系统界面确认安装。 [Android 更新与发版附件](docs/features/F_15_android-app-updates.md)
 
+GitHub Actions 在 PR 和主分支推送时检查 iOS、Android 和 OpenUI。正式标签会构建待签名的 Android APK，维护者在发布 Mac 上签名，再发布到双仓。[CI 与双仓发布步骤](docs/RELEASING.md)
+
 产品开发优先处理长对话的上下文、搜索图片到继续创作时的素材复用，以及断网或重启后的任务状态。[产品与开发计划](docs/PRODUCT_PLAN.md)
 
 ## 参与社区

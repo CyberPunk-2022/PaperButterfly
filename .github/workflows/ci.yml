@@ -59,7 +59,19 @@ jobs:
           cache: gradle
       - run: npm ci
       - name: Install Android SDK components
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$sdkmanager" ]]; then
+            tools="$RUNNER_TEMP/android-cli"
+            archive="$RUNNER_TEMP/android-cli.zip"
+            curl --fail --silent --show-error --location --retry 3 \
+              https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$archive"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $archive" | sha256sum -c -
+            unzip -q "$archive" -d "$tools"
+            sdkmanager="$tools/cmdline-tools/bin/sdkmanager"
+          fi
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;36.0.0' \
+            'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Build debug APK and run JVM tests
         run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
         working-directory: android
@@ -101,6 +113,10 @@ jobs:
       - run: npm ci
       - name: Test Swift package
         run: swift test --package-path Packages/PaperButterflyCore
+      - name: Generate Xcode project
+        run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          xcodegen generate
       - name: Build iOS app and run app unit tests
         run: |
           simulator=$(xcrun simctl list devices available --json | jq -er '

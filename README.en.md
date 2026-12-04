@@ -126,6 +126,8 @@ The app icon source is [`Tools/PaperButterflyIcon.svg`](Tools/PaperButterflyIcon
 
 Android releases use **GitHub Releases and GitCode Releases**, with the same signed APK and release notes on both platforms. The app checks both repositories and can download a newer APK for confirmation in the Android installer. To check manually, open **Settings → App version → Check for updates** (**设置 → 应用版本 → 检查更新**). [Android updates and release assets](docs/features/F_15_android-app-updates.md)
 
+GitHub Actions checks iOS, Android, and OpenUI on pull requests and pushes to the main branch. A stable tag builds an unsigned APK for the maintainer to sign on the release Mac and deliver to both repositories. [CI and release guide (Chinese)](docs/RELEASING.md)
+
 Product priorities include context handling in long conversations, reusing images between search and creation, and recovering task state after a network interruption or restart. [Product and development plan](docs/PRODUCT_PLAN.md)
 
 ## Community and contributions
