@@ -1026,7 +1026,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
     func testNativeSearchReturnsEvidenceBeforeExecutingCreation() async throws {
         let requests = Mutex(0)
         let prompts = Mutex<[String]>([])
-        MockURLProtocol.requestHandler = { request in
+        MockURLProtocol.requestHandler = { @Sendable request in
             let count = requests.withLock { $0 += 1; return $0 }
             let payload = try Self.requestJSON(request)
             let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
