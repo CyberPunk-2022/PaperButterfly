@@ -2,6 +2,8 @@ package com.xhyyxl.paperbutterfly
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -17,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -53,6 +57,37 @@ import org.junit.Test
 
 class OpenUIChatTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun narrowCardsWrapWarningsAndAlignTableRows() {
+        val note = "以下数据来自网络流传的辽宁高中榜单及自媒体统计，多个来源的统计口径存在差异。"
+        val header = "数据（2025 年民间统计口径）"
+        val cell = "约 47 人（不同来源的统计口径存在差异）"
+        val program = """root = Card([Title("升学出口"), Text("$note", "xs", "warning", "normal", false, false, false, 1), Table(["指标", "$header"], [["清北录取", "$cell"], ["C9 高校录取", "112 人"]])])"""
+        val wide = """root = Card([Table(["甲", "乙", "丙", "丁"], [["一", "二", "三", "第四列结果"]])])"""
+        ui.setContent {
+            Column(Modifier.width(260.dp)) {
+                com.xhyyxl.paperbutterfly.openui.OpenUICard(program, interactive = false)
+                com.xhyyxl.paperbutterfly.openui.OpenUICard(wide, interactive = false)
+            }
+        }
+
+        for (text in listOf(note, header, cell)) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            ui.onNodeWithText(text).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertTrue("Expected $text to wrap and fit", layout.lineCount > 1 && !layout.hasVisualOverflow)
+        }
+        val first = ui.onNodeWithText("C9 高校录取").fetchSemanticsNode().boundsInRoot
+        val second = ui.onNodeWithText("112 人").fetchSemanticsNode().boundsInRoot
+        assertEquals(first.top, second.top, 1f)
+        val range = SemanticsProperties.HorizontalScrollAxisRange
+        ui.onNode(SemanticsMatcher("wide table can scroll horizontally") {
+            range in it.config && it.config[range].maxValue() > 0f
+        }).performSemanticsAction(SemanticsActions.ScrollBy) { it(1000f, 0f) }
+        ui.onNodeWithText("第四列结果").assertIsDisplayed()
+    }
 
     @Test
     fun decoratedCardGrowsThroughIntermediateHeights() {

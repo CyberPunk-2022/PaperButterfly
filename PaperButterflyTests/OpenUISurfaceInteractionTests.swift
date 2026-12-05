@@ -6,6 +6,57 @@ import XCTest
 
 @MainActor
 final class OpenUISurfaceInteractionTests: XCTestCase {
+  func testNarrowCardsGrowToFitWarningsAndTableCells() async throws {
+    let note = "以下数据来自网络流传的辽宁高中榜单及自媒体统计，多个来源的统计口径存在差异。"
+    func height(_ content: String, width: CGFloat = 260) -> CGFloat {
+      let view = OpenUICard(program: "root = Card([\(content)])", fallback: "无效").frame(width: width)
+      return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 600)).height
+    }
+
+    let warning = #"Text("\#(note)", "xs", "warning", "normal", false, false, false, 1)"#
+    XCTAssertGreaterThan(height(warning), height(#"Text("说明", "xs", "warning")"#) + 10)
+    XCTAssertGreaterThan(height(#"Caption("\#(note)", "warning")"#), height(#"Caption("说明", "warning")"#) + 10)
+
+    let table = #"Table(["指标", "数据（2025 年民间统计口径）"], [["清北录取", "约 47 人（不同来源的统计口径存在差异）"], ["C9 高校录取", "112 人"]])"#
+    let wideTable = #"Table(["甲", "乙", "丙", "丁"], [["一", "二", "三", "四"]])"#
+    let scene = try XCTUnwrap(
+      UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previous = scene.windows.first { $0.isKeyWindow }
+    let window = UIWindow(windowScene: scene)
+    defer {
+      window.isHidden = true
+      previous?.makeKeyAndVisible()
+    }
+    window.rootViewController = UIHostingController(rootView: VStack {
+      OpenUICard(program: #"root = Card([Title("升学出口"), \#(warning), \#(table)])"#, fallback: "无效")
+      OpenUICard(program: "root = Card([\(wideTable)])", fallback: "无效")
+    }.frame(width: 260))
+    window.makeKeyAndVisible()
+    try await Task.sleep(for: .milliseconds(250))
+
+    func tables(in view: UIView) -> [UIScrollView] {
+      if let scroll = view as? UIScrollView { return [scroll] }
+      return view.subviews.flatMap { tables(in: $0) }
+    }
+    let scrolls = tables(in: window)
+    XCTAssertEqual(scrolls.count, 2)
+    let narrow = try XCTUnwrap(scrolls.first)
+    let wide = try XCTUnwrap(scrolls.last)
+    XCTAssertEqual(narrow.contentSize.width, narrow.bounds.width, accuracy: 2)
+    XCTAssertGreaterThan(narrow.contentSize.height, 85)
+    XCTAssertGreaterThan(wide.contentSize.width, wide.bounds.width + 50)
+
+    let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+      window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+    let attachment = XCTAttachment(image: image)
+    attachment.name = "Narrow OpenUI card with wrapping"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    wide.setContentOffset(CGPoint(x: wide.contentSize.width - wide.bounds.width, y: 0), animated: false)
+    XCTAssertGreaterThan(wide.contentOffset.x, 50)
+  }
+
   struct Probe: Decodable { let name, program, ready, action, after: String }
   func testPackagedViewsWriteBackAndRespond() async throws {
     let url = try XCTUnwrap(

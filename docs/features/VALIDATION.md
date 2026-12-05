@@ -633,3 +633,9 @@ iOS 独立缩略图布局测试在 360 pt 的可用宽度下测得单图占 88 p
 2026-12-04。在独立 Android 16 模拟器安装测试签名的 1.0.0，使用两仓格式的本地发行版响应提供同证书的 1.0.1。首帧后自动弹出版本和更新说明。点「稍后」并重开时未重复提示，设置内手动检查能重新弹出。GitHub 测试下载返回 503 后，App 从 GitCode 测试地址下载同 SHA-256 的安装包。首次安装打开该应用的系统授权页，返回后在 Android 安装器确认更新。安装后包管理器显示 1.0.1，数据库和正常对话界面均读回旧消息。[模拟器完整流程](../reviews/evidence/ANDROID_APP_UPDATES_2026-12-04.webp)
 
 当前正式签名的 1.0.0 首发候选包完成签名和 APK 对齐检查，并在同一独立模拟器全新安装。用正式的 GitHub、GitCode 接口从设置检查，两仓均无已发布版本，App 显示当前已是最新可用版本。Android Debug、Release 构建和 123 项 JVM 测试通过，包含 7 项更新测试。发布工具从 APK 生成版本信息及 SHA-256，并拒绝调试 APK。两仓公开 Release 的真实下载和不同厂商实体机的安装确认留待发布验证。[特性档案](F_15_android-app-updates.md)
+
+## 生成式卡片窄屏换行
+
+2026-12-04。在 iPhone 17 和 Android 16 模拟器中，用宽 260 pt／dp 的卡片重放长中文说明和招生统计表。说明使用带单行限制的警告色文字，修复后可完整换行。iOS 截图确认表头和两列的数据均在可视宽度内。Android 从文字布局读取实际行数和溢出状态，并核对下一行两列的顶部对齐。两端另用四列表格检查横滑可到达末列。Android 继续通过表头、单元格按原顺序逐字入场的回归。
+
+iOS 29 项应用测试通过。Android Debug 构建和 123 项 JVM 单元测试通过，OpenUI 聊天仪器回归共 14 项。本次使用固定程序验证排版，实体设备和真实模型未参与。[iOS 排版与截图用例](../../PaperButterflyTests/OpenUISurfaceInteractionTests.swift) · [Android 排版与流式回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.xhyyxl.paperbutterfly.domain.ChatWidget
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownInlineText
 import kotlin.math.*
@@ -490,7 +491,10 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                             else TextDecoration.None,
                     )
             val parts = p.optJSONArray("text")
-            val maxLines = p.optInt("maxLines", Int.MAX_VALUE).coerceAtLeast(1)
+            val maxLines = when (p.optString("color")) {
+                "warning", "danger" -> Int.MAX_VALUE
+                else -> p.optInt("maxLines", Int.MAX_VALUE).coerceAtLeast(1)
+            }
             if (parts == null)
                 OpenUITypingText(
                     text,
@@ -584,32 +588,47 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
             val columns = p.getJSONArray("columns").items()
             val rows = p.getJSONArray("rows").items().filterIsInstance<JSONArray>()
             val offsets = node.optJSONArray("entranceTextOffsets")
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                columns.forEachIndexed { i, label ->
-                    Column(
-                        horizontalAlignment =
-                            if (rows.firstOrNull()?.opt(i) is Number) Alignment.End
-                            else Alignment.Start
-                    ) {
-                        val header = node.entrance("entranceHeader")
-                        if (offsets == null) {
-                            Text(label.toString(), Modifier.openUIReveal(header), style = t.labelLarge)
-                        } else {
-                            OpenUITypingText(label.toString(), header, t.labelLarge,
-                                offset = offsets.getJSONArray(0).getInt(i), markdown = false)
-                        }
-                        rows.forEachIndexed { index, row ->
-                            val cell = row.opt(i)
-                            val step = node.optJSONArray("entranceRows")?.optInt(index, -1)?.takeIf { it >= 0 }
-                            Box(Modifier.padding(top = 6.dp)) {
-                                if (offsets != null && i < row.length()) {
-                                    OpenUITypingText(cell.toString(), step, LocalTextStyle.current,
-                                        offset = offsets.getJSONArray(index + 1).getInt(i), markdown = cell is String)
+            val count = maxOf(columns.size, rows.maxOfOrNull { it.length() } ?: 0, 1)
+            val spacing = 12.dp
+            val minColumnWidth = with(LocalDensity.current) { 88.sp.toDp() }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val gaps = spacing * (count - 1)
+                val viewport = if (constraints.hasBoundedWidth) maxWidth else minColumnWidth * count + gaps
+                val width = with(LocalDensity.current) {
+                    val usablePixels = viewport.roundToPx() - spacing.roundToPx() * (count - 1)
+                    maxOf(minColumnWidth.roundToPx(), usablePixels / count).toDp()
+                }
+                val header = node.entrance("entranceHeader")
+                val rowSpacing = Arrangement.spacedBy(spacing)
+                Column(
+                    Modifier.width(viewport).horizontalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(horizontalArrangement = rowSpacing) {
+                        columns.forEachIndexed { i, label ->
+                            Box(Modifier.width(width)) {
+                                if (offsets == null) {
+                                    Text(label.toString(), Modifier.openUIReveal(header), style = t.labelLarge)
                                 } else {
-                                    Box(Modifier.openUIReveal(step)) { Item(cell, enabled, change) }
+                                    OpenUITypingText(label.toString(), header, t.labelLarge,
+                                        offset = offsets.getJSONArray(0).getInt(i), markdown = false)
+                                }
+                            }
+                        }
+                    }
+                    rows.forEachIndexed { index, row ->
+                        val step = node.optJSONArray("entranceRows")?.optInt(index, -1)?.takeIf { it >= 0 }
+                        Row(horizontalArrangement = rowSpacing) {
+                            for (i in 0 until row.length()) {
+                                val cell = row.get(i)
+                                Box(Modifier.width(width), contentAlignment =
+                                    if (cell is Number) Alignment.TopEnd else Alignment.TopStart) {
+                                    if (offsets == null) {
+                                        Box(Modifier.openUIReveal(step)) { Item(cell, enabled, change) }
+                                    } else {
+                                        OpenUITypingText(cell.toString(), step, LocalTextStyle.current,
+                                            offset = offsets.getJSONArray(index + 1).getInt(i), markdown = cell is String)
+                                    }
                                 }
                             }
                         }

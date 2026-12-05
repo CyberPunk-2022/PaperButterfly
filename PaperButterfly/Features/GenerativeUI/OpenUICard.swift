@@ -50,7 +50,7 @@ struct OpenUICard: View {
       .environment(\.openUIEntranceTimes, times)
       .environment(\.openUITrackEntrance, growing)
       .environment(\.openUISurfaceMeasured, staging ? { measuredSurfaces.insert($0) } : nil)
-      .fixedSize(horizontal: false, vertical: growing)
+      .fixedSize(horizontal: false, vertical: true)
       .coordinateSpace(name: OpenUICardEntranceBounds.coordinateSpace)
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
       .onPreferenceChange(OpenUICardEntranceBounds.self) { stageBounds = $0 }
@@ -287,6 +287,7 @@ private struct OpenUINode: View {
   @State private var feedback: String?
   @Environment(\.openUISend) private var send
   @Environment(\.openURL) private var openURL
+  @ScaledMetric(relativeTo: .subheadline) private var minTableColumnWidth: CGFloat = 88
   private var name: String { node["name"] as? String ?? "" }
   private var p: [String: Any] { node["props"] as? [String: Any] ?? [:] }
   private func str(_ key: String, _ fallback: String = "") -> String {
@@ -550,7 +551,7 @@ private struct OpenUINode: View {
         .foregroundStyle(color)
     case "Caption", "Label":
       text.font(name == "Caption" ? .footnote : .subheadline).foregroundStyle(
-        str("color").isEmpty ? .secondary : color)
+        str("color").isEmpty ? .secondary : color).fixedSize(horizontal: false, vertical: true)
     case "Badge":
       HStack(spacing: 4) {
         if let glyph = p["glyph"] as? String { icon(glyph, size: 12) }
@@ -563,9 +564,11 @@ private struct OpenUINode: View {
         markdown: str("text"), widgetsEnabled: false, isStreaming: false, generativeReply: nil,
         images: [], comparesImages: false)
     case "Text":
+      let lineLimit = ["warning", "danger"].contains(str("color"))
+        ? nil : (p["maxLines"] as? Int).map { max(1, $0) }
       Group {
         if let parts = p["text"] as? [Any] {
-          OpenUIFlow(gap: 2, align: "center", maxLines: p["maxLines"] as? Int) {
+          OpenUIFlow(gap: 2, align: "center", maxLines: lineLimit) {
             ForEach(parts.indices, id: \.self) { i in
               if let string = parts[i] as? String { inline(string) } else { child(parts[i]) }
             }
@@ -582,8 +585,8 @@ private struct OpenUINode: View {
       )
       .italic(p["italic"] as? Bool == true).strikethrough(p["lineThrough"] as? Bool == true)
       .foregroundStyle(color)
-      .monospacedDigitIf(p["tabularNums"] as? Bool == true).lineLimit(
-        (p["maxLines"] as? Int).map { max(1, $0) })
+      .monospacedDigitIf(p["tabularNums"] as? Bool == true).lineLimit(lineLimit)
+      .fixedSize(horizontal: false, vertical: true)
     case "Quote":
       HStack {
         Rectangle().fill(.secondary).frame(width: 3)
@@ -642,19 +645,28 @@ private struct OpenUINode: View {
       let cols = p["columns"] as? [String] ?? []
       let rows = p["rows"] as? [[Any]] ?? []
       let offsets = node["entranceTextOffsets"] as? [[Int]]
+      let count = CGFloat(max(1, max(cols.count, rows.map(\.count).max() ?? 0)))
+      let spacing: CGFloat = 12
+      let columnWidth = { (available: CGFloat, _: Axis) in
+        max(minTableColumnWidth, (available - spacing * (count - 1)) / count)
+      }
       ScrollView(.horizontal) {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+        Grid(alignment: .topLeading, horizontalSpacing: spacing, verticalSpacing: 7) {
           let header = node["entranceHeader"] as? Int
           GridRow {
             ForEach(cols.indices, id: \.self) { i in
-              if let offsets {
-                OpenUITypingText(text: AttributedString(cols[i]), step: header, offset: offsets[0][i]).bold()
-              } else {
-                Text(cols[i]).bold().openUIReveal(header)
+              Group {
+                if let offsets {
+                  OpenUITypingText(text: AttributedString(cols[i]), step: header, offset: offsets[0][i]).bold()
+                } else {
+                  Text(cols[i]).bold().openUIReveal(header)
+                }
               }
+              .fixedSize(horizontal: false, vertical: true)
+              .containerRelativeFrame(.horizontal, alignment: .topLeading, columnWidth)
             }
           }
-          Divider().openUIReveal(header)
+          Divider().gridCellUnsizedAxes(.horizontal).openUIReveal(header)
           ForEach(rows.indices, id: \.self) { i in
             GridRow {
               ForEach(rows[i].indices, id: \.self) { j in
@@ -667,7 +679,8 @@ private struct OpenUINode: View {
                     child(cell).openUIReveal(rowStep(i))
                   }
                 }
-                .monospacedDigit().gridColumnAlignment(cell is NSNumber ? .trailing : .leading)
+                .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                .containerRelativeFrame(.horizontal, alignment: cell is NSNumber ? .topTrailing : .topLeading, columnWidth)
               }
             }
           }
