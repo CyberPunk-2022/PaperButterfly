@@ -80,6 +80,7 @@ public struct ChatRequest: Sendable {
     public var turnContext: ChatTurnContext?
     public var webResearch: WebResearchOptions?
     public var creationTools: ChatCreationTools?
+    public var disableThinking: Bool
 
     public init(
         model: ModelConfiguration,
@@ -89,7 +90,8 @@ public struct ChatRequest: Sendable {
         webSearchEnabled: Bool = false,
         turnContext: ChatTurnContext? = nil,
         webResearch: WebResearchOptions? = nil,
-        creationTools: ChatCreationTools? = nil
+        creationTools: ChatCreationTools? = nil,
+        disableThinking: Bool = false
     ) {
         self.model = model
         self.messages = messages
@@ -99,6 +101,7 @@ public struct ChatRequest: Sendable {
         self.turnContext = turnContext
         self.webResearch = webResearch
         self.creationTools = creationTools
+        self.disableThinking = disableThinking
     }
 }
 

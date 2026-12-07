@@ -45,19 +45,21 @@ enum GenerativeUICatalog {
     return try? String(contentsOf: url, encoding: .utf8)
   }
   private static let cache = NSCache<NSString, NSDictionary>()
+  private static func evaluate(_ request: [String: Any]) -> [String: Any]? {
+    guard
+      let data = try? JSONSerialization.data(withJSONObject: request),
+      let output = runtime?.invokeMethod(
+        "run", withArguments: [String(decoding: data, as: UTF8.self)])?.toString()
+    else { return nil }
+    return (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any]
+  }
+
   static func result(_ program: String, changes: [String: Any] = [:]) -> [String: Any]? {
     guard program.utf8.count <= GenerativeReplyStream.maximumProgramBytes else { return nil }
     if changes.isEmpty, let hit = cache.object(forKey: program as NSString) {
       return hit as? [String: Any]
     }
-    guard
-      let data = try? JSONSerialization.data(withJSONObject: [
-        "program": program, "changes": changes,
-      ]),
-      let output = runtime?.invokeMethod(
-        "run", withArguments: [String(decoding: data, as: UTF8.self)])?.toString(),
-      let tree = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any]
-    else { return nil }
+    guard let tree = evaluate(["program": program, "changes": changes]) else { return nil }
     if changes.isEmpty {
       cache.countLimit = 32
       cache.setObject(tree as NSDictionary, forKey: program as NSString)
@@ -92,12 +94,24 @@ enum GenerativeUICatalog {
     else { return nil }
     return value.toString()
   }
+
+  static func repairInstructions(for program: String, prompt: String) -> (instructions: String, input: String)? {
+    guard let plan = evaluate(["cardRepair": ["program": program, "prompt": prompt]]),
+          let instructions = plan["instructions"] as? String, let input = plan["input"] as? String
+    else { return nil }
+    return (instructions, input)
+  }
+
+  static func repairedProgram(_ reply: String, original: String, prompt: String) -> String? {
+    evaluate(["checkRepair": ["program": original, "reply": reply, "prompt": prompt]])?["program"] as? String
+  }
 }
 
 @MainActor
 final class GenerativeUIReplyAssembler {
   private var stream = GenerativeReplyStream()
   private var validated: [Int: CachedSummary] = [:]
+  private var replacement: (index: Int, program: String)?
 
   private struct CachedSummary {
     let program: String
@@ -111,21 +125,74 @@ final class GenerativeUIReplyAssembler {
   func discardDraft() {
     stream = GenerativeReplyStream()
     validated.removeAll()
+    replacement = nil
+  }
+
+  func repair(using provider: any LLMProvider, model: ModelConfiguration, prompt: String) async throws {
+    for (index, part) in stream.snapshot(final: true).enumerated() {
+      guard case let .openUI(program, closed: true) = part, summary(of: program, at: index) == nil,
+            let plan = GenerativeUICatalog.repairInstructions(for: program, prompt: prompt)
+      else { continue }
+      let request = ChatRequest(model: model, messages: [
+        ChatMessage(role: .system, content: [.text(plan.instructions)]),
+        ChatMessage(role: .user, content: [.text(plan.input)]),
+      ], parameters: GenerationParameters(), disableThinking: true)
+      let response: String?
+      do {
+        response = try await withThrowingTaskGroup(of: String?.self) { group in
+          group.addTask {
+            var text = ""
+            for try await event in provider.stream(request: request) {
+              try Task.checkCancellation()
+              switch event {
+              case .textDelta(let delta):
+                text += delta
+                guard text.utf8.count <= GenerativeReplyStream.maximumProgramBytes else { return nil }
+              case .completed(_, let stoppedNormally):
+                return stoppedNormally ? text : nil
+              default:
+                continue
+              }
+            }
+            return nil
+          }
+          group.addTask {
+            try await Task.sleep(for: .seconds(8))
+            return nil
+          }
+          defer { group.cancelAll() }
+          return try await group.next() ?? nil
+        }
+      } catch {
+        try Task.checkCancellation()
+        return
+      }
+      try Task.checkCancellation()
+      if let response, let repaired = GenerativeUICatalog.repairedProgram(response, original: program, prompt: prompt) {
+        replacement = (index, repaired)
+      }
+      return
+    }
   }
 
   func reply(messageID: UUID, final: Bool, recoverFence: Bool = false) -> GenerativeReply {
-    let blocks = stream.snapshot(final: final).enumerated().compactMap {
-      index, part -> GenerativeReplyBlock? in
+    var blocks: [GenerativeReplyBlock] = []
+    for (index, part) in stream.snapshot(final: final).enumerated() {
       switch part {
       case .markdown(let markdown):
-        return .markdown(markdown)
-      case .openUI(let program, let closed):
+        blocks.append(.markdown(markdown))
+      case .openUI(let original, let closed):
+        let program = replacement?.index == index ? replacement?.program ?? original : original
         guard closed || (final && recoverFence && GenerativeUICatalog.canRecoverFence(program))
         else {
-          return final ? .fallback(ChatWidget.unavailableText) : nil
+          guard final else { return GenerativeReply(blocks: blocks) }
+          blocks.append(.fallback(ChatWidget.unavailableText))
+          continue
         }
         guard let summary = summary(of: program, at: index) else {
-          return .fallback(ChatWidget.unavailableText)
+          guard final else { return GenerativeReply(blocks: blocks) }
+          blocks.append(.fallback(ChatWidget.unavailableText))
+          continue
         }
         let surface = GenerativeReplyBlock.Surface(
           surfaceId: "\(stream.attemptID.uuidString.lowercased())-\(index)",
@@ -133,7 +200,7 @@ final class GenerativeUIReplyAssembler {
           catalogVersion: GenerativeUICatalog.version,
           program: program
         )
-        return .surface(surface, fallbackText: summary)
+        blocks.append(.surface(surface, fallbackText: summary))
       }
     }
     return GenerativeReply(blocks: blocks)

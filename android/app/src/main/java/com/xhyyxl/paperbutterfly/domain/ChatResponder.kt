@@ -17,7 +17,8 @@ data class ChatRequest(
     val onEvent: (ChatResponseEvent) -> Unit = {},
     val webResearch: WebResearchOptions? = null,
     val creationTools: ChatCreationTools? = null,
-    val allowsGenerativeUI: Boolean = true
+    val allowsGenerativeUI: Boolean = true,
+    val disableThinking: Boolean = false,
 )
 
 /**

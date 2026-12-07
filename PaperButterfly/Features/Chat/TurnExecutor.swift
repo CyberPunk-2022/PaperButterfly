@@ -232,12 +232,14 @@ struct DirectTurnExecutor: TurnExecutor {
             }
         }
         var messages = prepared.messages
+        var cardPrompt: String?
         if fallbackCreation == nil,
            let prompt = session.cardInstructionsForReply(
                questions: [userMessage.text] + history.reversed().filter { $0.role == .user }.prefix(2).map(\.text),
                network: webTurn.allowsNetwork,
                searchImages: key?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
            ) {
+            cardPrompt = prompt
             if messages.first?.role == .system {
                 messages[0].content.append(.text(prompt))
             } else {
@@ -272,6 +274,10 @@ struct DirectTurnExecutor: TurnExecutor {
                 try Task.checkCancellation()
                 if imagesOnly, session.liveResponseDetails?.displayImages.isEmpty == false { break }
                 if event == .toolLoopStopped { toolLoopStopped = true }
+                if case .completed(_, stoppedNormally: true) = event, let cardPrompt {
+                    try await session.repairGenerativeReply(using: llmProvider, model: request.model, prompt: cardPrompt)
+                }
+                try Task.checkCancellation()
                 session.handle(event: event, assistantMessage: assistantMessage)
             }
         } catch {

@@ -1,0 +1,246 @@
+{
+  "source": {
+    "benchmark": "GOLD_ANALYSIS_REPAIR_50_2026-12-07.json",
+    "id": 15,
+    "answerSha256": "8eafcd0f3104806e6b38921885523481ba3cbaddf552497a4c65626503656ddf",
+    "originalFailure": "repair-timeout",
+    "programBytes": 4011,
+    "issues": [
+      {
+        "code": "excess-args",
+        "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+      }
+    ]
+  },
+  "timestamp": "2026-12-07T02:56:08.831Z",
+  "elapsedMs": 33698,
+  "parallel": 3,
+  "request": {
+    "model": "deepseek-flash",
+    "maxTokens": 2048,
+    "thinking": "provider default",
+    "messageCount": 2,
+    "tools": [],
+    "bodySha256": "be5c3614be786b40542ed304093fff91d57b9b5adbe35f52bac048cbdf339ba1",
+    "runtimeSha256": "5ef18f5b25c7e576d0f7ef15657840dcb52d42380c09eebbce40fea3f18e1a07"
+  },
+  "count": 10,
+  "success8s": 0,
+  "success30s": 0,
+  "tokenInput": 18640,
+  "tokenOutput": 20480,
+  "missingUsage": 0,
+  "costCNY": 0.16850560000000003,
+  "rows": [
+    {
+      "id": 1,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": 7702,
+      "finishMs": 9262,
+      "ms": 9262,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "2de79f91-f30f-4249-8821-c4cd64a84381",
+      "outputBytes": 1731,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 1430
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 2,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": 7229,
+      "finishMs": 8670,
+      "ms": 8670,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "d4bb6a17-bdb9-4776-b94f-a7b334ed2bd6",
+      "outputBytes": 1685,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 1443
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 3,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": null,
+      "finishMs": 11063,
+      "ms": 11064,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "40f7f323-8641-4d76-86ec-52659214cbd3",
+      "outputBytes": 0,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 2048
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 4,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": 6107,
+      "finishMs": 8378,
+      "ms": 8379,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "b36f8801-38f3-40c6-89d7-ed3d8fd06d45",
+      "outputBytes": 2761,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 1181
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 5,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": null,
+      "finishMs": 8064,
+      "ms": 8065,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "adcf563c-965a-4688-b93a-d6158129afa1",
+      "outputBytes": 0,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 2048
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 6,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": 7767,
+      "finishMs": 9335,
+      "ms": 9335,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "d17767f6-5764-4b6e-8020-c1b411691b5b",
+      "outputBytes": 1777,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 1412
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 7,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": 6137,
+      "finishMs": 8649,
+      "ms": 8649,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "fec3a842-4bb3-4eab-80cc-6ca7fedf3d2f",
+      "outputBytes": 3197,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 1061
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 8,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": null,
+      "finishMs": 9569,
+      "ms": 9576,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "60b03504-4666-4485-8676-e257ecc45c87",
+      "outputBytes": 0,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 2048
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 9,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": null,
+      "finishMs": 10355,
+      "ms": 10359,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "3ef1a1d5-a14b-4a6a-b004-c4e269f1d702",
+      "outputBytes": 0,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 2048
+      },
+      "costCNY": 0.01685056
+    },
+    {
+      "id": 10,
+      "status": 200,
+      "finish": "length",
+      "error": null,
+      "firstCodeMs": 5886,
+      "finishMs": 7983,
+      "ms": 7986,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "41308346-1864-4023-b045-513bcba20e52",
+      "outputBytes": 2590,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 200,
+        "output": 2048,
+        "reasoning": 1219
+      },
+      "costCNY": 0.01685056
+    }
+  ],
+  "diagnostic": {
+    "change": "remove one extra null from the original Chart call",
+    "validated": true,
+    "chartType": "line",
+    "height": 220,
+    "chartPoints": 6
+  },
+  "reasoningTokens": 15938,
+  "responsesWithoutRepairText": 4,
+  "pricingSource": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+}

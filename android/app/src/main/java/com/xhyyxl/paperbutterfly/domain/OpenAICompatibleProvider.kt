@@ -2,6 +2,7 @@ package com.xhyyxl.paperbutterfly.domain
 
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
+import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -17,6 +18,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
@@ -129,7 +131,8 @@ class OpenAICompatibleProvider(
             "联网搜索需要直连 DeepSeek Flash。"
         }
 
-        val bodyLimit = (if (provider.isOfficialDeepSeek()) 48 else 8) * 1024 * 1024
+        val isDeepSeek = provider.isOfficialDeepSeek()
+        val bodyLimit = (if (isDeepSeek) 48 else 8) * 1024 * 1024
         val finalToolAnswer = (toolMessages.isNotEmpty() || searchEvidence != null) && researchTools.isEmpty() && !request.webSearchEnabled
         val canSearch = request.webSearchEnabled || (!finalToolAnswer && !request.webResearch?.bochaApiKey.isNullOrBlank()) ||
             researchTools.any { it.function?.name == "use_native_web_search" }
@@ -198,7 +201,11 @@ class OpenAICompatibleProvider(
                     maxTokens = model.maximumOutputTokens,
                     tools = if (request.webSearchEnabled) listOf(WebResearchTool("deepseek_web_search"))
                         else researchTools.ifEmpty { null },
-                    thinking = if (request.webSearchEnabled) Thinking("enabled") else null
+                    thinking = when {
+                        request.webSearchEnabled -> Thinking("enabled")
+                        request.disableThinking && isDeepSeek -> Thinking("disabled")
+                        else -> null
+                    },
                 )
             ).encodeToByteArray().also { bytes ->
                 require(bytes.size <= bodyLimit) { requestTooLarge(bytes.size.toLong(), imageCount, bodyLimit) }
@@ -489,10 +496,45 @@ class OpenAICompatibleProvider(
         }
     }
 
-    private fun completedCardText(request: ChatRequest, text: String, reason: String?): String =
-        if (reason == "stop" && request.allowsGenerativeUI && request.turnContext?.cardPrompt != null)
-            com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.closeCompletedFence(text)
-        else text
+    private suspend fun completedCardText(request: ChatRequest, text: String, reason: String?): String {
+        val prompt = request.turnContext?.cardPrompt ?: return text
+        val model = request.model ?: return text
+        if (reason != "stop" || !request.allowsGenerativeUI) return text
+        val completed = OpenUIRuntime.closeCompletedFence(text)
+        val plan = OpenUIRuntime.repairPlan(text, prompt) ?: return completed
+        request.onEvent(ChatResponseEvent.Answer)
+        val repair = ChatRequest(
+            provider = request.provider,
+            model = model.copy(maximumOutputTokens = null, temperature = null),
+            apiKey = request.apiKey,
+            history = listOf(
+                MessageEntityStub(role = MessageEntity.ROLE_SYSTEM, text = plan.instructions),
+                MessageEntityStub(role = MessageEntity.ROLE_USER, text = plan.input),
+            ),
+            allowsGenerativeUI = false,
+            disableThinking = true,
+        )
+        return try {
+            val repaired = withTimeoutOrNull(8_000) {
+                val completion = prepareCompletion(repair, isStream = true)
+                postCompletion(repair, completion) { response ->
+                    val output = StringBuilder()
+                    var stop: String? = null
+                    consumeStream(response) { payload ->
+                        val delta = consumeJSONPayload(payload, onEvent = {}) { stop = it }
+                        output.append(delta)
+                        require(output.length <= 8192)
+                    }
+                    if (stop == "stop") OpenUIRuntime.repairedProgram(output.toString(), plan, prompt) else null
+                }
+            } ?: return completed
+            completed.replaceRange(plan.start, plan.end, repaired + "\n")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            completed
+        }
+    }
 
     private suspend fun consumeStream(response: HttpResponse, consume: suspend (String) -> Unit) {
         val channel = response.bodyAsChannel()

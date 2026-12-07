@@ -90,6 +90,32 @@ object OpenUIRuntime {
         return runCatching { JSONObject(output).getString("text") }.getOrDefault(text)
     }
 
+    internal data class CardRepair(
+        val program: String,
+        val start: Int,
+        val end: Int,
+        val instructions: String,
+        val input: String,
+    )
+
+    @Synchronized
+    internal fun repairPlan(text: String, prompt: String): CardRepair? {
+        if (!text.contains("```openui-lang") || text.length > 262144 || !::app.isInitialized || !loaded) return null
+        val plan = repairResult("repairReply", JSONObject().put("text", text).put("prompt", prompt)) ?: return null
+        return CardRepair(plan.getString("program"), plan.getInt("start"), plan.getInt("end"),
+            plan.getString("instructions"), plan.getString("input"))
+    }
+
+    @Synchronized
+    internal fun repairedProgram(reply: String, plan: CardRepair, prompt: String): String? =
+        repairResult("checkRepair", JSONObject().put("program", plan.program).put("reply", reply).put("prompt", prompt))
+            ?.getString("program")
+
+    private fun repairResult(operation: String, payload: JSONObject): JSONObject? {
+        val output = evaluate(bundle, JSONObject().put(operation, payload).toString()) ?: return null
+        return if (output == "null") null else JSONObject(output)
+    }
+
     fun preferences(context: Context) =
         context.getSharedPreferences("generative-ui", Context.MODE_PRIVATE)
 

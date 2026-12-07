@@ -411,6 +411,18 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer npm_config_offline=true
 
 本轮最终回归为共享内核 13 项、Swift 核心 81 项、iOS 应用 21 项及 UI 1 项、Android 仪器 14 项、Android JVM 114 项，均通过。TypeScript 类型检查与 Android Release 打包通过。Android JVM 的一次较早运行在与卡片无关的 `ApiConfigTransferTest` 序列化时间字段比较上失败，最终完整复跑通过。设备记录来自模拟器。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
 
+### 模型二次修复
+
+2026-12-07，从两端正式聊天执行器回放一个属性名写错的票价卡片，回复包含卡片前后的正文。暂停第二个 SSE 响应时，两端消息仍在生成，展示前文，卡片与后文继续等待。第二次请求只带同一模型、有关签名、坏卡程序和结构化错误。修好后重新读取 SwiftData 和 Room，同一条助手消息中依次为前文、票价卡片和后文。iOS 还覆盖修复后依然无效和用户停止，均保留后文。[iOS 聊天回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 聊天回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+使用相同的共享修复入口向真实 DeepSeek Flash 发出一次 SSE 修复请求。HTTP 200，约 1.21 秒完成，输入 409 token、输出 178 token。返回通过同一端内校验，文字摘要保留「票价 ¥120」。这次实测从本机调用修复接口，手机端聊天链路使用固定 SSE 输入验证。[共享回归](../../GenerativeUI/native/runtime.test.mjs)
+
+共享 JS 28 项、iOS 聊天 XCTest 28 项、Android JVM 123 项、Android 模拟器 OpenUI 仪器 15 项通过。iOS 模拟器 App 与 Android Debug APK 构建通过。实体设备和更多真实模型的修复成功率仍待验证。
+
+同日，对黄金问题第 15 轮的坏卡单独发起两组各 10 次真实 DeepSeek Flash 修复。两组沿用相同程序、错误、组件提示和校验器。默认思考且限制 2,048 输出 token 的组 0/10 通过，十次均触及输出上限。去掉请求输出上限且关闭思考的组 9/10 在 8 秒内通过，均保留折线图原始六个数据点，另一次仍多传一个图表参数。后一组按 API 用量折合 ¥0.11。这是同一个输入的重复试验。[原设置逐次记录](../reviews/evidence/GOLD_ANALYSIS_REPAIR_REPLAY_10_2026-12-07.json) · [新设置逐次记录](../reviews/evidence/GOLD_ANALYSIS_REPAIR_FAST_REPLAY_10_2026-12-07.json)
+
+双端正式执行器测试捕获的官方 DeepSeek 修复请求包含 `thinking.type=disabled`，省略 `max_tokens`，验证通过的卡片仍写回原助手消息。Swift Core 83 项、iOS 聊天 XCTest 28 项、Android JVM 123 项和 Android 模拟器 OpenUI 仪器 15 项通过。
+
 ## 趋势分析的选卡与工具收尾
 
 2026-12-03，连接 iPhone 16 Pro Max，只读核对三条近期国内金价问题、对应助手记录和生成式界面开关。开关已开启。DeepSeek Flash 的两条已完成消息分别保存 48 和 38 个来源，只留下正文。豆包 Seed 2.1 Lite 的一条保存 12 个来源，保留了卡片回退块，没有可渲染程序。旧库没有保存该无效程序的源码，无法还原具体语法错误。三个问题措辞略有不同，原句“分析一下国内最近黄金价格波动和波动原因”对应 38 个来源的那一条。[三轮核验及新版逐请求记录](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json)

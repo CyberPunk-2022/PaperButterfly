@@ -38,15 +38,28 @@ import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.ChatWebSource
 import com.xhyyxl.paperbutterfly.domain.ChatWidget
+import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
+import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
+import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import com.xhyyxl.paperbutterfly.ui.chat.ChatScreen
+import com.xhyyxl.paperbutterfly.ui.chat.ChatUiState
 import com.xhyyxl.paperbutterfly.ui.chat.ChatViewModel
+import com.xhyyxl.paperbutterfly.ui.chat.DirectTurnExecutor
 import com.xhyyxl.paperbutterfly.ui.chat.TurnExecutor
+import com.xhyyxl.paperbutterfly.ui.chat.TurnProgress
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlock
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownMessageText
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
@@ -54,9 +67,90 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class OpenUIChatTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun cardRepairKeepsTheTailBehindTheCardAndWritesTheReplacementToRoom() = runBlocking {
+        val broken = """root = Col([Text("票价 ¥120", colour:"muted")])"""
+        val corrected = """root = Col([Text("票价 ¥120", color:"muted")])"""
+        val raw = "🦋 前文\n```openui-lang\n$broken\n```\n尾段"
+        val requests = AtomicInteger()
+        val repairStarted = CompletableDeferred<Unit>()
+        val releaseRepair = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            val body = JSONObject((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            val output = when (requests.incrementAndGet()) {
+                1 -> raw
+                2 -> {
+                    assertEquals("deepseek-flash", body.getString("model"))
+                    assertTrue(!body.has("max_tokens"))
+                    assertEquals("disabled", body.getJSONObject("thinking").getString("type"))
+                    assertTrue(body.isNull("tools"))
+                    val messages = body.getJSONArray("messages")
+                    assertEquals(2, messages.length())
+                    assertTrue(messages.getJSONObject(0).getString("content").contains("Text(text:"))
+                    val data = JSONObject(messages.getJSONObject(1).getString("content"))
+                    assertEquals(broken + "\n", data.getString("program"))
+                    assertEquals("invalid-arguments", data.getJSONArray("issues").getJSONObject(0).getString("code"))
+                    repairStarted.complete(Unit)
+                    releaseRepair.await()
+                    corrected
+                }
+                else -> error("Unexpected extra repair request")
+            }
+            val chunk = JSONObject().put("choices", JSONArray().put(JSONObject()
+                .put("delta", JSONObject().put("content", output)).put("finish_reason", "stop")))
+            respond("data: $chunk\n\ndata: [DONE]\n\n", headers = headersOf("Content-Type", "text/event-stream"))
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = OpenUIRuntime.preferences(context)
+        val previous = preferences.all["enabled"] as? Boolean
+        preferences.edit().putBoolean("enabled", true).commit()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val client = HttpClient(engine)
+        try {
+            val repository = MessageRepository(database.messageDao())
+            val keys = ApiKeyStore(null)
+            val provider = ProviderProfileEntity(name = "测试", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com/v1")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "deepseek-flash")
+            val conversation = ConversationEntity("card-repair", "测试", model.id)
+            val user = MessageEntity(conversationId = conversation.id, role = MessageEntity.ROLE_USER, text = "用卡片显示票价")
+            val assistant = MessageEntity(conversationId = conversation.id, role = MessageEntity.ROLE_ASSISTANT, text = "",
+                status = MessageEntity.STATUS_STREAMING, executionMode = DirectTurnExecutor.MODE, clientRequestId = "repair-test")
+            repository.insertMessage(user)
+            repository.insertMessage(assistant)
+            val progress = TurnProgress(repository)
+            val executor = DirectTurnExecutor(context, conversation.id, repository, keys,
+                OpenAICompatibleProvider(client, repository), ImageUnderstandingPipeline(client, repository, keys),
+                ChatUiState(conversation = conversation, model = model, provider = provider), progress)
+            val turn = async { executor.execute(user, assistant) }
+            try {
+                withTimeout(4_000) { repairStarted.await() }
+                val live = requireNotNull(repository.getMessageById(assistant.id))
+                assertEquals(MessageEntity.STATUS_STREAMING, live.status)
+                assertEquals("正在回答…", progress.status.value)
+                assertEquals(listOf(MarkdownBlock.Paragraph("🦋 前文")), MarkdownBlockParser.parse(live.text, true, true))
+            } finally {
+                releaseRepair.complete(Unit)
+            }
+            turn.await()
+            val saved = requireNotNull(repository.getMessageById(assistant.id))
+            val blocks = MarkdownBlockParser.parse(saved.text, true)
+            assertEquals(MessageEntity.STATUS_COMPLETED, saved.status)
+            assertEquals(corrected, (blocks[1] as MarkdownBlock.OpenUI).program)
+            assertEquals(MarkdownBlock.Paragraph("尾段"), blocks[2])
+            assertEquals(2, requests.get())
+        } finally {
+            client.close()
+            database.close()
+            val edit = preferences.edit()
+            if (previous == null) edit.remove("enabled") else edit.putBoolean("enabled", previous)
+            edit.commit()
+        }
+    }
 
     @Test
     fun narrowCardsWrapWarningsAndAlignTableRows() {

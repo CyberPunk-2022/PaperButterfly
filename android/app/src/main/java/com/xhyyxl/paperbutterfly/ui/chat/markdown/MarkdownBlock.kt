@@ -65,6 +65,7 @@ object MarkdownBlockParser {
                     } else if (closed && trimmed == ChatWidget.OPENUI_FENCE && com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.result(body) != null) {
                         blocks.add(MarkdownBlock.OpenUI(body, nextLine = index))
                     } else if (closed && trimmed == ChatWidget.OPENUI_FENCE) {
+                        if (isStreaming) break
                         val legacy = com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.summary(body)
                         blocks.add(if (legacy == null) MarkdownBlock.UnavailableWidget else MarkdownBlock.Paragraph(legacy))
                     } else if (closed || !isStreaming) {

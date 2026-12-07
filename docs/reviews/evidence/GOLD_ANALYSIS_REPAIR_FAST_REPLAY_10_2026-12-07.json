@@ -1,0 +1,328 @@
+{
+  "source": {
+    "benchmark": "GOLD_ANALYSIS_REPAIR_50_2026-12-07.json",
+    "id": 15,
+    "answerSha256": "8eafcd0f3104806e6b38921885523481ba3cbaddf552497a4c65626503656ddf",
+    "originalFailure": "repair-timeout",
+    "programBytes": 4011,
+    "issues": [
+      {
+        "code": "excess-args",
+        "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+      }
+    ]
+  },
+  "timestamp": "2026-12-07T02:59:20.933Z",
+  "elapsedMs": 13595,
+  "parallel": 3,
+  "request": {
+    "model": "deepseek-flash",
+    "maxTokens": null,
+    "thinking": "disabled",
+    "messageCount": 2,
+    "tools": [],
+    "bodySha256": "0422f8c74984604ec40ea7ad233d34d82d456c3d4f97ff5b142e01bfe83dcfd8",
+    "runtimeSha256": "5ef18f5b25c7e576d0f7ef15657840dcb52d42380c09eebbce40fea3f18e1a07"
+  },
+  "count": 10,
+  "success8s": 9,
+  "success30s": 9,
+  "tokenInput": 18390,
+  "tokenOutput": 12194,
+  "missingUsage": 0,
+  "costCNY": 0.11150191999999998,
+  "rows": [
+    {
+      "id": 1,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 419,
+      "finishMs": 3633,
+      "ms": 3639,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "70339908-c540-4d6f-9453-e57de337ba5c",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 4004,
+      "tokens": {
+        "inputHit": 0,
+        "inputMiss": 1839,
+        "output": 1220,
+        "reasoning": null
+      },
+      "costCNY": 0.013438
+    },
+    {
+      "id": 2,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 386,
+      "finishMs": 3287,
+      "ms": 3294,
+      "valid": false,
+      "validWithin8s": false,
+      "requestId": "6b2f4c06-0e78-434c-a66b-944a74ebdcf5",
+      "outputBytes": 4010,
+      "tokens": {
+        "inputHit": 0,
+        "inputMiss": 1839,
+        "output": 1221,
+        "reasoning": null
+      },
+      "costCNY": 0.013446
+    },
+    {
+      "id": 3,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 397,
+      "finishMs": 3539,
+      "ms": 3552,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "d7f33f02-0c74-47a0-aff6-23fd440e7540",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 3999,
+      "tokens": {
+        "inputHit": 0,
+        "inputMiss": 1839,
+        "output": 1219,
+        "reasoning": null
+      },
+      "costCNY": 0.01343
+    },
+    {
+      "id": 4,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 241,
+      "finishMs": 3474,
+      "ms": 3481,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "16b05fe6-6cf6-4749-91ff-4111f51471f5",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 4000,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1218,
+        "reasoning": null
+      },
+      "costCNY": 0.010160559999999999
+    },
+    {
+      "id": 5,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 187,
+      "finishMs": 3496,
+      "ms": 3503,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "279f1b8c-a33d-4b46-83f9-5666394f1214",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 3999,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1219,
+        "reasoning": null
+      },
+      "costCNY": 0.01016856
+    },
+    {
+      "id": 6,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 266,
+      "finishMs": 3427,
+      "ms": 3432,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "dec51ced-f502-424c-8afb-cd4938166d3f",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 4003,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1220,
+        "reasoning": null
+      },
+      "costCNY": 0.01017656
+    },
+    {
+      "id": 7,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 303,
+      "finishMs": 3667,
+      "ms": 3673,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "a810ebc3-e76e-4423-9e50-e844b0791331",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 4004,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1219,
+        "reasoning": null
+      },
+      "costCNY": 0.01016856
+    },
+    {
+      "id": 8,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 362,
+      "finishMs": 3587,
+      "ms": 3589,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "71fec124-176c-4c08-8a37-3e2bf173d6c1",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 3999,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1219,
+        "reasoning": null
+      },
+      "costCNY": 0.01016856
+    },
+    {
+      "id": 9,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 289,
+      "finishMs": 3521,
+      "ms": 3528,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "43d66194-7fad-40d4-86ab-aa68bad5d334",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 3999,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1219,
+        "reasoning": null
+      },
+      "costCNY": 0.01016856
+    },
+    {
+      "id": 10,
+      "status": 200,
+      "finish": "stop",
+      "error": null,
+      "firstCodeMs": 168,
+      "finishMs": 3124,
+      "ms": 3135,
+      "valid": true,
+      "validWithin8s": true,
+      "requestId": "79685927-36bd-4f56-a6e8-318fa72565d6",
+      "chartTypes": [
+        "line"
+      ],
+      "outputBytes": 4003,
+      "tokens": {
+        "inputHit": 1664,
+        "inputMiss": 175,
+        "output": 1220,
+        "reasoning": null
+      },
+      "costCNY": 0.01017656
+    }
+  ],
+  "comparison": {
+    "sameMessages": true,
+    "baselineClientMaxTokens": 2048,
+    "baselineThinking": "provider default",
+    "baselineSuccessCount": 0,
+    "comparativePricingSource": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+    "checks": [
+      {
+        "id": 2,
+        "preservedChartData": false,
+        "issues": [
+          {
+            "code": "excess-args",
+            "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+          }
+        ],
+        "firstLine": "root = Col([head, kpi_row, chart_card, drivers_card, watch_card, sources], 6)"
+      },
+      {
+        "id": 3,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 1,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 4,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 5,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 6,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 7,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 9,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 8,
+        "preservedChartData": true,
+        "issues": []
+      },
+      {
+        "id": 10,
+        "preservedChartData": true,
+        "issues": []
+      }
+    ]
+  }
+}

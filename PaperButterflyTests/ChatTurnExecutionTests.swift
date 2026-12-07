@@ -635,6 +635,63 @@ final class ChatTurnExecutionTests: XCTestCase {
         XCTAssertEqual(BudgetReplyTransport.requests.withLock { $0 }, [.openUI])
     }
 
+    func testCardRepairWaitsInTheSameReplyAndPersistsTheValidatedReplacement() async throws {
+        let previous = UserDefaults.standard.object(forKey: GenerativeUIPreferences.enabled)
+        defer { UserDefaults.standard.set(previous, forKey: GenerativeUIPreferences.enabled) }
+        UserDefaults.standard.set(true, forKey: GenerativeUIPreferences.enabled)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [CardRepairTransport.self]
+        let transport = URLSession(configuration: configuration)
+        defer { transport.invalidateAndCancel() }
+        let registry = ProviderRegistry(factories: [OpenAICompatibleProviderFactory(session: transport)])
+
+        defer { CardRepairTransport.pending.withLock { $0 = nil } }
+        for outcome in ["repaired", "rejected", "cancelled"] {
+            CardRepairTransport.pending.withLock { $0 = nil }
+            let official = outcome != "cancelled"
+            let (store, controller) = try makeSession(
+                executor: DirectTurnExecutor(), registry: registry,
+                baseURL: official ? "https://api.deepseek.com/v1" : "https://example.invalid",
+                modelID: official ? "deepseek-flash" : "test"
+            )
+            controller.draft = "用卡片显示票价"
+            controller.send(history: [])
+            let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+            while CardRepairTransport.pending.withLock({ $0 == nil }) && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let repair = try XCTUnwrap(CardRepairTransport.pending.withLock { $0 })
+            let live = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+            XCTAssertTrue(controller.isSending)
+            XCTAssertEqual(controller.statusText, "正在回答…")
+            XCTAssertEqual(live.status, .streaming)
+            XCTAssertEqual(live.text, "前文\n")
+            XCTAssertNil(live.generativeReply)
+
+            if outcome == "cancelled" {
+                controller.stop()
+            } else {
+                let program = outcome == "repaired"
+                    ? #"root = Col([Text("票价 ¥120", color:"muted")])"#
+                    : #"root = Col([Unknown("票价 ¥120")])"#
+                repair(program)
+            }
+            try await waitUntilIdle(controller)
+            let saved = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+            XCTAssertEqual(saved.status, outcome == "cancelled" ? .cancelled : .completed)
+            XCTAssertTrue(saved.text.hasSuffix("回复尾段"))
+            if outcome == "repaired" {
+                let blocks = try XCTUnwrap(saved.generativeReply?.blocks)
+                XCTAssertEqual(blocks.map(\.kind), ["markdown", "openui", "markdown"])
+                XCTAssertEqual(blocks[1].payload?.surface?.sourceMessageId, saved.id)
+                XCTAssertEqual(blocks[1].fallbackText, "票价 ¥120")
+                XCTAssertTrue(controller.newCardIDs.contains(try XCTUnwrap(blocks[1].payload?.surface?.surfaceId)))
+            } else {
+                XCTAssertTrue(saved.text.contains(ChatWidget.unavailableText))
+            }
+        }
+    }
+
     func testUnifiedPreferencePreservesEitherLegacyOptInAndRespectsLaterChanges() throws {
         let suite = "test.generative-ui-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -993,6 +1050,62 @@ private final class ProfileReplyHTTPFixture: URLProtocol, @unchecked Sendable {
                                                          headerFields: ["Content-Type": mime, "Content-Length": String(data.count)]))
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private final class CardRepairTransport: URLProtocol, @unchecked Sendable {
+    static let pending = Mutex<(@Sendable (String) -> Void)?>(nil)
+    private static let reply = "前文\n```openui-lang\n"
+        + #"root = Col([Text("票价 ¥120", colour:"muted")])"#
+        + "\n```\n回复尾段"
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        do {
+            let body = try ImageSearchRecoveryHTTPFixture.requestJSON(request)
+            let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+            let system = try XCTUnwrap(messages.first?["content"] as? String)
+            if system.hasPrefix("修复一段 OpenUI Lang 卡片") {
+                XCTAssertNil(body["tools"])
+                let official = request.url?.host == "api.deepseek.com"
+                XCTAssertEqual(body["model"] as? String, official ? "deepseek-flash" : "test")
+                XCTAssertNil(body["max_tokens"])
+                XCTAssertEqual((body["thinking"] as? [String: String])?["type"], official ? "disabled" : nil)
+                let instruction = try XCTUnwrap(messages.last?["content"] as? String)
+                XCTAssertTrue(instruction.contains("invalid-arguments"))
+                XCTAssertTrue(instruction.contains("colour"))
+                XCTAssertFalse(instruction.contains("回复尾段"))
+                XCTAssertTrue(system.contains("Text(text:"))
+                let complete: @Sendable (String) -> Void = { [self] in finish(with: $0) }
+                let first = Self.pending.withLock {
+                    guard $0 == nil else { return false }
+                    $0 = complete
+                    return true
+                }
+                XCTAssertTrue(first)
+            } else {
+                finish(with: Self.reply)
+            }
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    func finish(with text: String) {
+        do {
+            let json = try JSONSerialization.data(withJSONObject: ["choices": [["delta": ["content": text], "finish_reason": "stop"]]])
+            let response = try XCTUnwrap(HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
+                                                        headerFields: ["Content-Type": "text/event-stream"]))
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("data: ".utf8) + json + Data("\n\ndata: [DONE]\n\n".utf8))
             client?.urlProtocolDidFinishLoading(self)
         } catch {
             client?.urlProtocol(self, didFailWithError: error)

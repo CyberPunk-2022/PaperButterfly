@@ -106,7 +106,7 @@ export function cardFences(text) {
     const marker = line.trim();
     if (current) {
       if (marker === "```") {
-        cards.push({ body: text.slice(current.start, offset), closed: true });
+        cards.push({ body: text.slice(current.start, offset), start: current.start, end: offset, closed: true });
         current = null;
       }
     } else if (ordinary) {
@@ -122,7 +122,7 @@ export function cardFences(text) {
     }
     offset += line.length;
   }
-  if (current) cards.push({ body: text.slice(current.start), closed: false });
+  if (current) cards.push({ body: text.slice(current.start), start: current.start, end: text.length, closed: false });
   return cards;
 }
 

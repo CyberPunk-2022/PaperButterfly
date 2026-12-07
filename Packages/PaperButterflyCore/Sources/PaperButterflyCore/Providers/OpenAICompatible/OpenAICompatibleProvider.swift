@@ -601,9 +601,10 @@ private struct OpenAIRequestBudget {
     let bodyLimit: Int
     let inlineImageLimit: Int
     let inputTokenLimit: Int
+    let isDeepSeek: Bool
 
     init(baseURL: URL, request: ChatRequest) {
-        let isDeepSeek = baseURL.host?.lowercased() == "api.deepseek.com"
+        isDeepSeek = baseURL.host?.lowercased() == "api.deepseek.com"
         bodyLimit = (isDeepSeek ? 48 : 8) * 1024 * 1024
         inlineImageLimit = isDeepSeek ? 32 * 1024 * 1024 : bodyLimit / 4 * 3
 
@@ -659,7 +660,7 @@ private struct OpenAIRequestBudget {
         var included: [Int: OpenAIMessage] = [:]
         func payload(_ history: [OpenAIMessage]) -> OpenAIChatCompletionRequest {
             OpenAIChatCompletionRequest(request: request, messages: history + toolMessages,
-                                        researchTools: researchTools, streaming: streaming)
+                                        researchTools: researchTools, streaming: streaming, isDeepSeek: isDeepSeek)
         }
         let toolBytes = try encoder.encode(toolMessages)
         var usedTokens = toolMessages.isEmpty ? 0 : estimatedTokens(for: String(decoding: toolBytes, as: UTF8.self)) + toolMessages.count * 8
@@ -764,7 +765,7 @@ private struct OpenAIChatCompletionRequest: Encodable {
     var thinking: Thinking?
 
     struct Thinking: Encodable {
-        let type = "enabled"
+        let type: String
     }
 
     enum CodingKeys: String, CodingKey {
@@ -777,7 +778,7 @@ private struct OpenAIChatCompletionRequest: Encodable {
         case thinking
     }
 
-    init(request: ChatRequest, messages: [OpenAIMessage], researchTools: [WebResearchTool], streaming: Bool) {
+    init(request: ChatRequest, messages: [OpenAIMessage], researchTools: [WebResearchTool], streaming: Bool, isDeepSeek: Bool) {
         model = request.model.modelIdentifier
         self.messages = messages
         stream = streaming
@@ -785,9 +786,10 @@ private struct OpenAIChatCompletionRequest: Encodable {
         maxTokens = request.parameters.maximumOutputTokens
         if request.webSearchEnabled {
             tools = [WebResearchTool(type: "deepseek_web_search")]
-            thinking = Thinking()
-        } else if !researchTools.isEmpty {
-            tools = researchTools
+            thinking = Thinking(type: "enabled")
+        } else {
+            if !researchTools.isEmpty { tools = researchTools }
+            if request.disableThinking && isDeepSeek { thinking = Thinking(type: "disabled") }
         }
     }
 }

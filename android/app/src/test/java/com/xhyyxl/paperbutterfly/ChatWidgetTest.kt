@@ -47,8 +47,10 @@ class ChatWidgetTest {
                 assertEquals(prefix, "前文", ChatWidget.replacingFences(prefix, isStreaming = true).trim())
             }
             val card = if (opener == ChatWidget.FENCE) MarkdownBlock.Widget(ChatWidget.decode(comparison)!!) else MarkdownBlock.UnavailableWidget
-            assertEquals(listOf(before, card, MarkdownBlock.Paragraph("尾段")),
+            val completed = listOf(before, card, MarkdownBlock.Paragraph("尾段"))
+            assertEquals(if (opener == ChatWidget.OPENUI_FENCE) listOf(before) else completed,
                 MarkdownBlockParser.parse(source + "\n尾段", widgetsEnabled = true, isStreaming = true))
+            assertEquals(completed, MarkdownBlockParser.parse(source + "\n尾段", widgetsEnabled = true))
             assertEquals(MarkdownBlock.CodeBlock(body), MarkdownBlockParser.parse(source).last())
             assertEquals(listOf(MarkdownBlock.UnavailableWidget), MarkdownBlockParser.parse("$opener\n$body", widgetsEnabled = true))
             for (outer in listOf("````", "~~~")) {

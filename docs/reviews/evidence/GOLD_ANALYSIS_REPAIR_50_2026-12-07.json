@@ -1,0 +1,2854 @@
+{
+  "question": "分析一下国内最近黄金价格波动和波动原因",
+  "date": "2026-12-07T10:41:55+08:00",
+  "completed": "2026-12-07T10:44:58+08:00",
+  "concurrency": 8,
+  "total": 50,
+  "model": "deepseek-flash",
+  "provider": "DeepSeek official API",
+  "request": {
+    "initialTool": "deepseek_web_search",
+    "initialThinking": true,
+    "initialTemperature": "provider default",
+    "initialMaxTokens": "provider default",
+    "promptVariant": "openui-prompt.txt",
+    "promptSha256": "bb38cd04607772b49722cba3552e60ea18d1fa1ef45fe56e95a398359bafafdb",
+    "initialPayloadSha256": "791a49e74957b331e1399e9a2a5be225074361e5636e10bfdae295847d843d56",
+    "runtimeSha256": "5ef18f5b25c7e576d0f7ef15657840dcb52d42380c09eebbce40fea3f18e1a07",
+    "repairMaxTokens": 2048,
+    "repairTimeoutMs": 8000,
+    "priorClientEnvelope": "iOS single-turn recorded request from 2026-12-03, with current device time and current bundled OpenUI prompt"
+  },
+  "grading": "A complete success requires at least one OpenUI fence and all generated cards to pass the shipping runtime. Direct means strict with no parameter compatibility transforms. Local uses the shipping normalization and final-fence rules. Model uses at most one actual repair call and revalidation. Prices apply by Beijing request start time.",
+  "tally": {
+    "local": 9,
+    "direct": 25,
+    "failure": 14,
+    "model": 2
+  },
+  "failures": {
+    "repair-timeout": 9,
+    "text-only": 3,
+    "invalid": 2
+  },
+  "atLeastOneCard": 36,
+  "usedRealSearch": 50,
+  "lineCharts": 30,
+  "repairCompleted": 2,
+  "latency": {
+    "p50ms": 21441,
+    "p90ms": 42566,
+    "maxMs": 53553,
+    "elapsedMs": 182881
+  },
+  "usage": {
+    "initial": {
+      "requests": 50,
+      "missingUsage": 0,
+      "inputCacheHit": 3227264,
+      "inputCacheMiss": 813126,
+      "output": 214446,
+      "estimatedCostCNY": 3.4709105599999988
+    },
+    "repair": {
+      "requests": 11,
+      "missingUsage": 9,
+      "inputCacheHit": 512,
+      "inputCacheMiss": 940,
+      "output": 1795,
+      "estimatedCostCNY": 0.01626048
+    }
+  },
+  "rows": [
+    {
+      "id": 1,
+      "main": {
+        "started": "2026-12-07T10:41:55+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 12,
+        "sources": 67,
+        "id": "a1382faa-060d-4f2e-a3f8-043dce75a100",
+        "ms": 13711,
+        "tokens": {
+          "inHit": 64000,
+          "inMiss": 20598,
+          "out": 2383,
+          "thinking": 386
+        },
+        "costCNY": 0.06282
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "wrapped-expression"
+          ],
+          "issues": [],
+          "types": [
+            "Caption",
+            "Card",
+            "Col",
+            "Grid",
+            "Icon",
+            "List",
+            "ListItem",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [
+        "wrapped-expression"
+      ],
+      "repairIssues": [],
+      "answerSha256": "abf76b40b3683a4ee056c86cfa425224741333f929621f963de0d0092ca53e5c"
+    },
+    {
+      "id": 2,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 12,
+        "sources": 38,
+        "id": "a37073e0-f9f6-455a-b19d-5a442c84a342",
+        "ms": 10433,
+        "tokens": {
+          "inHit": 40448,
+          "inMiss": 17809,
+          "out": 1538,
+          "thinking": 156
+        },
+        "costCNY": 0.04953992
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "281615eaa0d3181c457938bfd33db2005d14a269661cb86742ca904efc9d78c8"
+    },
+    {
+      "id": 3,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 70,
+        "id": "098793f9-c61f-46da-b033-ec502a8d310e",
+        "ms": 16424,
+        "tokens": {
+          "inHit": 62976,
+          "inMiss": 19081,
+          "out": 2609,
+          "thinking": 468
+        },
+        "costCNY": 0.06155304
+      },
+      "repair": {
+        "started": "2026-12-07T10:42:26+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "39a0b96d-6d2c-4abc-aab2-783dbe7a0866",
+        "error": "timeout",
+        "ms": 8005
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/direction\" expects one of [\"row\", \"col\"] but got 3"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/direction\" expects one of [\"row\", \"col\"] but got 3"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/direction\" expects one of [\"row\", \"col\"] but got 3"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/direction\" expects one of [\"row\", \"col\"] but got 3"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        }
+      ],
+      "answerSha256": "100a3f47a19fe2db8e5384097db4c7a1d4f2e494f72c6f4124eada3cbd7b60b5"
+    },
+    {
+      "id": 4,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 6,
+        "sources": 35,
+        "id": "4aa48651-f0a6-45cb-8a58-cc17173c4418",
+        "ms": 11851,
+        "tokens": {
+          "inHit": 40448,
+          "inMiss": 10612,
+          "out": 1782,
+          "thinking": 209
+        },
+        "costCNY": 0.03709792
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "text-size",
+            "chart-height-slot"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "text-size",
+        "chart-height-slot"
+      ],
+      "repairIssues": [],
+      "answerSha256": "f445b64e1ea8503a367f16b6f1c82a26ee11c26ae54581d61afabfb122f298a6"
+    },
+    {
+      "id": 5,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 7,
+        "sources": 67,
+        "id": "74385ffd-609c-4922-a34a-80e5a48d994a",
+        "ms": 21159,
+        "tokens": {
+          "inHit": 42368,
+          "inMiss": 14710,
+          "out": 3790,
+          "thinking": 2037
+        },
+        "costCNY": 0.06143472
+      },
+      "repair": {
+        "started": "2026-12-07T10:42:30+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "a5abf886-6001-47b2-8424-88ae8cf88d39",
+        "error": "timeout",
+        "ms": 8001
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "excess-args",
+              "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "excess-args",
+          "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+        }
+      ],
+      "answerSha256": "fd80071cc9a89044d2467936b0c1b31f1d3a63586e9eb94658f9c4ea0bfa9ece"
+    },
+    {
+      "id": 6,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 6,
+        "sources": 67,
+        "id": "5bba6ee0-281a-41ff-bc1e-dfce96c8dd26",
+        "ms": 10348,
+        "tokens": {
+          "inHit": 41344,
+          "inMiss": 13416,
+          "out": 1492,
+          "thinking": 136
+        },
+        "costCNY": 0.040421759999999994
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "text-only",
+      "validCards": 0,
+      "rawCardCount": 0,
+      "checkedCards": [],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "f1d6e8239d5b16f2e8b0655017eee5b9ee7f764595da00b8e44c230a8996c6c0"
+    },
+    {
+      "id": 7,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 6,
+        "sources": 63,
+        "id": "be745a21-8c6f-4008-94af-a011ecef73e5",
+        "ms": 20161,
+        "tokens": {
+          "inHit": 40448,
+          "inMiss": 13783,
+          "out": 3526,
+          "thinking": 2296
+        },
+        "costCNY": 0.05739192
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "9a22c45a55ed26c8da846ae3d67d2ca875bdace372239ef6402288b5f969ea2c"
+    },
+    {
+      "id": 8,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 45,
+        "id": "3aa420b0-1b81-4a36-a530-3ef2fc0fe5f8",
+        "ms": 28133,
+        "tokens": {
+          "inHit": 68224,
+          "inMiss": 14585,
+          "out": 3900,
+          "thinking": 2359
+        },
+        "costCNY": 0.06309896
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "wrapped-expression"
+          ],
+          "issues": [],
+          "types": [
+            "Caption",
+            "Card",
+            "Col",
+            "Grid",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [
+        "wrapped-expression"
+      ],
+      "repairIssues": [],
+      "answerSha256": "b6511181831963233143f45ec6708587429111c824a8ac2a346351cc979ffd71"
+    },
+    {
+      "id": 9,
+      "main": {
+        "started": "2026-12-07T10:42:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 9,
+        "sources": 72,
+        "id": "8ec9b026-d907-4963-a9be-8f3bc5189d05",
+        "ms": 21333,
+        "tokens": {
+          "inHit": 99456,
+          "inMiss": 17647,
+          "out": 3734,
+          "thinking": 2090
+        },
+        "costCNY": 0.06914424
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "invalid",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "a7dbecbbb9863071d35bba0877b04b501e428a61c001f53005dd3f05da60dca1"
+    },
+    {
+      "id": 10,
+      "main": {
+        "started": "2026-12-07T10:42:19+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 40,
+        "id": "5cd1a97e-8441-42bb-afa7-a33251cc697a",
+        "ms": 25752,
+        "tokens": {
+          "inHit": 67584,
+          "inMiss": 16387,
+          "out": 4906,
+          "thinking": 3998
+        },
+        "costCNY": 0.07472536
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "List",
+            "ListItem",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "73bbd03ca86b332caf18032586946ebb397e2fd661e6af70d8ecaf0c42f4f212"
+    },
+    {
+      "id": 11,
+      "main": {
+        "started": "2026-12-07T10:42:20+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 46,
+        "id": "3e470946-61c9-431e-8c9e-bc2e2b5cf11e",
+        "ms": 11661,
+        "tokens": {
+          "inHit": 41600,
+          "inMiss": 14335,
+          "out": 1911,
+          "thinking": 302
+        },
+        "costCNY": 0.045622
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Col",
+            "List",
+            "ListItem",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "a7e49b2dc73aca9e4df30c06082dece6c644c2847c1de23f531b601d12108ad8"
+    },
+    {
+      "id": 12,
+      "main": {
+        "started": "2026-12-07T10:42:21+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 47,
+        "id": "e6475a46-a0c5-4625-b5f0-6914ec858686",
+        "ms": 18831,
+        "tokens": {
+          "inHit": 42240,
+          "inMiss": 13942,
+          "out": 3401,
+          "thinking": 2048
+        },
+        "costCNY": 0.0567816
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "chart-height-slot"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "chart-height-slot"
+      ],
+      "repairIssues": [],
+      "answerSha256": "6957ce9d59201c44c13a477d2ccfeeb283a125e37d85607907fb578fe519c229"
+    },
+    {
+      "id": 13,
+      "main": {
+        "started": "2026-12-07T10:42:29+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 72,
+        "id": "919b63da-6899-453d-a999-e015a140fb46",
+        "ms": 33868,
+        "tokens": {
+          "inHit": 68096,
+          "inMiss": 19915,
+          "out": 6774,
+          "thinking": 4782
+        },
+        "costCNY": 0.09674584
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "5e6930f885c6c7df54419b49f1c3d7836f963cc18b2239671ec296fc105e6894"
+    },
+    {
+      "id": 14,
+      "main": {
+        "started": "2026-12-07T10:42:30+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 9,
+        "sources": 64,
+        "id": "9f93b7b6-08f5-475b-bd5d-2826da306a40",
+        "ms": 29536,
+        "tokens": {
+          "inHit": 63744,
+          "inMiss": 16423,
+          "out": 5782,
+          "thinking": 4241
+        },
+        "costCNY": 0.08165176
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "5d2649c1f16ba730689e93a399cc8f38938970ff89053bc1ac7df2f263301974"
+    },
+    {
+      "id": 15,
+      "main": {
+        "started": "2026-12-07T10:42:31+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 47,
+        "id": "bb01017c-28cb-49c1-83cc-0a8b02e03ecc",
+        "ms": 13364,
+        "tokens": {
+          "inHit": 41344,
+          "inMiss": 14155,
+          "out": 2237,
+          "thinking": 222
+        },
+        "costCNY": 0.047859759999999994
+      },
+      "repair": {
+        "started": "2026-12-07T10:42:45+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "02125541-d094-47b9-8eba-0fe25d0a8855",
+        "error": "timeout",
+        "ms": 8001
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "excess-args",
+              "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "excess-args",
+          "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+        }
+      ],
+      "answerSha256": "8eafcd0f3104806e6b38921885523481ba3cbaddf552497a4c65626503656ddf"
+    },
+    {
+      "id": 16,
+      "main": {
+        "started": "2026-12-07T10:42:34+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 14,
+        "sources": 66,
+        "id": "ea75c7da-fcf6-418b-8dc9-fcb28d22d99f",
+        "ms": 20764,
+        "tokens": {
+          "inHit": 160896,
+          "inMiss": 22615,
+          "out": 3033,
+          "thinking": 1603
+        },
+        "costCNY": 0.07592984
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "wrapped-expression"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "List",
+            "ListItem",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "wrapped-expression"
+      ],
+      "repairIssues": [],
+      "answerSha256": "261a10a11360e662210fc4133246e13c54f38285a6e51da3785775644a4facbb"
+    },
+    {
+      "id": 17,
+      "main": {
+        "started": "2026-12-07T10:42:37+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 64,
+        "id": "c8b9dbf5-eb11-4c22-90f2-1faecb338e4e",
+        "ms": 23565,
+        "tokens": {
+          "inHit": 141568,
+          "inMiss": 17336,
+          "out": 3433,
+          "thinking": 1689
+        },
+        "costCNY": 0.06779872
+      },
+      "repair": {
+        "started": "2026-12-07T10:43:01+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "4c7eb365-2172-454d-aa22-4160f397899f",
+        "error": "timeout",
+        "ms": 8002
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "invalid-statement",
+              "detail": "Check for incomplete assignments, unbalanced delimiters or invalid separators."
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "invalid-statement",
+          "detail": "Check for incomplete assignments, unbalanced delimiters or invalid separators."
+        }
+      ],
+      "answerSha256": "2efd1002c72dde00e677e183e02d2c020758e2cc9e51f025f97caec4ffa85272"
+    },
+    {
+      "id": 18,
+      "main": {
+        "started": "2026-12-07T10:42:38+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 44,
+        "id": "764046e7-55fe-40ae-a693-4440356b538b",
+        "ms": 30233,
+        "tokens": {
+          "inHit": 42112,
+          "inMiss": 14359,
+          "out": 6036,
+          "thinking": 4307
+        },
+        "costCNY": 0.07869048
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Quote",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "689f2bfc2d3f964da13f67413f64ea5e17d4da1ea62aac163fb71ea5a3082272"
+    },
+    {
+      "id": 19,
+      "main": {
+        "started": "2026-12-07T10:42:40+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 36,
+        "id": "401f644b-d6dc-482f-b3ac-cc43b8646f75",
+        "ms": 11803,
+        "tokens": {
+          "inHit": 40320,
+          "inMiss": 11482,
+          "out": 1776,
+          "thinking": 161
+        },
+        "costCNY": 0.0387848
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "text-only",
+      "validCards": 0,
+      "rawCardCount": 0,
+      "checkedCards": [],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "88ec2524ab351e2f5cd0b7d967b65dde59ec32c84c4f1353d22b69e3829f77f5"
+    },
+    {
+      "id": 20,
+      "main": {
+        "started": "2026-12-07T10:42:45+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 53,
+        "id": "38399e37-18d2-4d81-ba8b-8bbea73a67ee",
+        "ms": 38742,
+        "tokens": {
+          "inHit": 68992,
+          "inMiss": 16793,
+          "out": 7980,
+          "thinking": 6282
+        },
+        "costCNY": 0.10018568
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "b4123546026c88a99eaeccde127e767cdf260105d65140606a0d63af993aaa1e"
+    },
+    {
+      "id": 21,
+      "main": {
+        "started": "2026-12-07T10:42:52+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 48,
+        "id": "3bc04361-b7b4-482c-9ccb-09854bbaa618",
+        "ms": 15971,
+        "tokens": {
+          "inHit": 41472,
+          "inMiss": 17676,
+          "out": 2411,
+          "thinking": 399
+        },
+        "costCNY": 0.056298879999999996
+      },
+      "repair": {
+        "started": "2026-12-07T10:43:08+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "07391180-8b2d-43d1-8285-2fbb99382e49",
+        "error": "timeout",
+        "ms": 8000
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/align\" expects one of [\"start\", \"center\", \"end\", \"stretch\"] but got \"number\""
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/align\" expects one of [\"start\", \"center\", \"end\", \"stretch\"] but got \"number\""
+        }
+      ],
+      "answerSha256": "cec02711430c4d1f9f47376e85a10aed3acb780b5726577ed5cb331ef72bb675"
+    },
+    {
+      "id": 22,
+      "main": {
+        "started": "2026-12-07T10:42:53+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 70,
+        "id": "74358cb3-af6f-4c49-8138-832f52f42921",
+        "ms": 51071,
+        "tokens": {
+          "inHit": 64768,
+          "inMiss": 16695,
+          "out": 9987,
+          "thinking": 8348
+        },
+        "costCNY": 0.11587672
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "008cb9cf76081cc2b7f71c98fe5512ae81f25f1925690e0ec503db4a79c9fec4"
+    },
+    {
+      "id": 23,
+      "main": {
+        "started": "2026-12-07T10:42:54+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 1,
+        "sources": 49,
+        "id": "7fe39e7a-0220-4583-bf96-105fd3b7f2b6",
+        "ms": 42566,
+        "tokens": {
+          "inHit": 23424,
+          "inMiss": 7022,
+          "out": 8472,
+          "thinking": 7579
+        },
+        "costCNY": 0.08275695999999999
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "wrapped-expression"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Spacer",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "wrapped-expression"
+      ],
+      "repairIssues": [],
+      "answerSha256": "0fe6c6de516897c37d0d12bff3e75a5f8ab02d8b6cda34c89153fabb61ad0adf"
+    },
+    {
+      "id": 24,
+      "main": {
+        "started": "2026-12-07T10:43:00+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 37,
+        "id": "8faa431f-4083-4b02-a73a-0da0d5e818e8",
+        "ms": 12480,
+        "tokens": {
+          "inHit": 63744,
+          "inMiss": 16806,
+          "out": 1932,
+          "thinking": 209
+        },
+        "costCNY": 0.05161776
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "List",
+            "Row",
+            "Spacer",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "67210c33e559f72dad77a5f8126a525251f49c0d888c852b5adba187cde4a3d7"
+    },
+    {
+      "id": 25,
+      "main": {
+        "started": "2026-12-07T10:43:03+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 9,
+        "sources": 70,
+        "id": "91df7a3c-30f5-4eb0-8f0d-6392874a7b62",
+        "ms": 14806,
+        "tokens": {
+          "inHit": 41472,
+          "inMiss": 16468,
+          "out": 2425,
+          "thinking": 413
+        },
+        "costCNY": 0.053994879999999995
+      },
+      "repair": {
+        "started": "2026-12-07T10:43:18+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "b291a3e7-94a5-4cbc-9974-915261fd18c4",
+        "ms": 5760,
+        "tokens": {
+          "inHit": 256,
+          "inMiss": 522,
+          "out": 1191,
+          "thinking": 947
+        },
+        "costCNY": 0.01058224
+      },
+      "repairAccepted": true,
+      "fenceRecovered": false,
+      "verdict": "model",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Card",
+            "Chart",
+            "Col",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "excess-args",
+          "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+        }
+      ],
+      "answerSha256": "26570403d6b06d06d59a52a18a65d2b42ba9b0da908c60851ec6e9b5a95ba0e1"
+    },
+    {
+      "id": 26,
+      "main": {
+        "started": "2026-12-07T10:43:08+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 75,
+        "id": "38d57f77-51da-4cec-9c5b-5feff9a24ce0",
+        "ms": 40712,
+        "tokens": {
+          "inHit": 67584,
+          "inMiss": 18687,
+          "out": 7804,
+          "thinking": 6133
+        },
+        "costCNY": 0.10250936
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Spacer",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "a4bd4a8899d39e85b66e09f431d1cdd07f6640280c1f3cc27f3eebf1a74c6559"
+    },
+    {
+      "id": 27,
+      "main": {
+        "started": "2026-12-07T10:43:09+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 13,
+        "sources": 50,
+        "id": "f1f079d2-2e70-4c59-81de-324543d73e8f",
+        "ms": 12639,
+        "tokens": {
+          "inHit": 93184,
+          "inMiss": 19828,
+          "out": 1996,
+          "thinking": 442
+        },
+        "costCNY": 0.05935136
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "chart-height-slot"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Card",
+            "Chart",
+            "Col",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "chart-height-slot"
+      ],
+      "repairIssues": [],
+      "answerSha256": "b972177a190fd1d3b501ba6a4649d2ef212c826df025fb4c8e883bbc30681ab7"
+    },
+    {
+      "id": 28,
+      "main": {
+        "started": "2026-12-07T10:43:12+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 75,
+        "id": "e576dbc8-597b-44b2-b6e7-6d163c2d8c14",
+        "ms": 14632,
+        "tokens": {
+          "inHit": 68608,
+          "inMiss": 19396,
+          "out": 2116,
+          "thinking": 389
+        },
+        "costCNY": 0.05846432
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "text-only",
+      "validCards": 0,
+      "rawCardCount": 0,
+      "checkedCards": [],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "285bc5b7eb11bf1d8cc76ef95d8a8d8c6a72e7c2b3686c0de258bc81a89ef67c"
+    },
+    {
+      "id": 29,
+      "main": {
+        "started": "2026-12-07T10:43:16+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 7,
+        "sources": 44,
+        "id": "d6009032-69db-44a5-95ea-0a94c2d87933",
+        "ms": 11889,
+        "tokens": {
+          "inHit": 41600,
+          "inMiss": 12826,
+          "out": 1809,
+          "thinking": 139
+        },
+        "costCNY": 0.041788
+      },
+      "repair": {
+        "started": "2026-12-07T10:43:27+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "5c0ac653-cbe5-41fb-9d0b-925546345c30",
+        "error": "timeout",
+        "ms": 8002
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "invalid-statement",
+              "detail": "Check for incomplete assignments, unbalanced delimiters or invalid separators."
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "invalid-statement",
+          "detail": "Check for incomplete assignments, unbalanced delimiters or invalid separators."
+        }
+      ],
+      "answerSha256": "083f43f543421ee4b7bc3a1d58bda0349d846ca89aff031b1509b63d20703a7a"
+    },
+    {
+      "id": 30,
+      "main": {
+        "started": "2026-12-07T10:43:21+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 70,
+        "id": "2eca3dd8-2800-4977-a2b0-bb402990ecd5",
+        "ms": 28328,
+        "tokens": {
+          "inHit": 66944,
+          "inMiss": 20047,
+          "out": 5132,
+          "thinking": 3701
+        },
+        "costCNY": 0.08382776000000002
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Col",
+            "Grid",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "1517b57364ad256168a459e6254340c509eca641fd243c436596c50be69a5bf5"
+    },
+    {
+      "id": 31,
+      "main": {
+        "started": "2026-12-07T10:43:24+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 48,
+        "id": "49c3de62-377a-4205-803e-2c4237c52714",
+        "ms": 13439,
+        "tokens": {
+          "inHit": 117120,
+          "inMiss": 17913,
+          "out": 2054,
+          "thinking": 273
+        },
+        "costCNY": 0.0569428
+      },
+      "repair": {
+        "started": "2026-12-07T10:43:37+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "b56e821e-12cc-4cd4-b092-6bb0728a6a8f",
+        "error": "timeout",
+        "ms": 8002
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "unknown-call",
+              "detail": "factCard"
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "unknown-call",
+          "detail": "factCard"
+        }
+      ],
+      "answerSha256": "79c8e33f7530d0e1a10214febe56f96dc3f2593f94fba637082ce3b242930cc1"
+    },
+    {
+      "id": 32,
+      "main": {
+        "started": "2026-12-07T10:43:24+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 7,
+        "sources": 50,
+        "id": "0f031572-7687-4777-9a18-c21ca0a120c9",
+        "ms": 16537,
+        "tokens": {
+          "inHit": 40704,
+          "inMiss": 13741,
+          "out": 2879,
+          "thinking": 1585
+        },
+        "costCNY": 0.05214216000000001
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "unicode-property"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Divider",
+            "Row",
+            "Spacer",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "unicode-property"
+      ],
+      "repairIssues": [],
+      "answerSha256": "0baf1ec1f33d894a0881385b815f5659ae0b3022bd1c683381b4763e0659ca5b"
+    },
+    {
+      "id": 33,
+      "main": {
+        "started": "2026-12-07T10:43:27+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 13,
+        "sources": 46,
+        "id": "2e9a775c-ec57-4fa5-8a5d-054ab0abcac3",
+        "ms": 28239,
+        "tokens": {
+          "inHit": 70016,
+          "inMiss": 19515,
+          "out": 5505,
+          "thinking": 3780
+        },
+        "costCNY": 0.08587064
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Box",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Icon",
+            "List",
+            "Row",
+            "Spacer",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "6e6c3b7d4cd5129729a11e69efe3c6d37c10bc5565a233cd9c5f257ba5644740"
+    },
+    {
+      "id": 34,
+      "main": {
+        "started": "2026-12-07T10:43:35+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 6,
+        "sources": 58,
+        "id": "4e0da3bb-ef18-4b5b-9785-608c24847330",
+        "ms": 14578,
+        "tokens": {
+          "inHit": 40576,
+          "inMiss": 13157,
+          "out": 2366,
+          "thinking": 812
+        },
+        "costCNY": 0.046865040000000004
+      },
+      "repair": {
+        "started": "2026-12-07T10:43:50+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "2b2c4e8f-495e-4664-97fc-8cf8508919b4",
+        "ms": 2740,
+        "tokens": {
+          "inHit": 256,
+          "inMiss": 418,
+          "out": 604,
+          "thinking": 376
+        },
+        "costCNY": 0.00567824
+      },
+      "repairAccepted": true,
+      "fenceRecovered": false,
+      "verdict": "model",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "excess-args",
+          "detail": "Chart takes 7 arg(s), got 8 (1 excess dropped)"
+        }
+      ],
+      "answerSha256": "ffdc7544ae4388cbdb4e2c33de6428650ed3ee3e7caa26b6c30b0ce945beed3c"
+    },
+    {
+      "id": 35,
+      "main": {
+        "started": "2026-12-07T10:43:37+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 12,
+        "sources": 61,
+        "id": "108aa342-9713-4362-ac7a-c6d00426cf64",
+        "ms": 26807,
+        "tokens": {
+          "inHit": 97792,
+          "inMiss": 19456,
+          "out": 5089,
+          "thinking": 3804
+        },
+        "costCNY": 0.08353567999999999
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Icon",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "65816632c6151d2970969292365d6e484b7857c7070978b490c2da81ef156d9c"
+    },
+    {
+      "id": 36,
+      "main": {
+        "started": "2026-12-07T10:43:40+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 86,
+        "id": "810770b1-dd51-4565-90c9-b3981a4aeb34",
+        "ms": 32821,
+        "tokens": {
+          "inHit": 68864,
+          "inMiss": 20227,
+          "out": 6659,
+          "thinking": 4882
+        },
+        "costCNY": 0.09648055999999999
+      },
+      "repair": {
+        "started": "2026-12-07T10:44:13+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "3908db72-9bc7-44fa-88f6-a2bfcc1cc49c",
+        "error": "timeout",
+        "ms": 8001
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "invalid-statement",
+              "detail": "Check for incomplete assignments, unbalanced delimiters or invalid separators."
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "invalid-statement",
+          "detail": "Check for incomplete assignments, unbalanced delimiters or invalid separators."
+        }
+      ],
+      "answerSha256": "e539b8d265fe110f4b9b22011c731d88e2881c4174e6610e6321e0d95b303414"
+    },
+    {
+      "id": 37,
+      "main": {
+        "started": "2026-12-07T10:43:44+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 7,
+        "sources": 48,
+        "id": "ee358c24-6913-4562-9cec-233d6a21de25",
+        "ms": 14840,
+        "tokens": {
+          "inHit": 40320,
+          "inMiss": 13776,
+          "out": 2325,
+          "thinking": 328
+        },
+        "costCNY": 0.0477648
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "Quote",
+            "Row",
+            "Spacer",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "6850b81c5ed5341b66160d5b29586966a064ede730ab0a651bda24b2a969d3c0"
+    },
+    {
+      "id": 38,
+      "main": {
+        "started": "2026-12-07T10:43:45+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 46,
+        "id": "d755c06c-84c6-4419-a2bf-d3e44bd3d9eb",
+        "ms": 32194,
+        "tokens": {
+          "inHit": 41856,
+          "inMiss": 13902,
+          "out": 6668,
+          "thinking": 5274
+        },
+        "costCNY": 0.08282224
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "af2ef2e3945fe8baebcb0754aa8503fac063b36551bf234f2f2c3fda22083a18"
+    },
+    {
+      "id": 39,
+      "main": {
+        "started": "2026-12-07T10:43:49+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 38,
+        "id": "a778b2ab-74e3-4c6e-82d6-798b60d6546c",
+        "ms": 35235,
+        "tokens": {
+          "inHit": 40960,
+          "inMiss": 12522,
+          "out": 7175,
+          "thinking": 5249
+        },
+        "costCNY": 0.08408239999999999
+      },
+      "repair": {
+        "started": "2026-12-07T10:44:24+08:00",
+        "status": 200,
+        "finish": null,
+        "searchCalls": 0,
+        "sources": 0,
+        "id": "36cc2dea-85da-4922-b6ba-e4c54b76ff17",
+        "error": "timeout",
+        "ms": 8001
+      },
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "repair-timeout",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            },
+            {
+              "code": "type-mismatch",
+              "detail": "field \"/padding\" expects number but got string"
+            }
+          ],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        },
+        {
+          "code": "type-mismatch",
+          "detail": "field \"/padding\" expects number but got string"
+        }
+      ],
+      "answerSha256": "4a0a8d90630af0de4a6cbac531d0b09f9232ed4392768b8f93009711091cda32"
+    },
+    {
+      "id": 40,
+      "main": {
+        "started": "2026-12-07T10:43:50+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 14,
+        "sources": 49,
+        "id": "d152112e-ca0f-4a2c-8af2-b5b68347b604",
+        "ms": 50633,
+        "tokens": {
+          "inHit": 74240,
+          "inMiss": 20865,
+          "out": 10802,
+          "thinking": 8621
+        },
+        "costCNY": 0.1311156
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "10f286023523c19648e66031fea5a377e0a5cf31eb1db0e20deb081cdd1324f1"
+    },
+    {
+      "id": 41,
+      "main": {
+        "started": "2026-12-07T10:43:53+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 9,
+        "sources": 36,
+        "id": "f0517ee8-435d-48ba-8bfc-2c38dd3c2b6b",
+        "ms": 11865,
+        "tokens": {
+          "inHit": 40320,
+          "inMiss": 14255,
+          "out": 2036,
+          "thinking": 230
+        },
+        "costCNY": 0.0464108
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "failure",
+      "failure": "invalid",
+      "validCards": 0,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": false,
+          "fixes": [],
+          "issues": [],
+          "types": [],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "4b9b715cb55c9da9d778ad0887639275517d3214e5bb3321158b3fb01c6f784f"
+    },
+    {
+      "id": 42,
+      "main": {
+        "started": "2026-12-07T10:43:55+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 11,
+        "sources": 45,
+        "id": "527d6c9a-8bef-407f-b1a7-2081462bc93f",
+        "ms": 11130,
+        "tokens": {
+          "inHit": 67456,
+          "inMiss": 16336,
+          "out": 1911,
+          "thinking": 326
+        },
+        "costCNY": 0.05065824
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "Icon",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "af8c6631c44c1053ccad866fe9d9846b67432042ae9c0a0dfc21f85dc62d9cde"
+    },
+    {
+      "id": 43,
+      "main": {
+        "started": "2026-12-07T10:43:58+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 63,
+        "id": "b028e002-9a6f-4208-90c2-ab53f2026e3b",
+        "ms": 50911,
+        "tokens": {
+          "inHit": 64128,
+          "inMiss": 15433,
+          "out": 10143,
+          "thinking": 8199
+        },
+        "costCNY": 0.11457511999999999
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Box",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "Label",
+            "List",
+            "ListItem",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "bbdc85e603c1b7512f0c9d696bf37177362683adaa46f184e978494cc70b1c3c"
+    },
+    {
+      "id": 44,
+      "main": {
+        "started": "2026-12-07T10:44:04+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 9,
+        "sources": 62,
+        "id": "2235e203-34fe-4a6b-94b9-e0b4633350b9",
+        "ms": 19422,
+        "tokens": {
+          "inHit": 65024,
+          "inMiss": 16816,
+          "out": 2978,
+          "thinking": 771
+        },
+        "costCNY": 0.06005696
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Row",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "1be6fc89e1525dba9a24711956b24139e9a20c9b72b826b6c812decc011195c8"
+    },
+    {
+      "id": 45,
+      "main": {
+        "started": "2026-12-07T10:44:05+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 7,
+        "sources": 39,
+        "id": "2f5110b0-d87d-489b-b056-fc94dd8e5fab",
+        "ms": 53553,
+        "tokens": {
+          "inHit": 40704,
+          "inMiss": 11510,
+          "out": 10753,
+          "thinking": 9213
+        },
+        "costCNY": 0.11067216
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Grid",
+            "List",
+            "ListItem",
+            "Quote",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "2b63d5d6d1b2b2c4933e5c4257ae4e1cba6b752f49c16f91c42fad53ca34a3ee"
+    },
+    {
+      "id": 46,
+      "main": {
+        "started": "2026-12-07T10:44:06+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 8,
+        "sources": 36,
+        "id": "c0a52077-a87d-42e9-b2be-8986fbfb8113",
+        "ms": 10235,
+        "tokens": {
+          "inHit": 40448,
+          "inMiss": 12900,
+          "out": 1572,
+          "thinking": 631
+        },
+        "costCNY": 0.039993919999999995
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "05145f952db174fe8b7fbec8800cf929f14170cd7754af12c39e7bcee1d5d61d"
+    },
+    {
+      "id": 47,
+      "main": {
+        "started": "2026-12-07T10:44:17+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 14,
+        "sources": 50,
+        "id": "c5cdf234-6360-4dce-87ca-c93df2dc9bd3",
+        "ms": 16172,
+        "tokens": {
+          "inHit": 67456,
+          "inMiss": 21208,
+          "out": 2778,
+          "thinking": 732
+        },
+        "costCNY": 0.06733824
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Card",
+            "Col",
+            "Divider",
+            "Grid",
+            "Icon",
+            "List",
+            "ListItem",
+            "Quote",
+            "Row",
+            "Spacer",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "17b611b3517b0088bc206480252c6efa4ce6b44c8683667cfb66df184212e835"
+    },
+    {
+      "id": 48,
+      "main": {
+        "started": "2026-12-07T10:44:17+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 37,
+        "id": "07c1aae6-09a1-41d6-abc7-41c489930e11",
+        "ms": 28897,
+        "tokens": {
+          "inHit": 68608,
+          "inMiss": 16378,
+          "out": 5359,
+          "thinking": 3896
+        },
+        "costCNY": 0.07837232000000001
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "List",
+            "Row",
+            "Spacer",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "0caf16148a06f8bb81d1d6c79049ecd2890b10eb945423e32c304097503a6632"
+    },
+    {
+      "id": 49,
+      "main": {
+        "started": "2026-12-07T10:44:21+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 14,
+        "sources": 87,
+        "id": "37d0ce2a-7d7b-4dff-8482-51e72f19371f",
+        "ms": 26238,
+        "tokens": {
+          "inHit": 248064,
+          "inMiss": 21262,
+          "out": 4448,
+          "thinking": 2782
+        },
+        "costCNY": 0.08803056
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "direct",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Col",
+            "Grid",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": []
+        }
+      ],
+      "localFixes": [],
+      "repairIssues": [],
+      "answerSha256": "d4699663bfdde1d640e1ae49c98b3727afd58cb57259b655318d36ad4dd84d96"
+    },
+    {
+      "id": 50,
+      "main": {
+        "started": "2026-12-07T10:44:23+08:00",
+        "status": 200,
+        "finish": "stop",
+        "searchCalls": 10,
+        "sources": 45,
+        "id": "1062dba3-e5a0-4960-a8e6-c5459f91d4d6",
+        "ms": 23947,
+        "tokens": {
+          "inHit": 41600,
+          "inMiss": 16520,
+          "out": 4839,
+          "thinking": 3615
+        },
+        "costCNY": 0.073416
+      },
+      "repair": null,
+      "repairAccepted": false,
+      "fenceRecovered": false,
+      "verdict": "local",
+      "failure": null,
+      "validCards": 1,
+      "rawCardCount": 1,
+      "checkedCards": [
+        {
+          "closed": true,
+          "valid": true,
+          "fixes": [
+            "chart-height-slot"
+          ],
+          "issues": [],
+          "types": [
+            "Badge",
+            "Caption",
+            "Card",
+            "Chart",
+            "Col",
+            "Divider",
+            "List",
+            "ListItem",
+            "Row",
+            "Table",
+            "Text",
+            "Title"
+          ],
+          "chartTypes": [
+            "line"
+          ]
+        }
+      ],
+      "localFixes": [
+        "chart-height-slot"
+      ],
+      "repairIssues": [],
+      "answerSha256": "d48221015cb9a0e65c46e920d287170e26f3e1c4b84ed6097d7c0c5cedc57d59"
+    }
+  ],
+  "independentAudit": {
+    "mainFinishes": {
+      "stop": 50
+    },
+    "knownTokenCostCNY": 3.4871710399999984,
+    "approximateCostCeilingCNY": 3.7576190399999985,
+    "missingMainUsage": [],
+    "missingRepairUsage": [
+      {
+        "id": 3,
+        "inputBytes": 7058,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.031012
+      },
+      {
+        "id": 5,
+        "inputBytes": 5981,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.028858
+      },
+      {
+        "id": 15,
+        "inputBytes": 6015,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.028926
+      },
+      {
+        "id": 17,
+        "inputBytes": 6418,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.029732
+      },
+      {
+        "id": 21,
+        "inputBytes": 7630,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.032156
+      },
+      {
+        "id": 29,
+        "inputBytes": 6536,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.029968
+      },
+      {
+        "id": 31,
+        "inputBytes": 5914,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.028724
+      },
+      {
+        "id": 36,
+        "inputBytes": 6659,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.030214
+      },
+      {
+        "id": 39,
+        "inputBytes": 6981,
+        "outputTokenLimit": 2048,
+        "estimatedCeilingCNY": 0.030858
+      }
+    ],
+    "repairTimeouts": 9,
+    "otherRepairFailures": 0,
+    "rawCardFailures": [
+      {
+        "id": 9,
+        "invalidCardUTF8Bytes": [
+          3930
+        ]
+      },
+      {
+        "id": 41,
+        "invalidCardUTF8Bytes": [
+          4398
+        ]
+      }
+    ],
+    "rawReplySha256": "f03183dffa5e3b259d867a9452f9bc99c3af54f49e1acffc558068dd73292307"
+  },
+  "localFixCounts": {
+    "wrapped-expression": 4,
+    "text-size": 1,
+    "chart-height-slot": 4,
+    "unicode-property": 1
+  },
+  "pricingSource": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+  "approximateCeilingMethod": "Unreported repair requests use the uncached peak input price with UTF-8 bytes plus 256 as a conservative input-token planning estimate, and the configured 2048-token output cap. This is a budget estimate, not an invoice."
+}

@@ -19,6 +19,32 @@ runInNewContext(readFileSync(join(assets, "openui-runtime.js"), "utf8"), host);
 const evaluate = (program, changes = {}, repair = true) =>
   JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify({ program, changes, repair })));
 
+test("requests one scoped repair for a rejected card and verifies the replacement", () => {
+  const run = (request) => JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify(request)));
+  const prompt = readFileSync(join(assets, "openui-offline-prompt.txt"), "utf8");
+  const program = 'root = Col([Text("票价 ¥120", colour:"muted")])';
+  const good = 'root = Col([Text("票价 ¥120", color:"muted")])';
+  const fence = (body) => "\x60\x60\x60openui-lang\n" + body + "\n\x60\x60\x60";
+  const text = "🦋 前文\n" + fence(program) + "\n中段\n" + fence(program) + "\n尾段";
+  const plan = run({ repairReply: { text, prompt } });
+  assert.match(plan.instructions, /^Text\(text:/m);
+  assert.doesNotMatch(plan.instructions, /^Map\(/m);
+  const input = JSON.parse(plan.input);
+  assert.equal(input.issues[0].code, "invalid-arguments");
+  assert.equal(input.program, program + "\n");
+  assert.equal(text.slice(plan.start, plan.end), program + "\n");
+  const check = (reply) => run({ checkRepair: { program, reply, prompt } });
+  assert.equal(check(fence(good)).program, good);
+  assert.equal(check(fence(good) + "\n附加正文"), null);
+  assert.equal(check('root = Col([Text("票价 ¥120"), Button("继续")])'), null);
+  assert.equal(check('root = Col([Text("票价 ¥120"), Image("https://example.com/a.png")])'), null);
+  assert.equal(run({ repairReply: { text: fence(good), prompt } }), null);
+  assert.equal(run({ repairReply: { text: fence('root = Col([Query("tool")])'), prompt } }), null);
+  assert.equal(run({ repairReply: { text: "\x60\x60\x60openui-lang\n" + program, prompt } }), null);
+  const unknown = run({ cardRepair: { program: 'root = Col([Unknown("票价 ¥120")])', prompt } });
+  assert.deepEqual(JSON.parse(unknown.input).issues, [{ code: "unknown-call", detail: "Unknown" }]);
+});
+
 test("renders real model chart keys and named optional fields without changing literal text", () => {
   const result = evaluate(
     'root = Col([Chart("bar", [{name:"甲店", 总价:44}, {name:"乙店", 总价:23}], "name", ["总价"]), Text("示例 {总价:44}", weight:"semibold")])',

@@ -175,6 +175,9 @@ final class ChatSessionController: ObservableObject {
             if assistant.status == .completed {
                 commitGenerativeReply(to: assistant)
             } else {
+                if let assembler = generativeReplyAssembler {
+                    assistant.text = assembler.reply(messageID: assistant.id, final: true).textSnapshot
+                }
                 assistant.generativeReply = nil
             }
             saveResponseDetails(to: assistant)
@@ -953,6 +956,12 @@ final class ChatSessionController: ObservableObject {
 
     private func recordNewCards(in reply: GenerativeReply) {
         newCardIDs.formUnion(reply.blocks.compactMap { $0.payload?.surface?.surfaceId })
+    }
+
+    func repairGenerativeReply(using provider: any LLMProvider, model: PaperButterflyCore.ModelConfiguration, prompt: String) async throws {
+        guard let generativeReplyAssembler else { return }
+        statusText = "正在回答…"
+        try await generativeReplyAssembler.repair(using: provider, model: model, prompt: prompt)
     }
 
     private func commitGenerativeReply(to message: MessageEntity, recoverFence: Bool = false) {
