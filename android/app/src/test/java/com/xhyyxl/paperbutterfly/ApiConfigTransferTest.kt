@@ -13,7 +13,7 @@ import org.junit.Test
 class ApiConfigTransferTest {
     @Test
     fun `Bocha only config round trips and older v2 remains accepted`() {
-        val text = """{"format":"paperbutterfly-api-config","version":2,"bocha":{"apiKey":" test-bocha "}}"""
+        val text = """{"format":"paperbutterfly-api-config","version":2,"exportedAt":1700000000000,"bocha":{"apiKey":" test-bocha "}}"""
         val payload = ApiConfigTransfer.validateAndParse(text)
         assertEquals("test-bocha", payload.bocha?.apiKey)
         assertEquals(payload, ApiConfigTransfer.validateAndParse(ApiConfigTransfer.serialize(payload)))
