@@ -26,6 +26,8 @@ Anthropic 的预设是 `https://api.anthropic.com/v1`。列模型使用 Anthropi
 
 Android 设置列表与编辑页避让屏幕切口。编辑页在自身窗口内处理系统栏和输入法遮挡，表单内容可以继续滚动。[Android 导航与编辑窗口](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/navigation/AppNavHost.kt) · [界面回归](VALIDATION.md#生成式界面里程碑-0)
 
+双端设置首页按「服务商与模型」「多步查证」「图片」「创作模型」等项目分组。Android 的服务商与模型编辑使用底部弹层，预设地址与远程模型列表各有独立选择页。Android 的应用更新入口位于设置底部。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照) · [Android 应用更新](F_15_android-app-updates.md)
+
 ## 验证与遗留
 
 - `testResolvesRegisteredFactory` 和 `testRejectsUnregisteredFactory` 检查已注册、未注册类型的解析结果。[Swift 单元测试](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/ProviderRegistryTests.swift)

@@ -1,7 +1,11 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,20 +16,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
+import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import java.text.NumberFormat
 
 @Composable
@@ -55,8 +61,35 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
     )
     val state by viewModel.uiState.collectAsState()
     var pickingModels by rememberSaveable { mutableStateOf(false) }
+    var pickingPreset by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = state.isSaving) {}
+    BackHandler(enabled = state.isSaving || pickingModels || pickingPreset) {
+        if (!state.isSaving) {
+            pickingModels = false
+            pickingPreset = false
+        }
+    }
+    if (pickingPreset) {
+        ProviderPresetPage(
+            selected = state.preset,
+            onBack = { pickingPreset = false },
+            onSelect = { preset ->
+                viewModel.selectPreset(preset)
+                pickingPreset = false
+            }
+        )
+        return
+    }
+    if (pickingModels && state.remoteModels.isNotEmpty()) {
+        RemoteModelPicker(
+            models = state.remoteModels,
+            savedIds = state.savedModels.mapTo(mutableSetOf()) { it.modelIdentifier },
+            selectedIds = state.remoteSelectionIds,
+            onToggle = viewModel::toggleModel,
+            onClose = { pickingModels = false }
+        )
+        return
+    }
     EditorForm(
         title = if (providerId == null) "添加服务商" else "编辑服务商",
         onCancel = onBack,
@@ -70,7 +103,7 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
             }
         } else {
             SettingsGroup("服务商") {
-                ProviderPresetPicker(state.preset, viewModel::selectPreset, enabled = !state.isSaving)
+                ProviderPresetLink(state.preset, enabled = !state.isSaving) { pickingPreset = true }
                 SettingsDivider()
                 SettingsInput(
                     state.baseUrl, viewModel::onBaseUrlChange, "https://api.example.com/v1",
@@ -142,43 +175,68 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
             }
         }
     }
-    if (pickingModels && state.remoteModels.isNotEmpty()) {
-        RemoteModelPicker(
-            models = state.remoteModels,
-            savedIds = state.savedModels.mapTo(mutableSetOf()) { it.modelIdentifier },
-            selectedIds = state.remoteSelectionIds,
-            onToggle = viewModel::toggleModel,
-            onClose = { pickingModels = false }
-        )
-    }
     SettingsError("配置失败", state.errorMessage, viewModel::dismissError)
 }
 
 @Composable
-private fun ProviderPresetPicker(selected: ProviderPreset, onSelect: (ProviderPreset) -> Unit, enabled: Boolean) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                SettingsAction("Base URL · ${selected.label}", enabled, { open = true }) {
-                    ProviderLogo(selected)
+private fun ProviderPresetLink(selected: ProviderPreset, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ProviderLogo(selected)
+        Text("Base URL", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(selected.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun ProviderPresetPage(
+    selected: ProviderPreset,
+    onBack: () -> Unit,
+    onSelect: (ProviderPreset) -> Unit
+) {
+    ProviderEditorPage("Base URL", onBack) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            SettingsGroup {
+                ProviderPreset.entries.forEachIndexed { index, preset ->
+                    if (index > 0) SettingsDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp)
+                            .clickable(role = Role.Button) { onSelect(preset) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ProviderLogo(preset)
+                        Text(preset.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        if (selected == preset) Icon(Icons.Default.Check, "当前选项", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
-            Icon(Icons.Default.ExpandMore, null, Modifier.padding(end = 16.dp).size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (preset in ProviderPreset.entries) {
-                DropdownMenuItem(
-                    text = { Text(preset.label) },
-                    leadingIcon = { ProviderLogo(preset) },
-                    trailingIcon = { if (selected == preset) Icon(Icons.Default.Check, "当前选项") },
-                    onClick = {
-                        onSelect(preset)
-                        open = false
-                    }
-                )
-            }
+    }
+}
+
+@Composable
+private fun ProviderEditorPage(
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            AppToolbarButton(
+                Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", onClick = onBack,
+                modifier = Modifier.align(Alignment.CenterStart)
+            )
         }
+        content()
     }
 }
 
@@ -213,39 +271,36 @@ private fun RemoteModelPicker(
     onClose: () -> Unit
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("勾选模型") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("搜索模型") },
-                    singleLine = true
-                )
-                LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                    items(models.filter { it.id.contains(query, true) || it.displayName.contains(query, true) }, key = { it.id }) { model ->
-                        val saved = model.id in savedIds
-                        val checked = saved || model.id in selectedIds
+    val filtered = models.filter { it.id.contains(query, true) || it.displayName.contains(query, true) }
+    ProviderEditorPage("勾选模型", onClose) {
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            SettingsGroup { SettingsInput(query, { query = it }, "搜索模型") }
+        }
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            items(filtered, key = { it.id }) { model ->
+                val saved = model.id in savedIds
+                val checked = saved || model.id in selectedIds
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column {
                         Row(
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp)
                                 .toggleable(checked, enabled = !saved, role = Role.Checkbox) { onToggle(model) }
-                                .padding(vertical = 7.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(checked, onCheckedChange = null, enabled = !saved)
                             Box(Modifier.weight(1f)) {
                                 ModelChoiceText(model.displayName, model.id, model.contextWindowTokens)
                             }
+                            if (saved) Text("已添加", style = MaterialTheme.typography.bodySmall)
+                            Checkbox(checked, onCheckedChange = null, enabled = !saved)
                         }
+                        SettingsDivider()
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("完成（${selectedIds.size}）") } }
-    )
+        }
+    }
 }
 
 @Composable

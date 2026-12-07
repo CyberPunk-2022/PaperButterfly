@@ -11,6 +11,8 @@
 
 用户可以说“生成五秒的竖屏视频”，也可以在看过一组图片后说“只用第六张做视频”。如果要求“先生成一张图，再让它动起来”，客户端在图片生成成功后取得该步产物，作为视频步骤的输入。视频处于排队或生成中时，聊天界面显示相应状态。[图片生成](F_08_image-generation.md) · [图库选择](F_06_image-gallery.md)
 
+双端从「设置 → 配置视频模型」进入独立设置页。点击消息里的成片，从底部打开播放弹层，并使用各自平台的播放器控件。Android 模拟器验证了设置入口。本轮实体设备播放待验证。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照)
+
 ## 实现与取舍
 
 1. 两端的创作执行入口根据计划区分文字输入、已选参考图和上一步生成图。在允许联网时，明确给出的受支持视频或音频链接也可作为对应类型的参考素材。[iOS 执行入口](../../PaperButterfly/Features/Chat/ChatSessionController.swift) · [Android 执行入口](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/DirectTurnExecutor.kt)

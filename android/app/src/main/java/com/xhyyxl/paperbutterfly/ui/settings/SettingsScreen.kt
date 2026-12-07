@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -35,11 +38,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -65,9 +69,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,7 +85,9 @@ import com.xhyyxl.paperbutterfly.domain.CreatedMedia
 import com.xhyyxl.paperbutterfly.domain.MediaModelSettings
 import kotlinx.coroutines.CancellationException
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorSheet
 import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
+import com.xhyyxl.paperbutterfly.ui.theme.EditorButton
 import com.xhyyxl.paperbutterfly.ui.theme.ServerRackIcon
 import com.xhyyxl.paperbutterfly.updates.UpdateViewModel
 import kotlinx.coroutines.launch
@@ -89,6 +97,7 @@ internal fun SettingsScreen(
     onAddProvider: () -> Unit,
     onEditProvider: (String) -> Unit,
     onOpenModels: () -> Unit,
+    onOpenMedia: (CreatedMedia.Kind) -> Unit,
     updates: UpdateViewModel
 ) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
@@ -107,7 +116,6 @@ internal fun SettingsScreen(
     var importPreview by remember { mutableStateOf<ImportPreview?>(null) }
     var bochaKey by remember { mutableStateOf("") }
     var hasBochaKey by remember { mutableStateOf(false) }
-    var mediaEditor by remember { mutableStateOf<CreatedMedia.Kind?>(null) }
     LaunchedEffect(viewModel) { hasBochaKey = viewModel.hasBochaKey() }
     LaunchedEffect(update.feedback) {
         val message = update.feedback ?: return@LaunchedEffect
@@ -124,7 +132,20 @@ internal fun SettingsScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
             Box {
-                AppToolbarButton(Icons.Outlined.MoreHoriz, "更多操作", onClick = { isOverflowMenuOpen = true })
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shadowElevation = 5.dp
+                ) {
+                    Row {
+                        IconButton(onClick = { isOverflowMenuOpen = true }, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Outlined.MoreHoriz, "更多操作")
+                        }
+                        IconButton(onClick = onAddProvider, modifier = Modifier.size(44.dp)) {
+                            Icon(Icons.Default.Add, "添加服务商")
+                        }
+                    }
+                }
                 DropdownMenu(
                     expanded = isOverflowMenuOpen,
                     onDismissRequest = { isOverflowMenuOpen = false }
@@ -156,7 +177,6 @@ internal fun SettingsScreen(
                     )
                 }
             }
-            AppToolbarButton(Icons.Default.Add, "添加服务商", onClick = onAddProvider)
         }
     ) {
         SettingsGroup("服务商与模型") {
@@ -180,68 +200,61 @@ internal fun SettingsScreen(
                 }
             }
         }
-        SettingsGroup("实验功能") {
-            var enabled by remember { mutableStateOf(com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.enabled(application)) }
-            Row(Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=8.dp), verticalAlignment=Alignment.CenterVertically) {
-                Text("生成式界面", Modifier.weight(1f))
-                androidx.compose.material3.Switch(checked=enabled, onCheckedChange={ value ->
-                    enabled=value
-                    com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.preferences(application).edit().putBoolean("enabled",value).apply()
-                })
-            }
-        }
-        SettingsGroup("多步查证") {
-            OutlinedTextField(
-                value = bochaKey,
-                onValueChange = { bochaKey = it },
-                label = { Text(if (hasBochaKey) "博查 API Key 已配置" else "博查 API Key（可选）") },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation()
-            )
-            Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+        Column {
+            SettingsGroup("多步查证") {
+                SettingsInput(
+                    bochaKey, { bochaKey = it },
+                    if (hasBochaKey) "博查 API Key 已配置" else "博查 API Key（可选）",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = PasswordVisualTransformation()
+                )
                 if (bochaKey.isNotBlank()) {
-                    TextButton(onClick = {
+                    SettingsDivider()
+                    SettingsAction("保存博查 API Key", enabled = true, onClick = {
                         scope.launch {
                             if (viewModel.saveBochaKey(bochaKey)) {
                                 hasBochaKey = true
                                 bochaKey = ""
                             }
                         }
-                    }) { Text("保存博查 API Key") }
+                    }) {}
                 }
                 if (hasBochaKey) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            if (viewModel.saveBochaKey(null)) {
-                                hasBochaKey = false
-                                bochaKey = ""
+                    SettingsDivider()
+                    SettingsAction(
+                        "移除博查 API Key", enabled = true, destructive = true, onClick = {
+                            scope.launch {
+                                if (viewModel.saveBochaKey(null)) {
+                                    hasBochaKey = false
+                                    bochaKey = ""
+                                }
                             }
                         }
-                    }) { Text("移除博查 API Key") }
+                    ) {}
                 }
             }
             SettingsNote("优先使用模型的原生联网搜索。配置博查后，其他支持工具调用的模型也可以按需搜索。")
         }
-        SettingsGroup("创作模型") {
-            TextButton(onClick = { mediaEditor = CreatedMedia.Kind.IMAGE }) { Text("配置生图模型") }
-            SettingsDivider()
-            TextButton(onClick = { mediaEditor = CreatedMedia.Kind.VIDEO }) { Text("配置视频模型") }
-        }
         SettingsGroup("图片") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .clickable(role = Role.Button, onClick = onOpenModels)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-            ) {
-                Text("模型管理", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                SettingsChevron()
-            }
+            SettingsLink("模型管理", onClick = onOpenModels)
             SettingsDivider()
             SettingsNote("为模型标记“支持图片”后，可在每个对话的右上角选择视觉辅助模型。")
+        }
+        SettingsGroup("创作模型") {
+            SettingsLink("配置生图模型") { onOpenMedia(CreatedMedia.Kind.IMAGE) }
+            SettingsDivider()
+            SettingsLink("配置视频模型") { onOpenMedia(CreatedMedia.Kind.VIDEO) }
+        }
+        Column {
+            SettingsGroup("实验功能") {
+                var enabled by remember { mutableStateOf(com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.enabled(application)) }
+                SettingsToggle("生成式界面", enabled) { value ->
+                    enabled = value
+                    com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.preferences(application).edit()
+                        .putBoolean("enabled", value).apply()
+                }
+            }
+            SettingsNote("在普通对话中用原生卡片展示对比、图表和可调参数。")
         }
         SettingsGroup("说明") {
             SettingsNote("可为同一个服务商保存多个模型；对话中可随时切换主模型，历史消息保留原模型标识。")
@@ -265,48 +278,82 @@ internal fun SettingsScreen(
         )
     }
     importPreview?.let { preview ->
-        AlertDialog(
-            onDismissRequest = { importPreview = null },
-            title = { Text("导入 API 配置") },
-            text = {
-                Text(buildString {
-                    if (preview.newProviderNames.isNotEmpty()) {
-                        appendLine("新增 ${preview.newProviderNames.size} 个服务商：${preview.newProviderNames.joinToString("、")}")
+        ImportConfigSheet(
+            preview = preview,
+            hasBochaKey = hasBochaKey,
+            onDismiss = { importPreview = null },
+            onImport = {
+                importPreview = null
+                viewModel.applyImport(preview, onDone = { notice ->
+                    if (preview.payload.bocha != null) {
+                        hasBochaKey = true
+                        bochaKey = ""
                     }
-                    if (preview.overwriteProviderNames.isNotEmpty()) {
-                        appendLine("覆盖 ${preview.overwriteProviderNames.size} 个同名服务商：${preview.overwriteProviderNames.joinToString("、")}")
-                    }
-                    if (preview.payload.providers.isNotEmpty()) appendLine("共 ${preview.modelCount} 个聊天模型")
-                    preview.payload.mediaModels.entries().forEach { (kind, model) ->
-                        appendLine("${ApiConfigTransfer.mediaLabel(kind)} · ${model.modelIdentifier}")
-                    }
-                    if (preview.payload.mediaModels.entries().isNotEmpty()) appendLine("仅更新配置中列出的创作模型。")
-                    if (preview.payload.bocha != null) appendLine(if (hasBochaKey) "更新博查 API Key" else "导入博查 API Key")
-                    append("\n配置中的 API Key 会写入本机加密存储。")
+                    showSnackbar(notice)
                 })
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    importPreview = null
-                    viewModel.applyImport(preview, onDone = { notice ->
-                        if (preview.payload.bocha != null) {
-                            hasBochaKey = true
-                            bochaKey = ""
-                        }
-                        showSnackbar(notice)
-                    })
-                }) { Text("确认导入") }
-            },
-            dismissButton = { TextButton(onClick = { importPreview = null }) { Text("取消") } }
+            }
         )
-    }
-    mediaEditor?.let { kind ->
-        key(kind) { MediaModelDialog(viewModel, kind, onDismiss = { mediaEditor = null }) }
     }
 }
 
 @Composable
-private fun MediaModelDialog(viewModel: SettingsViewModel, kind: CreatedMedia.Kind, onDismiss: () -> Unit) {
+private fun ImportConfigSheet(
+    preview: ImportPreview,
+    hasBochaKey: Boolean,
+    onDismiss: () -> Unit,
+    onImport: () -> Unit
+) {
+    AppEditorSheet(onDismiss = onDismiss) {
+        EditorForm(
+            title = "导入 API 配置", onCancel = onDismiss, onSave = onImport,
+            canSave = true, confirmLabel = "确认导入"
+        ) {
+            if (preview.payload.providers.isNotEmpty()) {
+                SettingsGroup("服务商与模型") {
+                    preview.payload.providers.forEachIndexed { index, provider ->
+                        if (index > 0) SettingsDivider()
+                        val name = provider.name.trim()
+                        val action = if (name in preview.overwriteProviderNames) "更新" else "新增"
+                        ImportSummaryRow(
+                            "$action $name", provider.baseUrl,
+                            provider.models.joinToString("、") { it.modelIdentifier }
+                        )
+                    }
+                }
+            }
+            val media = preview.payload.mediaModels.entries()
+            if (media.isNotEmpty()) {
+                SettingsGroup("创作模型") {
+                    media.forEachIndexed { index, (kind, model) ->
+                        if (index > 0) SettingsDivider()
+                        ImportSummaryRow("${ApiConfigTransfer.mediaLabel(kind)} · ${model.modelIdentifier}", model.baseUrl)
+                    }
+                }
+            }
+            if (preview.payload.bocha != null) {
+                SettingsGroup("联网搜索") {
+                    ImportSummaryRow(if (hasBochaKey) "更新博查 API Key" else "导入博查 API Key")
+                }
+            }
+            SettingsGroup { SettingsNote("配置中的 API Key 会写入本机加密存储。") }
+        }
+    }
+}
+
+@Composable
+private fun ImportSummaryRow(title: String, endpoint: String = "", modelNames: String = "") {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        for (detail in listOf(endpoint, modelNames).filter { it.isNotEmpty() }) {
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun MediaModelScreen(kind: CreatedMedia.Kind, onBack: () -> Unit) {
+    val application = LocalContext.current.applicationContext as PaperButterflyApplication
+    val viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(application))
     val saved = remember(kind) { viewModel.mediaSettings(kind) }
     var baseUrl by remember { mutableStateOf(saved.baseUrl) }
     var model by remember { mutableStateOf(saved.model) }
@@ -335,7 +382,7 @@ private fun MediaModelDialog(viewModel: SettingsViewModel, kind: CreatedMedia.Ki
                 viewModel.saveMediaSettings(kind, MediaModelSettings(baseUrl.trim(), model.trim()), format,
                     apiKey.takeIf { it.isNotBlank() }, remove)
                 apiKey = ""
-                if (remove) hasKey = false else onDismiss()
+                if (remove) hasKey = false else onBack()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -346,33 +393,73 @@ private fun MediaModelDialog(viewModel: SettingsViewModel, kind: CreatedMedia.Ki
         }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(if (isImage) "生图模型" else "视频模型") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isImage) {
-                    TextButton(onClick = {
-                        format = if (format == MediaModelSettings.ImageFormat.ARK) MediaModelSettings.ImageFormat.OPENAI_COMPATIBLE
-                        else MediaModelSettings.ImageFormat.ARK
-                    }) {
-                        Text(if (format == MediaModelSettings.ImageFormat.ARK) "接口格式 · 火山方舟" else "接口格式 · OpenAI 兼容（文生图）")
-                    }
-                } else Text("接口格式 · 火山方舟兼容")
-                OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Base URL") }, singleLine = true)
-                OutlinedTextField(model, { model = it }, label = { Text("模型 ID") }, singleLine = true)
-                OutlinedTextField(apiKey, { apiKey = it }, label = { Text(if (hasKey) "API Key 已配置" else "API Key") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation())
-                if (model.isEmpty() && (!isImage || format == MediaModelSettings.ImageFormat.ARK)) {
-                    TextButton(onClick = { model = example }) { Text("填入示例模型 ID") }
+    BackHandler(enabled = saving) {}
+    SettingsPage(
+        title = if (isImage) "生图模型" else "视频模型",
+        onBack = { if (!saving) onBack() },
+        actions = { EditorButton("保存", enabled = !saving, onClick = { save() }) }
+    ) {
+        SettingsGroup("接口") {
+            if (isImage) {
+                SettingsPicker(
+                    "接口格式", listOf(
+                        MediaModelSettings.ImageFormat.ARK.name to "火山方舟（支持参考图）",
+                        MediaModelSettings.ImageFormat.OPENAI_COMPATIBLE.name to "OpenAI 兼容（文生图）"
+                    ), format.name, enabled = !saving,
+                    onSelect = { format = MediaModelSettings.ImageFormat.valueOf(it) }
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 51.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("接口格式", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text("火山方舟兼容", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (hasKey) TextButton(enabled = !saving, onClick = { save(remove = true) }) { Text("移除 API Key") }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = { TextButton(enabled = !saving, onClick = { save() }) { Text("保存") } },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("取消") } }
-    )
+            SettingsDivider()
+            SettingsInput(
+                baseUrl, { baseUrl = it }, "Base URL", enabled = !saving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+            )
+            SettingsDivider()
+            SettingsInput(
+                model, { model = it }, example, enabled = !saving,
+                modifier = Modifier.semantics { contentDescription = "模型 ID" }
+            )
+            SettingsDivider()
+            SettingsInput(
+                apiKey, { apiKey = it }, if (hasKey) "API Key 已配置" else "API Key", enabled = !saving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = PasswordVisualTransformation()
+            )
+            if (model.isEmpty() && (!isImage || format == MediaModelSettings.ImageFormat.ARK)) {
+                SettingsDivider()
+                SettingsAction("填入示例模型 ID", enabled = !saving, onClick = { model = example }) {}
+            }
+            if (hasKey) {
+                SettingsDivider()
+                SettingsAction("移除 API Key", enabled = !saving, destructive = true, onClick = { save(remove = true) }) {}
+            }
+            error?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLink(label: String, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        SettingsChevron()
+    }
 }
 
 @Composable
@@ -455,8 +542,9 @@ internal fun SettingsPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .padding(bottom = LocalTabBarPadding.current)
                 .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp + LocalTabBarPadding.current)
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp)
         ) {
             Text(title, style = MaterialTheme.typography.headlineLarge, modifier = Modifier.semantics { heading() })
             Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(24.dp), content = content)

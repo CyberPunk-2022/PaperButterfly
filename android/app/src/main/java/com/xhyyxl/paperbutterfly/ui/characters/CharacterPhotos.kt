@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -32,6 +34,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorBar
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorSheet
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -92,16 +96,22 @@ internal fun encodeCharacterPhoto(bitmap: Bitmap): ByteArray {
 }
 
 @Composable
-internal fun CharacterAvatar(name: String, bytes: ByteArray?, size: Dp) {
+internal fun CharacterAvatar(
+    name: String,
+    bytes: ByteArray?,
+    size: Dp,
+    placeholderBackground: Color = MaterialTheme.colorScheme.secondaryContainer,
+    placeholderForeground: Color = MaterialTheme.colorScheme.onSecondaryContainer
+) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+        Modifier.size(size).clip(CircleShape).background(placeholderBackground),
         contentAlignment = Alignment.Center
     ) {
         if (bytes == null) {
             Text(
                 text = name.trim().take(1).ifBlank { "＋" },
                 style = if (size >= 40.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                color = placeholderForeground
             )
         } else {
             CharacterPhoto(bytes, null, Modifier.fillMaxSize(), ContentScale.Crop)
@@ -123,57 +133,64 @@ internal fun AvatarCropDialog(bitmap: Bitmap, onDismiss: () -> Unit, onSave: (By
     var zoom by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("裁剪头像") },
-        text = {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val side = minOf(maxWidth, 280.dp)
-                val pixels = with(LocalDensity.current) { side.toPx() }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Canvas(
-                        Modifier.size(side).clip(CircleShape)
-                            .semantics { contentDescription = "圆形头像裁剪区域" }
-                            .pointerInput(bitmap, pixels) {
-                                detectTransformGestures { _, pan, pinch, _ ->
-                                    zoom = (zoom * pinch).coerceIn(1f, 5f)
-                                    offset = constrainOffset(1f, bitmap, zoom, offset + pan / pixels)
-                                }
-                            }
-                    ) {
-                        val bounds = cropBounds(size.width, bitmap, zoom, offset * size.width)
-                        drawImage(
-                            image,
-                            dstOffset = IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()),
-                            dstSize = IntSize(bounds.width().roundToInt(), bounds.height().roundToInt())
-                        )
-                    }
-                    Slider(
-                        value = zoom,
-                        onValueChange = {
-                            zoom = it
-                            offset = constrainOffset(1f, bitmap, zoom, offset)
-                        },
-                        valueRange = 1f..5f,
-                        modifier = Modifier.semantics { contentDescription = "缩放头像" }
-                    )
-                    Text("拖动并缩放照片，圆内内容会显示为头像。", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+    AppEditorSheet(onDismiss = onDismiss) {
+        AppEditorBar(
+            title = "裁剪头像", onCancel = onDismiss, confirmLabel = "使用头像",
+            onConfirm = {
                 val side = AVATAR_SIDE.toFloat()
                 val cropped = Bitmap.createBitmap(AVATAR_SIDE, AVATAR_SIDE, Bitmap.Config.ARGB_8888)
-                val canvas = android.graphics.Canvas(cropped)
-                canvas.drawColor(android.graphics.Color.WHITE)
-                canvas.drawBitmap(bitmap, null, cropBounds(side, bitmap, zoom, offset * side),
-                    Paint(Paint.FILTER_BITMAP_FLAG))
-                onSave(encodeCharacterPhoto(cropped))
-            }) { Text("使用头像") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
-    )
+                try {
+                    val canvas = android.graphics.Canvas(cropped)
+                    canvas.drawColor(android.graphics.Color.WHITE)
+                    canvas.drawBitmap(bitmap, null, cropBounds(side, bitmap, zoom, offset * side),
+                        Paint(Paint.FILTER_BITMAP_FLAG))
+                    onSave(encodeCharacterPhoto(cropped))
+                } finally {
+                    cropped.recycle()
+                }
+            }
+        )
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val side = minOf(maxWidth, (maxHeight - 120.dp).coerceAtLeast(1.dp), 320.dp)
+            val pixels = with(LocalDensity.current) { side.toPx() }
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Canvas(
+                    Modifier.size(side).clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                        .semantics { contentDescription = "圆形头像裁剪区域" }
+                        .pointerInput(bitmap, pixels) {
+                            detectTransformGestures { _, pan, pinch, _ ->
+                                zoom = (zoom * pinch).coerceIn(1f, 5f)
+                                offset = constrainOffset(1f, bitmap, zoom, offset + pan / pixels)
+                            }
+                        }
+                ) {
+                    val bounds = cropBounds(size.width, bitmap, zoom, offset * size.width)
+                    drawImage(
+                        image,
+                        dstOffset = IntOffset(bounds.left.roundToInt(), bounds.top.roundToInt()),
+                        dstSize = IntSize(bounds.width().roundToInt(), bounds.height().roundToInt())
+                    )
+                }
+                Slider(
+                    value = zoom,
+                    onValueChange = {
+                        zoom = it
+                        offset = constrainOffset(1f, bitmap, zoom, offset)
+                    },
+                    valueRange = 1f..5f,
+                    modifier = Modifier.width(side).semantics { contentDescription = "缩放头像" }
+                )
+                Text(
+                    "拖动并缩放照片，圆内内容会显示为头像。",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 private fun constrainOffset(side: Float, bitmap: Bitmap, zoom: Float, offset: Offset): Offset {

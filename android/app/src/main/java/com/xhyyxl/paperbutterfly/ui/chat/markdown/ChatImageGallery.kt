@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,9 +54,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.xhyyxl.paperbutterfly.domain.ChatWebImage
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorBar
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorSheet
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.HttpTimeout
@@ -107,21 +109,29 @@ internal fun ChatImageGallery(images: List<ChatWebImage>, comparison: Boolean = 
                 }
             }
         } else {
-            val size = Modifier.fillMaxWidth().height(172.dp)
-            if (images.size == 1) {
-                GalleryPreview(images[0], size) {
-                    previewIndex = 0
-                    expanded = true
-                }
-            } else {
-                HorizontalPager(state = pager, modifier = size) { index ->
-                    GalleryPreview(images[index], Modifier.fillMaxSize()) {
-                        previewIndex = index
+            Box(Modifier.fillMaxWidth().height(172.dp)) {
+                if (images.size == 1) {
+                    GalleryPreview(images[0], Modifier.fillMaxSize()) {
+                        previewIndex = 0
                         expanded = true
                     }
+                } else {
+                    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { index ->
+                        GalleryPreview(images[index], Modifier.fillMaxSize()) {
+                            previewIndex = index
+                            expanded = true
+                        }
+                    }
                 }
-                GalleryPagination(pager, images.size)
+                IconButton(
+                    onClick = { previewIndex = pager.currentPage; expanded = true },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), CircleShape)
+                ) {
+                    Icon(Icons.Default.OpenInFull, "打开大图预览")
+                }
             }
+            if (images.size > 1) GalleryPagination(pager, images.size)
             images.getOrNull(pager.currentPage)?.let { GallerySource(it) }
         }
     }
@@ -134,19 +144,14 @@ internal fun ChatImageGallery(images: List<ChatWebImage>, comparison: Boolean = 
             if (!sideBySide) scope.launch { pager.scrollToPage(selected) }
             Unit
         }
-        Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(modifier = Modifier.fillMaxSize()) {
-                Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Text("图片", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        TextButton(onClick = dismiss) { Text("关闭") }
-                    }
-                    HorizontalPager(state = expandedPager, modifier = Modifier.fillMaxWidth().weight(1f)) { index ->
-                        GalleryPhoto(images[index], Modifier.fillMaxSize(), large = true)
-                    }
-                    if (images.size > 1) GalleryPagination(expandedPager, images.size)
-                    images.getOrNull(expandedPager.currentPage)?.let { GallerySource(it) }
+        AppEditorSheet(onDismiss = dismiss) {
+            AppEditorBar(title = "图片", onCancel = null, onConfirm = dismiss, confirmLabel = "关闭")
+            Column(modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                HorizontalPager(state = expandedPager, modifier = Modifier.fillMaxWidth().weight(1f)) { index ->
+                    GalleryPhoto(images[index], Modifier.fillMaxSize().padding(horizontal = 10.dp), large = true)
                 }
+                if (images.size > 1) GalleryPagination(expandedPager, images.size)
+                images.getOrNull(expandedPager.currentPage)?.let { GallerySource(it) }
             }
         }
     }

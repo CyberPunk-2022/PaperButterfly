@@ -20,6 +20,8 @@
 
 Android 的会话列表、聊天工具栏与标题编辑避让状态栏和屏幕切口。输入法弹出时，聊天输入框上移，底部标签暂时隐藏。[Android 导航宿主](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/navigation/AppNavHost.kt) · [标题编辑](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ConversationTitleSheet.kt)
 
+Android 标题编辑采用与 iOS 相同的底部弹层、标题输入分组及顶部操作。聊天输入区的「能力」入口用图标和箭头标识。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照)
+
 Android 当前使用 Room 7，历史库经显式迁移升级。4→5 增加角色档案与会话关联，5→6 把旧角色会话已有的对话模型和视觉辅助模型写入角色档案，6→7 增加可选的角色行为准则和发展大纲。[Room 迁移实现](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/data/database/AppDatabase.kt) · [升级前数据库样例](../../android/app/src/androidTest/assets/pre-api36-room-v3.sql)
 
 ## 双端差异

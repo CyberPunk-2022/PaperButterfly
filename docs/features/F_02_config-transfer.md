@@ -12,6 +12,7 @@
 
 - 纸蝴蝶导出标识为 `paperbutterfly-api-config`。这是首发标识，导入要求使用同一标识。仅含聊天配置时写 v1。包含创作模型或博查配置时写 v2。博查使用可选的 `bocha.apiKey`，也可以单独导入或导出。传输文本可以包含明文 API Key。会话消息、附件、角色档案及其模型绑定均保存在本机，当前配置格式仅覆盖 API 设置。[Swift 协议](../../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Configuration/APIConfigTransfer.swift) · [Kotlin 协议](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/settings/ApiConfigTransfer.kt) · [角色档案](F_14_character-chat.md)
 - 导入先解析与校验，再通过设置页预览并应用。无法识别的格式、较新版本或非法媒体接口会报错。服务商按名称匹配，其下模型按 `modelIdentifier` 匹配。仅更新或增添导入清单中的项。导入的聊天服务商空 Key 会清除其对应凭证。[iOS 导入入口](../../PaperButterfly/Features/Settings/SettingsView.swift) · [Android 预览与合并](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/settings/SettingsViewModel.kt)
+- 双端从「设置 → 更多操作 → 从剪贴板导入配置」打开预览。预览按服务商与模型、创作模型和联网搜索分组，顶部可取消或确认，凭据原文不会显示。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照)
 - 导入预览只展示是否新增或更新博查 Key。确认后，iOS 保存到钥匙串，Android 保存到加密存储。“多步查证”随即显示已配置。缺少 `bocha` 的旧文件保留设备原有的博查 Key。需移除 Key 时使用设置页的移除操作。[博查配置迁移验证](VALIDATION.md#博查配置迁移)
 
 - 每个聊天模型可携带可选整数 `contextWindowTokens`。导出当前保存的实际设置。旧载荷未包含该字段时，合并保留同 ID 模型已有的窗口。首次导入没有窗口的模型时走本机的自动规则。格式仍使用 v1/v2。[模型窗口设置](F_01_provider-model-settings.md) · [往返验证](VALIDATION.md#厂商与多模型配置)

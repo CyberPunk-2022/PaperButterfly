@@ -33,7 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +79,8 @@ import com.xhyyxl.paperbutterfly.ui.settings.ModelManagementScreen
 import com.xhyyxl.paperbutterfly.ui.settings.ProviderEditScreen
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterChatsScreen
 import com.xhyyxl.paperbutterfly.ui.settings.SettingsScreen
+import com.xhyyxl.paperbutterfly.ui.settings.MediaModelScreen
+import com.xhyyxl.paperbutterfly.domain.CreatedMedia
 import com.xhyyxl.paperbutterfly.updates.UpdateViewModel
 
 internal val LocalTabBarPadding = staticCompositionLocalOf { 0.dp }
@@ -90,7 +92,7 @@ private enum class AppTab(
     val icon: ImageVector
 ) {
     Conversations(Routes.CONVERSATIONS_TAB, Routes.CONVERSATIONS, "对话", Icons.Filled.ChatBubble),
-    Characters(Routes.CHARACTERS_TAB, Routes.CHARACTERS, "角色", Icons.Filled.Person),
+    Characters(Routes.CHARACTERS_TAB, Routes.CHARACTERS, "角色", Icons.Filled.AccountCircle),
     Settings(Routes.SETTINGS_TAB, Routes.SETTINGS, "设置", Icons.Filled.Settings)
 }
 
@@ -265,6 +267,11 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
                     onAddProvider = { navController.navigate(Routes.providerEdit()) },
                     onEditProvider = { providerId -> navController.navigate(Routes.providerEdit(providerId)) },
                     onOpenModels = { navController.navigate(Routes.MODEL_MANAGEMENT) },
+                    onOpenMedia = { kind ->
+                        navController.navigate(
+                            if (kind == CreatedMedia.Kind.IMAGE) Routes.IMAGE_MODEL_SETTINGS else Routes.VIDEO_MODEL_SETTINGS
+                        )
+                    },
                     updates = updates
                 )
             }
@@ -275,6 +282,14 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
                     onAddModel = { providerId -> navController.navigate(Routes.modelEdit(providerId)) },
                     onEditModel = { providerId, modelId -> navController.navigate(Routes.modelEdit(providerId, modelId)) }
                 )
+            }
+
+            composable(Routes.IMAGE_MODEL_SETTINGS) {
+                MediaModelScreen(CreatedMedia.Kind.IMAGE) { navController.popBackStack() }
+            }
+
+            composable(Routes.VIDEO_MODEL_SETTINGS) {
+                MediaModelScreen(CreatedMedia.Kind.VIDEO) { navController.popBackStack() }
             }
 
             dialog(
@@ -345,8 +360,8 @@ private fun EditorSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) 
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .widthIn(max = 620.dp)
                 .fillMaxWidth()
-                .fillMaxHeight(),
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                .fillMaxHeight(0.98f),
+            shape = RoundedCornerShape(36.dp),
             color = MaterialTheme.colorScheme.background
         ) {
             Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) { content() }

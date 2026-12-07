@@ -5,39 +5,59 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.sp
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
 import com.xhyyxl.paperbutterfly.data.entity.CharacterProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
+import com.xhyyxl.paperbutterfly.ui.chat.ChatEmptyState
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
+import com.xhyyxl.paperbutterfly.ui.settings.EditorForm
+import com.xhyyxl.paperbutterfly.ui.settings.SettingsAction
+import com.xhyyxl.paperbutterfly.ui.settings.SettingsDivider
+import com.xhyyxl.paperbutterfly.ui.settings.SettingsGroup
+import com.xhyyxl.paperbutterfly.ui.settings.SettingsInput
+import com.xhyyxl.paperbutterfly.ui.settings.SettingsNote
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorSheet
+import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as PaperButterflyApplication
@@ -52,75 +72,109 @@ internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
     var opening by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("角色") },
-                actions = {
-                    IconButton(onClick = { showEditor = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "新增角色")
-                    }
+    val colors = MaterialTheme.colorScheme
+    val listState = rememberLazyListState()
+    var menuCharacterId by remember { mutableStateOf<String?>(null) }
+
+    fun open(character: CharacterProfileEntity) {
+        opening = true
+        scope.launch {
+            try {
+                val model = checkNotNull(availableModels.firstOrNull { it.isDefault } ?: availableModels.firstOrNull()) {
+                    "请在设置中配置可用的聊天模型。"
                 }
-            )
-        },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { padding ->
-        if (characters.isEmpty()) {
-            Box(
-                Modifier.fillMaxSize().padding(padding).padding(bottom = LocalTabBarPadding.current),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(
-                        Icons.Default.Person, null, Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text("还没有角色", style = MaterialTheme.typography.titleLarge)
-                    Text("点击右上角创建角色，设定故事从哪里开始。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val ids = availableModels.map { it.id }.toSet()
+                if (character.modelProfileId != null && character.modelProfileId !in ids) {
+                    editingCharacter = character
+                } else {
+                    onOpenConversation(repository.openCharacterConversation(character.id, model.id, ids))
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "无法打开角色对话。"
+            } finally {
+                opening = false
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(bottom = LocalTabBarPadding.current)
-            ) {
-                items(characters, key = { it.id }) { character ->
-                    val preview by remember(character.id) {
-                        app.messageRepository.getLatestCharacterMessagePreviewFlow(character.id)
-                    }.collectAsState(null)
-                    ListItem(
-                        headlineContent = { Text(character.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(preview ?: character.greeting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { CharacterAvatar(character.name, character.avatar, 48.dp) },
-                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-                        modifier = Modifier.combinedClickable(
-                            enabled = !opening,
-                            onLongClickLabel = "编辑角色",
-                            onLongClick = { editingCharacter = character },
-                            onClick = {
-                                opening = true
-                                scope.launch {
-                                    try {
-                                        val model = availableModels.firstOrNull { it.isDefault } ?: availableModels.firstOrNull()
-                                        checkNotNull(model) { "请在设置中配置可用的聊天模型。" }
-                                        val ids = availableModels.map { it.id }.toSet()
-                                        if (character.modelProfileId != null && character.modelProfileId !in ids) {
-                                            editingCharacter = character
-                                        } else {
-                                            val id = repository.openCharacterConversation(character.id, model.id, ids)
-                                            onOpenConversation(id)
-                                        }
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (failure: Exception) {
-                                        error = failure.message ?: "无法打开角色对话。"
-                                    } finally {
-                                        opening = false
-                                    }
-                                }
-                            }
-                        )
+        }
+    }
+
+    Surface(color = colors.surface) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(bottom = LocalTabBarPadding.current)
+        ) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                if (characters.isNotEmpty() && listState.firstVisibleItemIndex > 0) {
+                    Text("角色", style = MaterialTheme.typography.titleMedium)
+                }
+                AppToolbarButton(
+                    Icons.Default.Add, "新增角色", onClick = { showEditor = true },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)
+                )
+            }
+            if (characters.isEmpty()) {
+                CharacterListTitle()
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ChatEmptyState(
+                        Icons.Outlined.AccountCircle, "还没有角色",
+                        "点击右上角创建角色，设定故事从哪里开始。"
                     )
+                }
+            } else {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                    item(key = "title") { CharacterListTitle() }
+                    itemsIndexed(characters, key = { _, character -> character.id }) { index, character ->
+                        val preview by remember(character.id) {
+                            app.messageRepository.getLatestCharacterMessagePreviewFlow(character.id)
+                        }.collectAsState(null)
+                        Box {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp)
+                                    .combinedClickable(
+                                        enabled = !opening,
+                                        onLongClickLabel = "角色操作",
+                                        onLongClick = { menuCharacterId = character.id },
+                                        onClick = { open(character) }
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CharacterAvatar(
+                                    character.name, character.avatar, 48.dp,
+                                    placeholderBackground = colors.primary.copy(alpha = 0.14f),
+                                    placeholderForeground = colors.primary
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(character.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        preview ?: character.greeting, style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                                    tint = colors.outline, modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuCharacterId == character.id,
+                                onDismissRequest = { menuCharacterId = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("编辑角色") },
+                                    onClick = {
+                                        menuCharacterId = null
+                                        editingCharacter = character
+                                    }
+                                )
+                            }
+                        }
+                        if (index < characters.lastIndex) {
+                            HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp))
+                        }
+                    }
                 }
             }
         }
@@ -141,7 +195,15 @@ internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
     error?.let { CharacterError(it) { error = null } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CharacterListTitle() {
+    Text(
+        "角色",
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).semantics { heading() },
+        style = MaterialTheme.typography.headlineLarge
+    )
+}
+
 @Composable
 internal fun CharacterEditor(
     character: CharacterProfileEntity? = null,
@@ -209,97 +271,106 @@ internal fun CharacterEditor(
     val canSave = !busy && name.isNotBlank() && setting.isNotBlank() && greeting.isNotBlank() &&
         (selectedModel != null || available.isEmpty())
 
-    Dialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize().imePadding(),
-            topBar = {
-                TopAppBar(
-                    title = { Text(if (character == null) "新增角色" else "编辑角色") },
-                    navigationIcon = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } },
-                    actions = {
-                        TextButton(
-                            enabled = canSave,
-                            onClick = {
-                                busy = true
-                                scope.launch {
-                                    try {
-                                        val profile = character ?: CharacterProfileEntity(
-                                            name = "", setting = "", greeting = "", scene = ""
-                                        )
-                                        onSave(profile.copy(
-                                            name = name.trim(), setting = setting.trim(), greeting = greeting.trim(),
-                                            scene = scene.trim(), avatar = avatar, background = background,
-                                            modelProfileId = selectedModel?.id ?: modelId, visionModelProfileId = visionModelId,
-                                            behaviorGuidelines = behaviorGuidelines.trim().takeIf { it.isNotEmpty() },
-                                            storyOutline = storyOutline.trim().takeIf { it.isNotEmpty() }
-                                        ))
-                                        onDismiss()
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (failure: Exception) {
-                                        error = failure.message ?: "无法保存角色。"
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            }
-                        ) { Text("保存") }
-                    }
-                )
+    fun save() {
+        busy = true
+        scope.launch {
+            try {
+                val profile = character ?: CharacterProfileEntity(name = "", setting = "", greeting = "", scene = "")
+                onSave(profile.copy(
+                    name = name.trim(), setting = setting.trim(), greeting = greeting.trim(),
+                    scene = scene.trim(), avatar = avatar, background = background,
+                    modelProfileId = modelId ?: selectedModel?.id, visionModelProfileId = visionModelId,
+                    behaviorGuidelines = behaviorGuidelines.trim().takeIf { it.isNotEmpty() },
+                    storyOutline = storyOutline.trim().takeIf { it.isNotEmpty() }
+                ))
+                onDismiss()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "无法保存角色。"
+            } finally {
+                busy = false
             }
-        ) { padding ->
-            Column(
-                Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("角色名") }, singleLine = true)
-                OutlinedTextField(setting, { setting = it }, Modifier.fillMaxWidth(), label = { Text("角色设定") }, minLines = 3, maxLines = 8)
-                OutlinedTextField(greeting, { greeting = it }, Modifier.fillMaxWidth(), label = { Text("角色开场白") }, minLines = 2, maxLines = 6)
-                OutlinedTextField(scene, { scene = it }, Modifier.fillMaxWidth(), label = { Text("故事背景（选填）") }, minLines = 2, maxLines = 6)
-                HorizontalDivider()
-                OutlinedTextField(behaviorGuidelines, { behaviorGuidelines = it }, Modifier.fillMaxWidth(),
-                    label = { Text("AI 行为准则（选填）") }, minLines = 3, maxLines = 8)
-                OutlinedTextField(storyOutline, { storyOutline = it }, Modifier.fillMaxWidth(),
-                    label = { Text("故事发展大纲（选填）") }, minLines = 3, maxLines = 8)
-                HorizontalDivider()
-                CharacterModelPicker(
-                    "对话模型", available, providers, selectedModel?.id ?: modelId,
-                    if (available.isEmpty()) "尚未配置" else "原绑定的模型不可用", onSelect = { modelId = it }
+        }
+    }
+
+    val colors = MaterialTheme.colorScheme
+    AppEditorSheet(onDismiss = onDismiss, canDismiss = !busy) {
+        EditorForm(
+            title = if (character == null) "新增角色" else "编辑角色",
+            onCancel = onDismiss,
+            onSave = { save() },
+            canSave = canSave,
+            canCancel = !busy
+        ) {
+            SettingsGroup("角色") {
+                SettingsInput(
+                    name, { name = it }, "角色名", enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = "角色名" }
                 )
-                val visionModels = available.filter { it.hasVisionCapability() }
-                if (selectedModel?.hasVisionCapability() != true && visionModels.isNotEmpty()) {
+                SettingsDivider()
+                CharacterTextField("角色设定", setting, { setting = it }, 114.sp, enabled = !busy)
+            }
+            SettingsGroup("开场") {
+                CharacterTextField("角色开场白", greeting, { greeting = it }, 68.sp, enabled = !busy)
+                SettingsDivider()
+                CharacterTextField("故事背景（选填）", scene, { scene = it }, 68.sp, enabled = !busy)
+            }
+            SettingsGroup {
+                CharacterTextField(
+                    "AI 行为准则（选填）", behaviorGuidelines, { behaviorGuidelines = it }, 92.sp, enabled = !busy
+                )
+                SettingsDivider()
+                CharacterTextField("故事发展大纲（选填）", storyOutline, { storyOutline = it }, 114.sp, enabled = !busy)
+            }
+            Column {
+                SettingsGroup("模型") {
                     CharacterModelPicker(
-                        "视觉辅助模型", visionModels, providers, visionModelId, "原绑定的模型不可用",
-                        automatic = true, onSelect = { visionModelId = it }
+                        "对话模型", available, providers, selectedModel?.id ?: modelId,
+                        if (available.isEmpty()) "尚未配置" else "原绑定的模型不可用",
+                        enabled = !busy, onSelect = { modelId = it }
+                    )
+                    val visionModels = available.filter { it.hasVisionCapability() }
+                    if (selectedModel?.hasVisionCapability() != true && visionModels.isNotEmpty()) {
+                        SettingsDivider()
+                        CharacterModelPicker(
+                            "视觉辅助模型", visionModels, providers, visionModelId, "原绑定的模型不可用",
+                            enabled = !busy, automatic = true, onSelect = { visionModelId = it }
+                        )
+                    }
+                }
+                if (available.isEmpty()) SettingsNote("在设置中添加模型后，就可以继续角色对话。")
+            }
+            SettingsGroup("照片") {
+                SettingsAction(if (avatar == null) "上传头像" else "更换头像", !busy, { avatarPicker.launch(pickImage) }) {
+                    CharacterAvatar(
+                        name, avatar, 34.dp,
+                        placeholderBackground = colors.primary.copy(alpha = 0.14f),
+                        placeholderForeground = colors.primary
                     )
                 }
-                HorizontalDivider()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CharacterAvatar(name, avatar, 40.dp)
-                    TextButton(onClick = { avatarPicker.launch(pickImage) }, enabled = !busy) {
-                        Text(if (avatar == null) "上传头像" else "更换头像")
-                    }
-                    if (avatar != null) {
-                        TextButton(onClick = { avatar = null }, enabled = !busy) { Text("移除头像") }
-                    }
+                SettingsDivider()
+                SettingsAction(
+                    if (background == null) "上传聊天背景" else "更换聊天背景", !busy, { backgroundPicker.launch(pickImage) }
+                ) {
+                    Icon(Icons.Outlined.Image, contentDescription = null)
                 }
-                TextButton(onClick = { backgroundPicker.launch(pickImage) }, enabled = !busy) {
-                    Text(if (background == null) "上传聊天背景" else "更换聊天背景")
+                if (avatar != null) {
+                    SettingsDivider()
+                    CharacterDestructiveAction("移除头像", !busy) { avatar = null }
                 }
                 if (background != null) {
-                    CharacterPhoto(background, "聊天背景预览", Modifier.fillMaxWidth().height(112.dp), ContentScale.Crop)
-                    TextButton(onClick = { background = null }, enabled = !busy) { Text("移除背景") }
+                    SettingsDivider()
+                    CharacterPhoto(
+                        background, "聊天背景预览", Modifier.fillMaxWidth().padding(16.dp).height(108.dp), ContentScale.Crop
+                    )
+                    SettingsDivider()
+                    CharacterDestructiveAction("移除背景", !busy) { background = null }
                 }
-                if (onDelete != null) {
-                    HorizontalDivider()
-                    TextButton(
-                        onClick = { showsDeleteConfirmation = true },
-                        enabled = !busy,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                    ) { Text("删除角色") }
+            }
+            if (onDelete != null) {
+                SettingsGroup {
+                    CharacterDestructiveAction("删除角色", !busy) { showsDeleteConfirmation = true }
                 }
             }
         }
@@ -345,12 +416,55 @@ internal fun CharacterEditor(
 }
 
 @Composable
+private fun CharacterTextField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    editorHeight: TextUnit,
+    enabled: Boolean
+) {
+    val colors = MaterialTheme.colorScheme
+    val height = with(LocalDensity.current) { editorHeight.toDp() }
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = enabled,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        decorationBox = { field ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                Text(
+                    label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {}
+                )
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().height(height), propagateMinConstraints = true) { field() }
+            }
+        }
+    )
+}
+
+@Composable
+private fun CharacterDestructiveAction(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 51.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
 private fun CharacterModelPicker(
     label: String,
     models: List<ModelProfileEntity>,
     providers: List<ProviderProfileEntity>,
     selectedId: String?,
     missingLabel: String,
+    enabled: Boolean,
     automatic: Boolean = false,
     onSelect: (String?) -> Unit
 ) {
@@ -359,23 +473,37 @@ private fun CharacterModelPicker(
     fun modelLabel(model: ModelProfileEntity): String = listOfNotNull(
         providers.firstOrNull { it.id == model.providerId }?.name, model.displayName
     ).joinToString(" · ")
-    Box {
-        OutlinedButton(
-            onClick = { expanded = true }, enabled = models.isNotEmpty(), modifier = Modifier.fillMaxWidth()
+    val selectable = enabled && models.isNotEmpty()
+    val valueColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selectable) 1f else 0.5f)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp)
+                .clickable(enabled = selectable, role = Role.Button) { expanded = true }
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
-                Text(selected?.let(::modelLabel) ?: if (selectedId == null && automatic) "自动选择" else missingLabel,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                selected?.let(::modelLabel) ?: if (selectedId == null && automatic) "自动选择" else missingLabel,
+                style = MaterialTheme.typography.bodyLarge, color = valueColor,
+                textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(Icons.Default.UnfoldMore, contentDescription = null, tint = valueColor, modifier = Modifier.size(16.dp))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded && selectable, onDismissRequest = { expanded = false }) {
             if (automatic) {
-                DropdownMenuItem(text = { Text("自动选择") }, onClick = { onSelect(null); expanded = false })
+                DropdownMenuItem(
+                    text = { Text("自动选择") }, onClick = { onSelect(null); expanded = false },
+                    trailingIcon = { if (selectedId == null) Icon(Icons.Default.Check, null) }
+                )
             }
             models.forEach { model ->
-                DropdownMenuItem(text = { Text(modelLabel(model)) }, onClick = { onSelect(model.id); expanded = false })
+                DropdownMenuItem(
+                    text = { Text(modelLabel(model)) }, onClick = { onSelect(model.id); expanded = false },
+                    trailingIcon = { if (model.id == selectedId) Icon(Icons.Default.Check, null) }
+                )
             }
         }
     }

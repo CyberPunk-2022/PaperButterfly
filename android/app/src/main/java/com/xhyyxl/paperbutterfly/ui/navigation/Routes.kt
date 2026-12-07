@@ -14,6 +14,8 @@ object Routes {
     const val CONVERSATIONS = "conversations"
     const val SETTINGS = "settings"
     const val MODEL_MANAGEMENT = "model_management"
+    const val IMAGE_MODEL_SETTINGS = "image_model_settings"
+    const val VIDEO_MODEL_SETTINGS = "video_model_settings"
 
     const val CHAT = "chat/{conversationId}"
     const val ARG_CONVERSATION_ID = "conversationId"

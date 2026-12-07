@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -80,7 +81,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -121,6 +121,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -155,6 +156,8 @@ import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlock
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownMessageText
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorBar
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorSheet
 import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -711,10 +714,11 @@ private fun CreatedMediaCard(media: CreatedMedia, conversationId: String, messag
         var playing by remember { mutableStateOf(false) }
         TextButton(onClick = { playing = true }) { Text("播放视频") }
         if (playing) {
-            AlertDialog(
-                onDismissRequest = { playing = false },
-                title = { Text("生成的视频") },
-                text = {
+            AppEditorSheet(onDismiss = { playing = false }) {
+                AppEditorBar(
+                    title = "生成的视频", onCancel = null, onConfirm = { playing = false }, confirmLabel = "完成"
+                )
+                Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) {
                     AndroidView(
                         factory = { activity ->
                             VideoView(activity).apply {
@@ -725,12 +729,11 @@ private fun CreatedMediaCard(media: CreatedMedia, conversationId: String, messag
                                 setOnPreparedListener { start() }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(250.dp),
+                        modifier = Modifier.fillMaxSize(),
                         onRelease = { it.stopPlayback() }
                     )
-                },
-                confirmButton = { TextButton(onClick = { playing = false }) { Text("完成") } }
-            )
+                }
+            }
         }
     }
 }
@@ -770,7 +773,13 @@ private fun MessageBubble(
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.spacedBy(8.dp)
     ) {
         if (!isUser && character != null) {
-            Box(Modifier.padding(top = 4.dp)) { CharacterAvatar(character.name, character.avatar, 36.dp) }
+            Box(Modifier.padding(top = 4.dp)) {
+                CharacterAvatar(
+                    character.name, character.avatar, 36.dp,
+                    placeholderBackground = colors.primary.copy(alpha = 0.14f),
+                    placeholderForeground = colors.primary
+                )
+            }
         }
         Surface(
             modifier = if (canRewrite) {
@@ -882,44 +891,47 @@ private fun CharacterReplyDialog(initialText: String, onDismiss: () -> Unit, onS
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("改写回复") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("回复正文") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                    maxLines = 8
-                )
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } },
-        confirmButton = {
-            TextButton(
-                enabled = !saving && text.isNotBlank(),
-                onClick = {
-                    saving = true
-                    scope.launch {
-                        try {
-                            onSave(text)
-                            onDismiss()
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = failure.message ?: "无法改写回复。"
-                        } finally {
-                            saving = false
-                        }
+    val colors = MaterialTheme.colorScheme
+    AppEditorSheet(onDismiss = onDismiss, canDismiss = !saving) {
+        AppEditorBar(
+            title = "改写回复",
+            onCancel = onDismiss,
+            canConfirm = !saving && text.isNotBlank(),
+            canCancel = !saving,
+            onConfirm = {
+                saving = true
+                scope.launch {
+                    try {
+                        onSave(text)
+                        onDismiss()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "无法改写回复。"
+                    } finally {
+                        saving = false
                     }
                 }
-            ) { Text("保存") }
-        }
-    )
+            }
+        )
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it },
+            enabled = !saving,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp)
+                .semantics { contentDescription = "回复正文" }
+        )
+    }
+    error?.let { message ->
+        AlertDialog(
+            onDismissRequest = { error = null },
+            title = { Text("无法改写回复") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { error = null }) { Text("好") } }
+        )
+    }
 }
 
 @Composable
@@ -1219,8 +1231,16 @@ private fun Composer(
                 modifier = Modifier.heightIn(min = 30.dp).clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClickLabel = "对话能力", onClick = onShowCapabilities)
             ) {
-                Text("能力", style = MaterialTheme.typography.labelMedium)
-                Text("搜索 · 读网页 · 生图 · 视频", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                Text("能力", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "搜索 · 读网页 · 生图 · 视频", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false)
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(14.dp),
+                    tint = colors.onSurfaceVariant
+                )
             }
             if (attachments.isNotEmpty()) {
                 DraftImageStrip(attachments = attachments, onRemove = onRemoveAttachment)

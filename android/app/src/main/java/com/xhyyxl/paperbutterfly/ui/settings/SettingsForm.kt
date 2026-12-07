@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,7 +33,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -43,27 +41,31 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.xhyyxl.paperbutterfly.ui.theme.AppEditorBar
 
 internal const val VisionExplanation =
     "仅开启能通过聊天接口理解图片的模型。GPT Image、DALL·E 等生图模型不能作为视觉辅助模型。"
 
 @Composable
-internal fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(
+    title: String? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title != null) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -94,24 +96,13 @@ internal fun EditorForm(
     onSave: () -> Unit,
     canSave: Boolean,
     canCancel: Boolean = true,
+    confirmLabel: String = "保存",
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
-        ) {
-            EditorButton("取消", enabled = canCancel, onClick = onCancel)
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f)
-            )
-            EditorButton("保存", enabled = canSave, onClick = onSave)
-        }
+        AppEditorBar(title, onCancel, onSave, confirmLabel, canSave, canCancel)
         Column(
             verticalArrangement = Arrangement.spacedBy(24.dp),
             modifier = Modifier
@@ -125,32 +116,14 @@ internal fun EditorForm(
 }
 
 @Composable
-private fun EditorButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        modifier = Modifier.heightIn(min = 44.dp).shadow(8.dp, CircleShape),
-        colors = ButtonDefaults.textButtonColors(
-            containerColor = colors.surfaceContainerLow,
-            contentColor = colors.onSurface,
-            disabledContainerColor = colors.surfaceContainerLow,
-            disabledContentColor = colors.onSurface.copy(alpha = 0.33f)
-        )
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
 internal fun SettingsInput(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     val body = MaterialTheme.typography.bodyLarge
     BasicTextField(
@@ -162,7 +135,7 @@ internal fun SettingsInput(
         keyboardOptions = keyboardOptions,
         visualTransformation = visualTransformation,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         decorationBox = { innerTextField ->
             Box(
                 contentAlignment = Alignment.CenterStart,
@@ -223,9 +196,15 @@ internal fun SettingsAction(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    destructive: Boolean = false,
     leading: @Composable () -> Unit
 ) {
-    val color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val color = when {
+        !enabled -> colors.onSurfaceVariant
+        destructive -> colors.error
+        else -> colors.primary
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -315,11 +294,11 @@ internal fun SettingsEmptyState(icon: ImageVector, title: String, description: S
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 190.dp).padding(horizontal = 18.dp, vertical = 24.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 222.dp).padding(horizontal = 32.dp, vertical = 24.dp)
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 

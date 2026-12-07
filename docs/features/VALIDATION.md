@@ -640,6 +640,25 @@ iOS 独立缩略图布局测试在 360 pt 的可用宽度下测得单图占 88 p
 
 双端模拟器各从正式发送逻辑向 DeepSeek Flash 发出一条测试消息。测试转发器核对出站系统消息包含行为准则、发展大纲、括号内第一人称规则及开场白，首条对话历史为用户发言，组件指令未进入请求。两次实际请求均返回 HTTP 200，客户端落库的答复都包含准则指定的「星灯」及大纲指定的「银钥匙」，括号内动作都采用省略主语的写法。本次未覆盖实体设备。
 
+### 角色编辑表单双端对照
+
+2026-12-07。从 iPhone 17 和 Android 16 模拟器的「角色 → 新增角色」打开表单，对照弹层、顶部操作、字段分组、模型和照片入口。Android 检查浅色与深色分组，唤出键盘后确认顶部保存按钮仍在可视区。两端沿用系统键盘和相册选择器。
+
+Android Debug 构建、123 项 JVM 单测及 12 项角色编辑、发送入口和存储回归通过。角色表单测试覆盖在长设定与开场白之间切换、保存选填项、从菜单切换模型并保存、聊天内打开编辑页并删除测试角色。此次视觉对照使用模拟器，实体设备与真实模型未参与。[角色界面回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterEditorTest.kt)
+
+## Android 共有界面与 iOS 对照
+
+2026-12-07。以 iPhone 17 模拟器（iOS 27.0）的现有页面为基准，分批调整 Android 16 模拟器（API 36）上的共有界面。实际打开两端的对话列表、角色列表、设置首页、服务商编辑、模型管理和生图设置，对照标题、分组、操作位置及底栏。
+
+| 批次 | 改动与验证 |
+| --- | --- |
+| 角色 | Android 列表采用大标题和头像消息预览，长按通过菜单打开编辑。创建、编辑、头像裁剪与回复改写复用底部弹层样式。回归包括角色表单切换、保存和删除、头像裁剪输出 512 × 512、改写后读回消息。[角色界面回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterEditorTest.kt) |
+| 对话 | 标题编辑与角色回复改写使用统一的标题栏和操作位置。聊天输入区补齐「能力」入口图标与箭头。Android 聊天回归覆盖历史消息与生成式卡片的渲染和交互。[Android 聊天回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt) |
+| 设置与模型 | 对照了设置分组、服务商与模型编辑。Android 实际进入了预设地址选择页及模型管理页。配置导入从剪贴板打开分组预览，并验证取消后关闭；该用例未应用测试配置。Android 在设置底部保留应用版本和更新入口。[设置与配置预览回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/AppScreenParityTest.kt) |
+| 媒体 | Android 生图与视频配置均从设置进入独立页面。图库大图和消息视频改用底部弹层。已回归图库弹层打开与关闭，真实媒体下载和播放留待设备验收。[媒体设置与图库回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/AppScreenParityTest.kt) |
+
+Android Debug 应用及仪器测试 APK 构建成功，123 项 JVM 单测与 32 项 Android 16 仪器测试通过。iOS 模拟器从 App 正常入口逐页截图的 UI 测试通过。两端使用各自平台的系统键盘、照片选择器、权限确认、分享面板和播放器控件。此轮使用模拟器与本地测试数据，未使用实体设备或请求真实模型与媒体服务。
+
 ## Android 应用内更新
 
 2026-12-04。在独立 Android 16 模拟器安装测试签名的 1.0.0，使用两仓格式的本地发行版响应提供同证书的 1.0.1。首帧后自动弹出版本和更新说明。点「稍后」并重开时未重复提示，设置内手动检查能重新弹出。GitHub 测试下载返回 503 后，App 从 GitCode 测试地址下载同 SHA-256 的安装包。首次安装打开该应用的系统授权页，返回后在 Android 安装器确认更新。安装后包管理器显示 1.0.1，数据库和正常对话界面均读回旧消息。[模拟器完整流程](../reviews/evidence/ANDROID_APP_UPDATES_2026-12-04.webp)
