@@ -6,7 +6,7 @@
 
 ## 用户场景
 
-用户创建会话、返回列表查找历史、修改标题或删除会话。想从旧问题重新提问时，可以选定一条消息回溯，将对应输入恢复到草稿并移除后续内容。
+用户打开新对话、返回列表查找历史、修改标题或删除会话。想从旧问题重新提问时，可以选定一条消息回溯，将对应输入恢复到草稿并移除后续内容。
 
 ## 行为与实现
 
@@ -14,6 +14,7 @@
 
 | 起点 | 用户可观察的结果 |
 | --- | --- |
+| 新对话 | 进入输入页只创建临时草稿。直接返回列表不会新增记录。首次发送时会话随首轮消息一并保存，主动保存标题也会建立会话。发送后模型失败或被取消时仍能在列表找到该轮。 |
 | 会话列表 | 管理本机会话、标题与关联模型。iOS 的列表从 SwiftData 读取，Android 由 Repository 向列表提供状态。删除会话时清理关联记录和本地附件目录。[iOS 列表](../../PaperButterfly/Features/Chat/ChatView.swift) · [Android 列表](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ConversationListViewModel.kt) |
 | 回溯到用户消息 | 恢复这条输入的文字及仍可读取的图片到草稿，删除目标消息以及其后的消息。之后重新发送会沿新的内容继续。[iOS 回溯执行](../../PaperButterfly/Features/Chat/ChatSessionController.swift) · [Android 回溯执行](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatViewModel.kt) |
 | 回溯到助手消息 | 已完成回复保留，删除后续内容。紧随其后的用户输入可恢复到草稿。失败、取消或待处理的助手占位从该条起删除。位于列表尾部的已完成回复无需回溯。生成进行中先停止。[iOS 消息操作](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 消息操作](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatScreen.kt) |
@@ -26,10 +27,12 @@ Android 当前使用 Room 7，历史库经显式迁移升级。4→5 增加角�
 
 ## 双端差异
 
-自动标题的来源存在差异。iOS 普通聊天可根据首问请求模型生成标题，部分直接处理的路径取输入前缀。Android 在保存本轮消息的事务中对“新对话”取首问前 20 个字符。两端均支持手动命名。回溯修改当前会话历史，原先的后续消息会被移除。[iOS 标题实现](../../PaperButterfly/Features/Chat/ChatSessionController.swift) · [Android 标题实现](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/data/repository/ChatRepositories.kt)
+两端均在首轮普通聊天回复完成后，调用当前模型异步生成标题，使用相同的系统提示和输出归一化规则（剥离前缀标签、检测并跳过能力声明、截到 30 字符）。模型整段输出都是能力声明时，回退到首问前 20 字符。角色对话不触发自动生成。两端均支持手动命名。iOS 的部分直接处理路径（如创作回复和图片搜索回复）取首问前 20 字符作为快速兜底，不经 LLM 生成。Android 在 `insertTurn` 事务中同样先写入前 20 字兜底，LLM 结果异步覆盖。回溯修改当前会话历史，原先的后续消息会被移除。[iOS 标题实现](../../PaperButterfly/Features/Chat/ChatSessionController.swift) · [Android 标题实现](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatViewModel.kt) · [Android 归一化](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/TitleTextNormalizer.kt)
 
 ## 验证与遗留
 
 - Android 14 和 16 模拟器均通过旧库回归和键盘验收。在 Android 16 横屏切口场景中，返回按钮已移至安全区域。标题编辑、历史行和待查视频入口均可访问。[生成式界面构建升级验证](VALIDATION.md#生成式界面里程碑-0)
 - Android 的“回溯用户消息 - 删除自己及后续消息并恢复到草稿”等测试覆盖删除索引与草稿来源。该测试类使用自身的回溯计算函数，只能作为规则样例，尚需通过实际 ViewModel 验证数据库和文件操作。[Android 回溯测试](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/RewindLogicTest.kt)
 - 真机验收待记录。新建含两轮问答的会话，第二轮附图。回溯到第一轮已完成回复，确认第二轮文字和图片回到草稿，重新发送后重启 App 核对历史。另用测试会话检查取消回复的回溯和整会话删除。
+
+- 新建空对话的双端返回与首轮落库见[空白新对话与 Anthropic 组件回复](VALIDATION.md#空白新对话与-anthropic-组件回复)。

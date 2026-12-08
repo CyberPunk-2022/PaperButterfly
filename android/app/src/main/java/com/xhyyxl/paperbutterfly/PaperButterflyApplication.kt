@@ -64,6 +64,12 @@ class PaperButterflyApplication : Application() {
         )
     }
 
+    /**
+     * 标题生成调用的 Provider 实例，与 chatResponder 共享同一底层实现，
+     * 对外类型为 OpenAICompatibleProvider 以便调用 respondDirectly。
+     */
+    val titleProvider: OpenAICompatibleProvider get() = chatResponder as OpenAICompatibleProvider
+
     val imageUnderstandingPipeline: ImageUnderstandingPipeline by lazy {
         ImageUnderstandingPipeline(
             client = httpClient,

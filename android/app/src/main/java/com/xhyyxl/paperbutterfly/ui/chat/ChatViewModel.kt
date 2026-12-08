@@ -17,11 +17,17 @@ import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.ActivityState
+import com.xhyyxl.paperbutterfly.domain.ChatRequest
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
+import com.xhyyxl.paperbutterfly.domain.ChatRole
 import com.xhyyxl.paperbutterfly.domain.DraftImageAttachment
 import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
+import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
+import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
 import com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment
 import com.xhyyxl.paperbutterfly.domain.asChatResponseDetails
+import com.xhyyxl.paperbutterfly.domain.TitleTextNormalizer
+import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -62,13 +68,19 @@ class ChatViewModel internal constructor(
     private val messageRepository: MessageRepository,
     private val modelRepository: ModelRepository,
     private val providerRepository: ProviderRepository,
+    private val apiKeyStore: ApiKeyStore,
+    private val chatProvider: OpenAICompatibleProvider,
     private val directExecutor: (ChatUiState, TurnProgress) -> DirectTurnExecutor,
-    private val selectExecutor: (ChatUiState, TurnProgress) -> TurnExecutor = directExecutor
+    private val selectExecutor: (ChatUiState, TurnProgress) -> TurnExecutor = directExecutor,
+    draftModelId: String? = null
 ) : ViewModel() {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val progress = TurnProgress(messageRepository)
     private var activeExecutor: TurnExecutor? = null
+    private val draftConversation = MutableStateFlow(draftModelId?.let {
+        ConversationEntity(id = conversationId, title = "新对话", modelProfileId = it)
+    })
 
     val messages: StateFlow<List<MessageEntity>> =
         messageRepository.getMessagesByConversationFlow(conversationId)
@@ -106,11 +118,13 @@ class ChatViewModel internal constructor(
         viewModelScope.launch {
             combine(
                 conversationRepository.getConversationByIdFlow(conversationId),
+                draftConversation,
                 modelRepository.getAllModelsFlow(),
                 providerRepository.getAllProvidersFlow(),
                 conversationRepository.getCharacterForConversationFlow(conversationId)
-            ) { conversation, models, providers, character ->
-                if (conversation == null) {
+            ) { saved, draft, models, providers, character ->
+                val conversation = saved ?: draft
+                val state = if (conversation == null) {
                     ChatUiState(isConfigurationMissing = true)
                 } else {
                     val model = models.firstOrNull { it.id == conversation.modelProfileId }
@@ -127,7 +141,11 @@ class ChatViewModel internal constructor(
                         character = character
                     )
                 }
-            }.collect { _uiState.value = it }
+                state to (saved != null)
+            }.collect { (state, saved) ->
+                _uiState.value = state
+                if (saved) draftConversation.value = null
+            }
         }
     }
 
@@ -158,13 +176,7 @@ class ChatViewModel internal constructor(
             return
         }
         val conversation = state.conversation ?: return
-        viewModelScope.launch {
-            runCatching {
-                conversationRepository.updateConversation(
-                    conversation.copy(modelProfileId = model.id)
-                )
-            }.onFailure { _errorMessage.value = it.message ?: "切换模型失败" }
-        }
+        updateModelSelection(conversation.copy(modelProfileId = model.id), "切换模型失败")
     }
 
     suspend fun saveCharacter(character: CharacterProfileEntity) {
@@ -190,12 +202,17 @@ class ChatViewModel internal constructor(
             return
         }
         val conversation = _uiState.value.conversation ?: return
+        updateModelSelection(conversation.copy(visionModelProfileId = model?.id), "切换视觉辅助模型失败")
+    }
+
+    private fun updateModelSelection(conversation: ConversationEntity, error: String) {
+        if (draftConversation.value != null) {
+            draftConversation.value = conversation
+            return
+        }
         viewModelScope.launch {
-            runCatching {
-                conversationRepository.updateConversation(
-                    conversation.copy(visionModelProfileId = model?.id)
-                )
-            }.onFailure { _errorMessage.value = it.message ?: "切换视觉辅助模型失败" }
+            runCatching { conversationRepository.updateConversation(conversation) }
+                .onFailure { _errorMessage.value = it.message ?: error }
         }
     }
 
@@ -213,6 +230,7 @@ class ChatViewModel internal constructor(
         val state = _uiState.value
         if ((content.isEmpty() && attachments.isEmpty()) || _isSending.value || state.isConfigurationMissing) return
 
+        val newConversation = draftConversation.value
         val executor = selectExecutor(state, progress)
         val requestId = UUID.randomUUID().toString()
         val userId = UUID.randomUUID().toString()
@@ -227,6 +245,10 @@ class ChatViewModel internal constructor(
             executionMode = executor.mode
         )
         val characterId = state.conversation?.characterId
+        // 角色对话不生成标题（与 iOS 保持一致）
+        val shouldGenerateInitialTitle = characterId == null
+            && state.conversation?.title == "新对话"
+            && content.isNotEmpty()
         if (!reserveCharacterTurn(characterId)) return
         if (cardMessage == null) {
             _draft.value = ""
@@ -249,7 +271,7 @@ class ChatViewModel internal constructor(
                         imageAttachmentsJson = serializeAttachments(saved),
                         createdAt = assistant.createdAt
                     )
-                    conversationRepository.insertTurn(message, assistant)
+                    conversationRepository.insertTurn(message, assistant, newConversation)
                     message
                 } catch (failure: Exception) {
                     if (cardMessage == null) {
@@ -263,6 +285,54 @@ class ChatViewModel internal constructor(
                 }
             }
             executePersistedTurn(assistant.id, executor) { executor.execute(user, assistant) }
+            if (shouldGenerateInitialTitle) {
+                generateInitialTitle(content, state.model, state.provider)
+            }
+        }
+    }
+
+    /**
+     * 首轮回复完成后请求模型生成会话标题，与 iOS ChatSessionController.generateInitialTitle 对齐。
+     * insertTurn 已把标题置为首问前 20 字，模型结果随后覆盖；模型输出不可用（如整段能力声明）时保留前缀。
+     */
+    private suspend fun generateInitialTitle(
+        firstQuestion: String,
+        model: ModelProfileEntity?,
+        provider: ProviderProfileEntity?
+    ) {
+        if (model == null || provider == null) return
+        val current = conversationRepository.getConversationById(conversationId)
+        // 用户在生成期间手动改过标题则跳过（此时既不是前缀兜底也不是新对话占位）。
+        val prefixFallback = firstQuestion.take(20)
+        if (current?.title != "新对话" && current?.title != prefixFallback) return
+
+        try {
+            val apiKey = withContext(Dispatchers.IO) {
+                apiKeyStore.getApiKey(provider.id)?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            val request = ChatRequest(
+                provider = provider,
+                model = model,
+                apiKey = apiKey,
+                history = listOf(
+                    MessageEntityStub(
+                        role = ChatRole.SYSTEM.value,
+                        text = TITLE_SYSTEM_INSTRUCTION
+                    ),
+                    MessageEntityStub(
+                        role = ChatRole.USER.value,
+                        text = firstQuestion
+                    )
+                ),
+                disableThinking = true
+            )
+            val generated = chatProvider.respondDirectly(request)
+            val title = TitleTextNormalizer.normalize(generated).ifEmpty { prefixFallback }
+            if (title.isEmpty()) return
+            conversationRepository.saveConversationTitle(conversationId, title)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            // 标题生成失败保留现有兜底标题，不影响聊天。
         }
     }
 
@@ -350,10 +420,7 @@ class ChatViewModel internal constructor(
     }
 
     suspend fun renameConversation(title: String) {
-        val conversation = checkNotNull(conversationRepository.getConversationById(conversationId)) {
-            "找不到对话。"
-        }
-        conversationRepository.updateConversation(conversation.copy(title = title))
+        conversationRepository.saveConversationTitle(conversationId, title, draftConversation.value)
     }
 
     fun dismissError() {
@@ -486,9 +553,12 @@ class ChatViewModel internal constructor(
     }
 
     companion object {
+        internal val TITLE_SYSTEM_INSTRUCTION get() = TitleTextNormalizer.SYSTEM_INSTRUCTION
+
         fun factory(
             application: PaperButterflyApplication,
-            conversationId: String
+            conversationId: String,
+            draftModelId: String? = null
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 ChatViewModel(
@@ -498,6 +568,9 @@ class ChatViewModel internal constructor(
                     messageRepository = application.messageRepository,
                     modelRepository = application.modelRepository,
                     providerRepository = application.providerRepository,
+                    apiKeyStore = application.apiKeyStore,
+                    chatProvider = application.titleProvider,
+                    draftModelId = draftModelId,
                     directExecutor = { state, progress ->
                         DirectTurnExecutor(
                             application.applicationContext, conversationId, application.messageRepository,

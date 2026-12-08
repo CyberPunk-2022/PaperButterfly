@@ -99,6 +99,8 @@ final class ChatSessionController: ObservableObject {
             executionMode: container.turnExecutor.mode
         )
 
+        let isNewConversation = conversation.modelContext == nil
+        if isNewConversation { modelContext.insert(conversation) }
         modelContext.insert(userMessage)
         modelContext.insert(assistantMessage)
         let previousUpdate = conversation.updatedAt
@@ -110,6 +112,7 @@ final class ChatSessionController: ObservableObject {
             modelContext.delete(assistantMessage)
             modelContext.delete(userMessage)
             conversation.updatedAt = previousUpdate
+            if isNewConversation { modelContext.delete(conversation) }
             ImageAttachmentStore.removeMessageFiles(conversationID: conversation.id, messageID: userMessageID)
             failBeforeStarting(error: error)
             return
@@ -1241,10 +1244,7 @@ final class ChatSessionController: ObservableObject {
                 messages: [
                     ChatMessage(
                         role: .system,
-                        content: [.text("""
-                        根据用户的第一句话生成简洁的中文对话标题。
-                        只输出标题本身，不要引号、前缀、解释或 Markdown；长度不超过 18 个汉字或 30 个字符。
-                        """)]
+                        content: [.text(TitleTextNormalizer.systemInstruction)]
                     ),
                     ChatMessage(role: .user, content: [.text(firstQuestion)])
                 ]
@@ -1258,11 +1258,16 @@ final class ChatSessionController: ObservableObject {
             }
 
             let title = normalizedGeneratedTitle(generatedTitle)
-            guard conversation.title == "新对话", !title.isEmpty else {
+            guard conversation.title == "新对话" else {
                 return
             }
+            // 模型输出不可用（如整段能力声明）时，回退到首问前缀，与其他直接处理路径一致。
+            let resolvedTitle = title.isEmpty
+                ? String(firstQuestion.prefix(20))
+                : title
+            if resolvedTitle.isEmpty { return }
 
-            conversation.title = title
+            conversation.title = resolvedTitle
             conversation.updatedAt = Date()
             persistChanges()
         } catch {
@@ -1271,19 +1276,7 @@ final class ChatSessionController: ObservableObject {
     }
 
     private func normalizedGeneratedTitle(_ value: String) -> String {
-        var title = value
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ")
-
-        for prefix in ["标题：", "标题:", "对话标题：", "对话标题:"] {
-            if title.hasPrefix(prefix) {
-                title.removeFirst(prefix.count)
-                break
-            }
-        }
-
-        title = title.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”‘’"))
-        return String(title.prefix(30))
+        TitleTextNormalizer.normalize(value)
     }
 
     private func failBeforeStarting(error: Error) {
@@ -1309,6 +1302,7 @@ final class ChatSessionController: ObservableObject {
     }
 
     func persistChanges() {
+        guard conversation.modelContext != nil else { return }
         do {
             try modelContext.save()
         } catch {
