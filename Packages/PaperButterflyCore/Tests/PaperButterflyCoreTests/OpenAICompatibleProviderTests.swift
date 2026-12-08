@@ -100,6 +100,102 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         ])
     }
 
+    func testAnthropicFormatUsesNativeModelsAndMessagesOnCustomHost() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "secret")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            if request.httpMethod == "GET" {
+                XCTAssertEqual(request.url?.path, "/proxy/v1/models")
+                return try Self.response(to: request, contentType: "application/json",
+                                         body: #"{"data":[{"id":"claude-test","display_name":"Claude Test"}]}"#)
+            }
+            XCTAssertEqual(request.url?.path, "/proxy/v1/messages")
+            let body = try Self.requestJSON(request)
+            XCTAssertEqual(body["model"] as? String, "claude-test")
+            XCTAssertEqual(body["max_tokens"] as? Int, 2_048)
+            XCTAssertEqual(body["stream"] as? Bool, true)
+            XCTAssertEqual((body["system"] as? [[String: String]])?.first?["text"], "角色设定")
+            let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+            XCTAssertEqual(messages.compactMap { $0["role"] as? String }, ["user"])
+            let content = try XCTUnwrap(messages.first?["content"] as? [[String: Any]])
+            XCTAssertEqual(content.first?["text"] as? String, "看这张图片")
+            let image = content.last?["source"] as? [String: String]
+            XCTAssertEqual(image, ["type": "base64", "media_type": "image/png", "data": "YWJj"])
+            return try Self.response(to: request, body: #"""
+            event: message_start
+            data: {"type":"message_start","message":{"usage":{"input_tokens":7,"output_tokens":0}}}
+
+            event: content_block_delta
+            data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你好"}}
+
+            event: message_delta
+            data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}
+
+            event: message_stop
+            data: {"type":"message_stop"}
+            """#)
+        }
+
+        let config = ProviderConfiguration(name: "Custom", providerType: .anthropic,
+                                           baseURL: try XCTUnwrap(URL(string: "https://example.com/proxy")))
+        let registry = ProviderRegistry(factories: [AnthropicProviderFactory(session: makeSession())])
+        let provider = try await registry.makeProvider(configuration: config, credentialProvider: StubCredentialProvider())
+        let models = try await provider.availableModels()
+        XCTAssertEqual(models, [RemoteModel(id: "claude-test", displayName: "Claude Test")])
+        let messages = [
+            ChatMessage(role: .system, content: [.text("角色设定")]),
+            ChatMessage(role: .user, content: [.text("看这张图片"), .image(.init(
+                mimeType: "image/png", fileURL: URL(fileURLWithPath: "/unused.png"), data: Data("abc".utf8)
+            ))])
+        ]
+        let model = ModelConfiguration(providerConfigurationID: config.id, displayName: "Claude", modelIdentifier: "claude-test")
+        var events: [ChatStreamEvent] = []
+        for try await event in provider.stream(request: ChatRequest(model: model, messages: messages)) {
+            events.append(event)
+        }
+        XCTAssertEqual(text(from: events), "你好")
+        XCTAssertTrue(events.contains(.completed(usage: TokenUsage(inputTokens: 7, outputTokens: 2), stoppedNormally: true)))
+    }
+
+    func testAnthropicToolFragmentsBecomeNativeToolResultOnNextRequest() async throws {
+        let calls = Mutex(0)
+        let creation = ChatCreationTools(imageConfigured: true, videoConfigured: false, allowExecution: true) { _, arguments in
+            XCTAssertTrue(arguments.contains("山水"))
+            return .generated
+        }
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.path, "/v1/messages")
+            let body = try Self.requestJSON(request)
+            if calls.withLock({ $0 += 1; return $0 }) == 1 {
+                let tools = body["tools"] as? [[String: Any]]
+                XCTAssertEqual(tools?.first?["name"] as? String, "generate_image")
+                XCTAssertNotNil(tools?.first?["input_schema"])
+                return try Self.response(to: request, body: #"""
+                data: {"type":"content_block_start","index":9,"content_block":{"type":"tool_use","id":"toolu_test","name":"generate_image","input":{}}}
+
+                data: {"type":"content_block_delta","index":9,"delta":{"type":"input_json_delta","partial_json":"{\"prompt\":"}}
+
+                data: {"type":"content_block_delta","index":9,"delta":{"type":"input_json_delta","partial_json":"\"山水\"}"}}
+
+                data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+                """#)
+            }
+            let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+            let assistant = (messages.dropLast().last?["content"] as? [[String: Any]])?.last
+            XCTAssertEqual(assistant?["type"] as? String, "tool_use")
+            XCTAssertEqual(assistant?["input"] as? [String: String], ["prompt": "山水"])
+            let result = (messages.last?["content"] as? [[String: Any]])?.first
+            XCTAssertEqual(result?["type"] as? String, "tool_result")
+            XCTAssertEqual(result?["tool_use_id"] as? String, "toolu_test")
+            return try Self.response(to: request, contentType: "application/json",
+                                     body: #"{"type":"message","content":[{"type":"text","text":"完成"}],"stop_reason":"end_turn"}"#)
+        }
+        let events = try await streamEvents(baseURL: "https://example.com/v1/", providerType: .anthropic, creationTools: creation)
+        XCTAssertEqual(calls.withLock { $0 }, 2)
+        XCTAssertEqual(text(from: events), "完成")
+    }
+
     func testConfiguredContextOverridesTheDefaultInTheOutgoingRequest() async throws {
         let olderText = String(repeating: "earlier ", count: 600)
         let messages = [
@@ -1084,6 +1180,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         baseURL: String = "https://example.com/v1",
         modelIdentifier: String = "test-model",
         contextWindowTokens: Int? = nil,
+        providerType: ProviderType = .openAICompatible,
         requiredMessageIDs: Set<UUID> = [],
         webSearchEnabled: Bool = false,
         turnContext: ChatTurnContext? = nil,
@@ -1095,7 +1192,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             configuration: ProviderConfiguration(
                 id: providerID,
                 name: "Test",
-                providerType: .openAICompatible,
+                providerType: providerType,
                 baseURL: try XCTUnwrap(URL(string: baseURL))
             ),
             credentialProvider: StubCredentialProvider(),

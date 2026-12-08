@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.domain.ChatAPIFormat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -38,6 +39,7 @@ internal data class ProviderEditUiState(
     val name: String = "",
     val baseUrl: String = "",
     val originalBaseUrl: String? = null,
+    val providerType: String = ChatAPIFormat.OPENAI.storedValue,
     val apiKey: String = "",
     val manualModelId: String = "",
     val savedModels: List<ModelProfileEntity> = emptyList(),
@@ -53,6 +55,7 @@ internal data class ProviderEditUiState(
     val canConnect: Boolean get() = !isLoading && name.isNotBlank() && parseProviderUrl(baseUrl) != null
     val usesSavedKey: Boolean get() = originalBaseUrl?.let { hasSameProviderOrigin(it, baseUrl) } == true
     val preset: ProviderPreset get() = ProviderPreset.matching(baseUrl)
+    val apiFormat: ChatAPIFormat get() = ChatAPIFormat.from(providerType)
     val remoteSelectionIds: Set<String> get() = remoteModels.map { it.id }.intersect(drafts.map { it.model.id }.toSet())
     val remoteSelectionCount: Int get() = remoteSelectionIds.size
     val canAddManualModel: Boolean get() = manualModelId.isNotBlank() &&
@@ -82,6 +85,7 @@ internal class ProviderEditViewModel(
                         name = provider.name,
                         baseUrl = provider.baseUrl,
                         originalBaseUrl = provider.baseUrl,
+                        providerType = provider.providerType,
                         savedModels = modelRepository.getModelsByProviderFlow(providerId).first()
                     )
                 } catch (cancelled: CancellationException) {
@@ -103,6 +107,7 @@ internal class ProviderEditViewModel(
         if (preset != ProviderPreset.CUSTOM && (state.name.isBlank() || state.name == state.preset.label)) {
             onNameChange(preset.label)
         }
+        if (preset != ProviderPreset.CUSTOM) onFormatChange(ChatAPIFormat.OPENAI)
         onBaseUrlChange(preset.baseUrl)
     }
 
@@ -116,6 +121,20 @@ internal class ProviderEditViewModel(
             drafts = state.drafts.filterNot(ProviderModelDraft::isRemote),
             remoteModels = emptyList(),
             infoMessage = null
+        )
+    }
+
+    fun onFormatChange(format: ChatAPIFormat) {
+        val state = _uiState.value
+        if (state.providerType == format.storedValue) return
+        testJob?.cancel()
+        _uiState.value = state.copy(
+            providerType = format.storedValue,
+            isTesting = false,
+            drafts = state.drafts.filterNot(ProviderModelDraft::isRemote),
+            remoteModels = emptyList(),
+            infoMessage = null,
+            errorMessage = null
         )
     }
 
@@ -174,7 +193,7 @@ internal class ProviderEditViewModel(
             val result = runCatching {
                 val savedKey = if (state.usesSavedKey) providerId?.let(apiKeyStore::getApiKey) else null
                 val key = state.apiKey.trim().ifEmpty { savedKey.orEmpty() }
-                RemoteModelsFetcher(httpClient).fetch(state.normalizedBaseUrl, key)
+                RemoteModelsFetcher(httpClient).fetch(state.normalizedBaseUrl, key, state.providerType)
             }
             coroutineContext.ensureActive()
             val current = _uiState.value.copy(isTesting = false)
@@ -200,8 +219,10 @@ internal class ProviderEditViewModel(
                     val currentProvider = providerId?.let {
                         requireNotNull(providerRepository.getProviderById(it)) { "服务商已删除。" }
                     }
-                    val provider = currentProvider?.copy(name = state.name.trim(), baseUrl = state.normalizedBaseUrl)
-                        ?: ProviderProfileEntity(name = state.name.trim(), baseUrl = state.normalizedBaseUrl, providerType = "openai_compatible")
+                    val name = state.name.trim()
+                    val baseUrl = state.normalizedBaseUrl
+                    val provider = currentProvider?.copy(name = name, baseUrl = baseUrl, providerType = state.providerType)
+                        ?: ProviderProfileEntity(name = name, baseUrl = baseUrl, providerType = state.providerType)
                     if (currentProvider == null) providerRepository.insertProvider(provider)
                     else providerRepository.updateProvider(provider)
 

@@ -20,7 +20,7 @@ final class AppContainer: ObservableObject {
         self.turnExecutor = turnExecutor
         self.toolSession = toolSession
         self.providerRegistry = providerRegistry
-            ?? ProviderRegistry(factories: [OpenAICompatibleProviderFactory()])
+            ?? ProviderRegistry(factories: [OpenAICompatibleProviderFactory(), AnthropicProviderFactory()])
     }
 
     func makeProvider(

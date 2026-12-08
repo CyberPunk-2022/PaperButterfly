@@ -22,7 +22,11 @@ public struct OpenAICompatibleProviderFactory: LLMProviderFactory {
 }
 
 public struct OpenAICompatibleProvider: LLMProvider {
-    public let providerType = ProviderType.openAICompatible
+    public var providerType: ProviderType { isAnthropic ? .anthropic : .openAICompatible }
+
+    private var isAnthropic: Bool { configuration.providerType == .anthropic }
+    private var requestDelegate: AnthropicMessages.RedirectDelegate? { isAnthropic ? AnthropicMessages.redirectDelegate : nil }
+    private var completionPath: String { isAnthropic ? "messages" : "chat/completions" }
 
     private let configuration: ProviderConfiguration
     private let credentialProvider: any ProviderCredentialProviding
@@ -54,10 +58,10 @@ public struct OpenAICompatibleProvider: LLMProvider {
         )
 
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: requestDelegate)
             try validate(response: response, data: data)
             let modelsResponse = try JSONDecoder().decode(OpenAIModelsResponse.self, from: data)
-            let isArk = configuration.baseURL.host?.lowercased() == "ark.cn-beijing.volces.com"
+            let isArk = !isAnthropic && configuration.baseURL.host?.lowercased() == "ark.cn-beijing.volces.com"
             var seen: Set<String> = []
             return modelsResponse.data.compactMap { model -> RemoteModel? in
                 if isArk, let supported = model.supportedAPIs, supported["chat/completions"] != true { return nil }
@@ -106,12 +110,12 @@ public struct OpenAICompatibleProvider: LLMProvider {
     ) async throws {
         var route = request
         if route.webSearchEnabled,
-           !DeepSeekWebSearch.isAvailable(baseURL: configuration.baseURL, model: route.model.modelIdentifier) {
+           isAnthropic || !DeepSeekWebSearch.isAvailable(baseURL: configuration.baseURL, model: route.model.modelIdentifier) {
             throw ProviderError.unsupportedContent("联网搜索需要直连 DeepSeek Flash。")
         }
 
         continuation.yield(.status("正在连接模型…"))
-        let budget = OpenAIRequestBudget(baseURL: configuration.baseURL, request: route)
+        let budget = OpenAIRequestBudget(configuration: configuration, request: route)
         var largestTrim = 0
         while true {
             try Task.checkCancellation()
@@ -127,7 +131,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
                 largestTrim = omitted
                 continuation.yield(.contextTrimmed(omittedMessages: omitted))
             }
-            let outgoing = try await makeURLRequest(path: "chat/completions", method: "POST", body: body,
+            let outgoing = try await makeURLRequest(path: completionPath, method: "POST", body: body,
                                                     timeoutInterval: .chatGeneration)
             var usage: TokenUsage?
             var didReceiveText = false
@@ -215,7 +219,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
                 result.omittedMessages = omitted
                 continuation.yield(.contextTrimmed(omittedMessages: omitted))
             }
-            let outgoing = try await makeURLRequest(path: "chat/completions", method: "POST", body: body, timeoutInterval: .webResearch)
+            let outgoing = try await makeURLRequest(path: completionPath, method: "POST", body: body, timeoutInterval: .webResearch)
             var draft = ResearchDraft()
             do {
                 let bytes = try await openStream(outgoing, bodySize: body.count)
@@ -328,7 +332,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
             ChatMessage(role: .user, content: [.text(query)])
         ], parameters: parameters, webSearchEnabled: true)
         let (body, _) = try budget.encode(search)
-        let outgoing = try await makeURLRequest(path: "chat/completions", method: "POST", body: body, timeoutInterval: .webResearch)
+        let outgoing = try await makeURLRequest(path: completionPath, method: "POST", body: body, timeoutInterval: .webResearch)
         let bytes = try await openStream(outgoing, bodySize: body.count)
         var summary = ""
         var sources: [String] = []
@@ -447,7 +451,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
     }
 
     private func openStream(_ request: URLRequest, bodySize: Int) async throws -> URLSession.AsyncBytes {
-        let (bytes, response) = try await session.bytes(for: request)
+        let (bytes, response) = try await session.bytes(for: request, delegate: requestDelegate)
         if let httpResponse = response as? HTTPURLResponse, !(200..<300).contains(httpResponse.statusCode) {
             var errorData = Data()
             do {
@@ -467,6 +471,14 @@ public struct OpenAICompatibleProvider: LLMProvider {
 
     private func consumePayloads(_ bytes: URLSession.AsyncBytes, consume: (String) throws -> Void) async throws {
         var parser = ServerSentEventParser()
+        var anthropicResponse = AnthropicMessages.Response()
+        func emit(_ payload: String) throws {
+            if isAnthropic {
+                if let translated = try anthropicResponse.translate(payload) { try consume(translated) }
+            } else {
+                try consume(payload)
+            }
+        }
         var sawPayload = false
         var rawLines: [String] = []
         for try await line in bytes.lines {
@@ -475,7 +487,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
                 ?? parser.consume(line: line)?.data
             if let payload {
                 if payload == "[DONE]" { break }
-                try consume(payload)
+                try emit(payload)
                 sawPayload = true
                 rawLines.removeAll()
             } else if !sawPayload {
@@ -483,10 +495,10 @@ public struct OpenAICompatibleProvider: LLMProvider {
             }
         }
         if let last = parser.finish()?.data, last != "[DONE]" {
-            try consume(last)
+            try emit(last)
         } else if !sawPayload {
             let raw = rawLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !raw.isEmpty { try consume(raw) }
+            if !raw.isEmpty { try emit(raw) }
         }
     }
 
@@ -547,7 +559,10 @@ public struct OpenAICompatibleProvider: LLMProvider {
         body: Data?,
         timeoutInterval: RequestTimeout
     ) async throws -> URLRequest {
-        let url = configuration.baseURL.appending(path: path)
+        let url = isAnthropic ? AnthropicMessages.endpoint(configuration.baseURL, path: path)
+            : configuration.baseURL.appending(path: path)
+        let usesAnthropicHeaders = isAnthropic
+            || (path == "models" && configuration.baseURL.host?.lowercased() == "api.anthropic.com")
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = timeoutInterval.rawValue
@@ -559,15 +574,15 @@ public struct OpenAICompatibleProvider: LLMProvider {
 
         if let apiKey = try await credentialProvider.apiKey(for: configuration.id),
            !apiKey.isEmpty {
-            if path == "models", configuration.baseURL.host?.lowercased() == "api.anthropic.com" {
+            if usesAnthropicHeaders {
                 request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             } else {
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             }
         }
 
-        if path == "models", configuration.baseURL.host?.lowercased() == "api.anthropic.com" {
-            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        if usesAnthropicHeaders {
+            request.setValue(AnthropicMessages.apiVersion, forHTTPHeaderField: "anthropic-version")
         }
         for (field, value) in configuration.additionalHeaders {
             request.setValue(value, forHTTPHeaderField: field)
@@ -602,17 +617,22 @@ private struct OpenAIRequestBudget {
     let inlineImageLimit: Int
     let inputTokenLimit: Int
     let isDeepSeek: Bool
+    let isAnthropic: Bool
+    let defaultMaxTokens: Int
 
-    init(baseURL: URL, request: ChatRequest) {
-        isDeepSeek = baseURL.host?.lowercased() == "api.deepseek.com"
+    init(configuration: ProviderConfiguration, request: ChatRequest) {
+        let baseURL = configuration.baseURL
+        isAnthropic = configuration.providerType == .anthropic
+        isDeepSeek = !isAnthropic && baseURL.host?.lowercased() == "api.deepseek.com"
         bodyLimit = (isDeepSeek ? 48 : 8) * 1024 * 1024
         inlineImageLimit = isDeepSeek ? 32 * 1024 * 1024 : bodyLimit / 4 * 3
 
         let knownWindow = request.model.contextWindowTokens.flatMap { $0 > 0 ? $0 : nil }
             ?? ModelContextWindow.knownTokens(baseURL: baseURL, modelID: request.model.modelIdentifier)
         let contextWindow = knownWindow ?? ModelContextWindow.fallbackTokens
+        defaultMaxTokens = min(2_048, max(1, contextWindow / 2))
         let requestedOutput = request.parameters.maximumOutputTokens.flatMap { $0 > 0 ? $0 : nil }
-            ?? min(2_048, contextWindow / 2)
+            ?? (isAnthropic ? defaultMaxTokens : min(2_048, contextWindow / 2))
         let maximumReservation = knownWindow == nil ? contextWindow / 2 : contextWindow
         inputTokenLimit = contextWindow - min(requestedOutput, maximumReservation)
     }
@@ -728,7 +748,8 @@ private struct OpenAIRequestBudget {
         }
 
         let orderedMessages = messages.indices.compactMap { included[$0] }
-        let body = try encoder.encode(payload(orderedMessages))
+        let sharedBody = try encoder.encode(payload(orderedMessages))
+        let body = isAnthropic ? try AnthropicMessages.encode(sharedBody, defaultMaxTokens: defaultMaxTokens) : sharedBody
         guard body.count <= bodyLimit else { throw bodyTooLarge(actualBytes: body.count) }
         return (body, messages.count - orderedMessages.count)
     }

@@ -4,6 +4,7 @@ import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import io.ktor.client.HttpClient
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -76,28 +77,28 @@ class OpenAICompatibleProvider(
         return fetchAvailableModels(baseUrl, apiKey)
     }
 
-    suspend fun fetchAvailableModels(baseUrl: String, apiKey: String?): List<RemoteModelEntry> {
+    suspend fun fetchAvailableModels(
+        baseUrl: String, apiKey: String?, providerType: String = ChatAPIFormat.OPENAI.storedValue
+    ): List<RemoteModelEntry> {
         val normalized = baseUrl.trim().trimEnd('/')
         require(normalized.isNotEmpty()) { "Base URL 不能为空" }
         val host = URI(normalized).host
-        val isAnthropic = host.equals("api.anthropic.com", ignoreCase = true)
-        val isArk = host.equals("ark.cn-beijing.volces.com", ignoreCase = true)
-        val response = client.get("$normalized/models") {
-            if (isAnthropic) header("anthropic-version", "2023-06-01")
-            if (!apiKey.isNullOrBlank()) {
-                if (isAnthropic) header("x-api-key", apiKey.trim())
-                else header("Authorization", "Bearer ${apiKey.trim()}")
+        val isAnthropic = ChatAPIFormat.from(providerType) == ChatAPIFormat.ANTHROPIC
+        val isArk = !isAnthropic && host.equals("ark.cn-beijing.volces.com", ignoreCase = true)
+        val modelsUrl = if (isAnthropic) AnthropicMessages.endpoint(normalized, "models") else "$normalized/models"
+        val bodyText = withModelClient(isAnthropic) { transport ->
+            val response = transport.get(modelsUrl) {
+                modelHeaders(apiKey?.trim(), isAnthropic || host.equals("api.anthropic.com", ignoreCase = true))
             }
+            if (!response.status.isSuccess()) {
+                throw IllegalStateException("连接失败：HTTP ${response.status.value}")
+            }
+            response.bodyAsText()
         }
-        if (!response.status.isSuccess()) {
-            throw IllegalStateException("连接失败：HTTP ${response.status.value}")
-        }
-
-        val bodyText = response.bodyAsText()
         val parsed = try {
             json.decodeFromString<OpenAIModelsResponse>(bodyText)
         } catch (error: kotlinx.serialization.SerializationException) {
-            throw IllegalArgumentException("模型列表解析失败：响应格式不是 OpenAI 兼容格式", error)
+            throw IllegalArgumentException("模型列表解析失败：响应格式无法识别", error)
         }
         return parsed.data.mapNotNull { model ->
             val supported = model.supportedApis as? JsonObject
@@ -127,11 +128,13 @@ class OpenAICompatibleProvider(
             ?: throw IllegalArgumentException("服务商配置不能为空")
         val model = request.model
             ?: throw IllegalArgumentException("模型配置不能为空")
-        require(!request.webSearchEnabled || supportsDeepSeekWebSearch(provider.baseUrl, model.modelIdentifier)) {
+        val format = ChatAPIFormat.from(provider.providerType)
+        val isAnthropic = format == ChatAPIFormat.ANTHROPIC
+        require(!request.webSearchEnabled || (!isAnthropic && supportsDeepSeekWebSearch(provider.baseUrl, model.modelIdentifier))) {
             "联网搜索需要直连 DeepSeek Flash。"
         }
 
-        val isDeepSeek = provider.isOfficialDeepSeek()
+        val isDeepSeek = !isAnthropic && provider.isOfficialDeepSeek()
         val bodyLimit = (if (isDeepSeek) 48 else 8) * 1024 * 1024
         val finalToolAnswer = (toolMessages.isNotEmpty() || searchEvidence != null) && researchTools.isEmpty() && !request.webSearchEnabled
         val canSearch = request.webSearchEnabled || (!finalToolAnswer && !request.webResearch?.bochaApiKey.isNullOrBlank()) ||
@@ -191,31 +194,55 @@ class OpenAICompatibleProvider(
                 }
                 OpenAIMessage(stub.role, content)
             }
-            json.encodeToString(
-                OpenAIChatCompletionRequest.serializer(),
-                OpenAIChatCompletionRequest(
-                    model = model.modelIdentifier,
-                    messages = messages + toolMessages,
-                    stream = isStream,
-                    temperature = model.temperature,
-                    maxTokens = model.maximumOutputTokens,
-                    tools = if (request.webSearchEnabled) listOf(WebResearchTool("deepseek_web_search"))
-                        else researchTools.ifEmpty { null },
-                    thinking = when {
-                        request.webSearchEnabled -> Thinking("enabled")
-                        request.disableThinking && isDeepSeek -> Thinking("disabled")
-                        else -> null
-                    },
+            val completion = OpenAIChatCompletionRequest(
+                model = model.modelIdentifier,
+                messages = messages + toolMessages,
+                stream = isStream,
+                temperature = model.temperature,
+                maxTokens = model.maximumOutputTokens,
+                tools = if (request.webSearchEnabled) listOf(WebResearchTool("deepseek_web_search"))
+                    else researchTools.ifEmpty { null },
+                thinking = when {
+                    request.webSearchEnabled -> Thinking("enabled")
+                    request.disableThinking && isDeepSeek -> Thinking("disabled")
+                    else -> null
+                },
+            )
+            val bytes = if (isAnthropic) {
+                val contextWindow = model.contextWindowTokens?.takeIf { it > 0 } ?: FALLBACK_CONTEXT_WINDOW_TOKENS
+                val defaultMaxTokens = minOf(2_048, maxOf(1, contextWindow / 2))
+                AnthropicMessages.encode(
+                    json.encodeToJsonElement(OpenAIChatCompletionRequest.serializer(), completion).jsonObject,
+                    defaultMaxTokens
                 )
-            ).encodeToByteArray().also { bytes ->
-                require(bytes.size <= bodyLimit) { requestTooLarge(bytes.size.toLong(), imageCount, bodyLimit) }
+            } else {
+                json.encodeToString(OpenAIChatCompletionRequest.serializer(), completion).encodeToByteArray()
             }
+            require(bytes.size <= bodyLimit) { requestTooLarge(bytes.size.toLong(), imageCount, bodyLimit) }
+            bytes
         }
 
-        return PreparedCompletion(body, imageCount, omittedMessages, provider.baseUrl.trimEnd('/') + "/chat/completions")
+        val url = if (isAnthropic) AnthropicMessages.endpoint(provider.baseUrl, "messages")
+            else provider.baseUrl.trimEnd('/') + "/chat/completions"
+        return PreparedCompletion(body, imageCount, omittedMessages, url, format)
     }
 
-    private data class PreparedCompletion(val body: ByteArray, val imageCount: Int, val omittedMessages: Int, val url: String)
+    private data class PreparedCompletion(
+        val body: ByteArray, val imageCount: Int, val omittedMessages: Int, val url: String, val format: ChatAPIFormat
+    )
+
+    private suspend fun <T> withModelClient(isAnthropic: Boolean, use: suspend (HttpClient) -> T): T {
+        if (!isAnthropic) return use(client)
+        // Ktor's automatic redirect strips Authorization, but forwards x-api-key.
+        return HttpClient(client.engine) { followRedirects = false }.use { use(it) }
+    }
+
+    private fun HttpRequestBuilder.modelHeaders(apiKey: String?, isAnthropic: Boolean) {
+        if (isAnthropic) header("anthropic-version", AnthropicMessages.API_VERSION)
+        if (!apiKey.isNullOrEmpty()) {
+            if (isAnthropic) header("x-api-key", apiKey) else header("Authorization", "Bearer $apiKey")
+        }
+    }
 
     private class ModelHttpError(val status: Int, val detail: String) :
         Exception("API 服务返回错误 (状态码 $status): $detail") {
@@ -236,25 +263,25 @@ class OpenAICompatibleProvider(
         request: ChatRequest,
         completion: PreparedCompletion,
         consume: suspend (HttpResponse) -> T
-    ): T = client.preparePost(completion.url) {
-        contentType(ContentType.Application.Json)
-        if (!request.apiKey.isNullOrEmpty()) {
-            header("Authorization", "Bearer ${request.apiKey}")
+    ): T = withModelClient(completion.format == ChatAPIFormat.ANTHROPIC) { transport ->
+        transport.preparePost(completion.url) {
+            contentType(ContentType.Application.Json)
+            modelHeaders(request.apiKey, completion.format == ChatAPIFormat.ANTHROPIC)
+            setBody(completion.body)
+        }.execute { response ->
+            if (response.status == HttpStatusCode.PayloadTooLarge) {
+                throw IllegalStateException(
+                    "HTTP 413：${requestTooLarge(completion.body.size.toLong(), completion.imageCount)} 如使用代理，请检查代理的请求体大小限制。"
+                )
+            }
+            if (!response.status.isSuccess()) {
+                val errorBody = response.bodyAsText()
+                val parsedError = runCatching { json.parseToJsonElement(errorBody).jsonObject }.getOrNull()
+                val error = parsedError?.obj("error")?.string("message") ?: parsedError?.string("message") ?: errorBody
+                throw ModelHttpError(response.status.value, error)
+            }
+            consume(response)
         }
-        setBody(completion.body)
-    }.execute { response ->
-        if (response.status == HttpStatusCode.PayloadTooLarge) {
-            throw IllegalStateException(
-                "HTTP 413：${requestTooLarge(completion.body.size.toLong(), completion.imageCount)} 如使用代理，请检查代理的请求体大小限制。"
-            )
-        }
-        if (!response.status.isSuccess()) {
-            val errorBody = response.bodyAsText()
-            val parsedError = runCatching { json.parseToJsonElement(errorBody).jsonObject }.getOrNull()
-            val error = parsedError?.obj("error")?.string("message") ?: parsedError?.string("message") ?: errorBody
-            throw ModelHttpError(response.status.value, error)
-        }
-        consume(response)
     }
 
     private data class ResearchResult(
@@ -312,7 +339,7 @@ class OpenAICompatibleProvider(
             try {
                 withTimeoutOrNull(90_000) {
                     postCompletion(request, completion) { response ->
-                        consumeStream(response) { payload ->
+                        consumeStream(response, completion.format) { payload ->
                             val hadTools = draft.calls.isNotEmpty()
                             val hadText = draft.content.isNotEmpty()
                             val (text, reasoning) = draft.append(json.parseToJsonElement(payload).jsonObject)
@@ -420,7 +447,7 @@ class OpenAICompatibleProvider(
         val sources = linkedSetOf<String>()
         withTimeoutOrNull(90_000) {
             postCompletion(search, completion) { response ->
-                consumeStream(response) { payload ->
+                consumeStream(response, completion.format) { payload ->
                     val text = consumeJSONPayload(payload, onEvent = { event ->
                         if (event is ChatResponseEvent.WebSearch) {
                             request.onEvent(event)
@@ -474,7 +501,7 @@ class OpenAICompatibleProvider(
             try {
                 postCompletion(finalRequest, completion) { response ->
                     if (isStream) {
-                        consumeStream(response) { payload ->
+                        consumeStream(response, completion.format) { payload ->
                             val delta = consumeJSONPayload(payload, onEvent) { finishReason = it }
                             if (delta.isNotEmpty()) {
                                 fullContent += delta
@@ -482,7 +509,10 @@ class OpenAICompatibleProvider(
                             }
                         }
                     } else {
-                        fullContent = consumeJSONPayload(response.bodyAsText(), onEvent) { finishReason = it }
+                        val payload = response.bodyAsText()
+                        val translated = if (completion.format == ChatAPIFormat.ANTHROPIC)
+                            AnthropicMessages.Response().translate(payload).orEmpty() else payload
+                        fullContent = consumeJSONPayload(translated, onEvent) { finishReason = it }
                     }
                 }
             } catch (error: ModelHttpError) {
@@ -520,7 +550,7 @@ class OpenAICompatibleProvider(
                 postCompletion(repair, completion) { response ->
                     val output = StringBuilder()
                     var stop: String? = null
-                    consumeStream(response) { payload ->
+                    consumeStream(response, completion.format) { payload ->
                         val delta = consumeJSONPayload(payload, onEvent = {}) { stop = it }
                         output.append(delta)
                         require(output.length <= 8192)
@@ -536,7 +566,12 @@ class OpenAICompatibleProvider(
         }
     }
 
-    private suspend fun consumeStream(response: HttpResponse, consume: suspend (String) -> Unit) {
+    private suspend fun consumeStream(response: HttpResponse, format: ChatAPIFormat, consume: suspend (String) -> Unit) {
+        val anthropicResponse = AnthropicMessages.Response().takeIf { format == ChatAPIFormat.ANTHROPIC }
+        suspend fun emit(payload: String) {
+            if (anthropicResponse == null) consume(payload)
+            else anthropicResponse.translate(payload)?.let { consume(it) }
+        }
         val channel = response.bodyAsChannel()
         val parser = ServerSentEventParser()
         val raw = StringBuilder()
@@ -546,7 +581,7 @@ class OpenAICompatibleProvider(
             val payload = inlineJSONPayload(line.trim()) ?: parser.consume(line)?.data
             if (payload != null) {
                 if (payload == "[DONE]") break
-                consume(payload)
+                emit(payload)
                 sawPayload = true
                 raw.clear()
             } else if (!sawPayload) {
@@ -555,9 +590,9 @@ class OpenAICompatibleProvider(
         }
         val last = parser.finish()?.data
         if (last != null && last != "[DONE]") {
-            consume(last)
+            emit(last)
         } else if (!sawPayload && raw.isNotBlank()) {
-            consume(raw.toString())
+            emit(raw.toString())
         }
     }
 

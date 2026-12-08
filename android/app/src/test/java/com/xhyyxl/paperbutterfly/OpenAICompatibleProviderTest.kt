@@ -35,6 +35,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
+import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
 import java.time.ZonedDateTime
 import java.net.URI
@@ -55,6 +56,105 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class OpenAICompatibleProviderTest {
+
+    @Test
+    fun anthropicUsesNativeModelDiscoveryStreamingAndDirectRequests() = runBlocking {
+        var completions = 0
+        val engine = MockEngine { request ->
+            assertEquals("fixture-key", request.headers["x-api-key"])
+            assertEquals("2023-06-01", request.headers["anthropic-version"])
+            assertEquals(null, request.headers["Authorization"])
+            if (request.method == io.ktor.http.HttpMethod.Get) {
+                assertEquals("/proxy/v1/models", request.url.encodedPath)
+                respond("""{"data":[{"id":"claude-test","display_name":"Claude Test"}]}""")
+            } else {
+                completions++
+                assertEquals("/proxy/v1/messages", request.url.encodedPath)
+                val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                val body = Json.parseToJsonElement(raw).jsonObject
+                assertEquals("2048", body.getValue("max_tokens").jsonPrimitive.content)
+                assertEquals("角色设定", body.getValue("system").jsonArray.first().jsonObject.getValue("text").jsonPrimitive.content)
+                val user = body.getValue("messages").jsonArray.single().jsonObject
+                assertEquals("user", user.getValue("role").jsonPrimitive.content)
+                assertEquals("你好", user.getValue("content").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content)
+                if (body.getValue("stream").jsonPrimitive.boolean) {
+                    respond("""
+                        event: content_block_delta
+                        data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你好"}}
+
+                        event: message_delta
+                        data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+
+                        event: message_stop
+                        data: {"type":"message_stop"}
+                    """.trimIndent())
+                } else respond("""{"type":"message","content":[{"type":"text","text":"你好"}],"stop_reason":"end_turn"}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val provider = ProviderProfileEntity(name = "Custom", providerType = "anthropic", baseUrl = "https://example.com/proxy")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Claude Test", modelIdentifier = "claude-test")
+            val llm = OpenAICompatibleProvider(client, null)
+            assertEquals("Claude Test", llm.fetchAvailableModels(provider.baseUrl, "fixture-key", provider.providerType).single().displayName)
+            val request = ChatRequest(provider, model, "fixture-key", listOf(
+                MessageEntityStub(role = "system", text = "角色设定"),
+                MessageEntityStub(role = "user", text = "你好")
+            ))
+            assertEquals("你好", llm.respond(request))
+            assertEquals("你好", llm.respondDirectly(request))
+        }
+        assertEquals(2, completions)
+    }
+
+    @Test
+    fun anthropicToolFragmentsBecomeNativeToolResultOnNextRequest() = runBlocking {
+        var requests = 0
+        var generated = false
+        val engine = MockEngine { request ->
+            assertEquals("/v1/messages", request.url.encodedPath)
+            val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val body = Json.parseToJsonElement(raw).jsonObject
+            if (++requests == 1) {
+                val tool = body.getValue("tools").jsonArray.single().jsonObject
+                assertEquals("generate_image", tool.getValue("name").jsonPrimitive.content)
+                assertEquals("object", tool.getValue("input_schema").jsonObject.getValue("type").jsonPrimitive.content)
+                respond("""
+                    data: {"type":"content_block_start","index":9,"content_block":{"type":"tool_use","id":"toolu_test","name":"generate_image","input":{}}}
+
+                    data: {"type":"content_block_delta","index":9,"delta":{"type":"input_json_delta","partial_json":"{\"prompt\":"}}
+
+                    data: {"type":"content_block_delta","index":9,"delta":{"type":"input_json_delta","partial_json":"\"山水\"}"}}
+
+                    data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+                """.trimIndent())
+            } else {
+                val history = body.getValue("messages").jsonArray
+                val tool = history[history.lastIndex - 1].jsonObject.getValue("content").jsonArray.last().jsonObject
+                assertEquals("tool_use", tool.getValue("type").jsonPrimitive.content)
+                assertEquals("山水", tool.getValue("input").jsonObject.getValue("prompt").jsonPrimitive.content)
+                val result = history.last().jsonObject.getValue("content").jsonArray.first().jsonObject
+                assertEquals("tool_result", result.getValue("type").jsonPrimitive.content)
+                assertEquals("toolu_test", result.getValue("tool_use_id").jsonPrimitive.content)
+                respond("""{"type":"message","content":[{"type":"text","text":"完成"}],"stop_reason":"end_turn"}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val provider = ProviderProfileEntity(name = "Custom", providerType = "anthropic", baseUrl = "https://example.com/v1/")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Claude Test", modelIdentifier = "claude-test")
+            val creation = ChatCreationTools(imageConfigured = true, videoConfigured = false, allowExecution = true) { _, prompt ->
+                assertEquals("山水", prompt)
+                generated = true
+                ChatCreationTools.Result.Generated
+            }
+            val llm = OpenAICompatibleProvider(client, null)
+            val output = llm.respond(ChatRequest(provider, model, "fixture-key", listOf(
+                MessageEntityStub(role = "user", text = "生成山水图")
+            ), creationTools = creation))
+            assertEquals("完成", output)
+        }
+        assertEquals(true, generated)
+        assertEquals(2, requests)
+    }
 
     @Test
     fun providerSummaryKeepsLocalReferenceSearchBeforeImageGeneration() {

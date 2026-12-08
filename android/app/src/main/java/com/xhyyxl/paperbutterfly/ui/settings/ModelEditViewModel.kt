@@ -127,7 +127,9 @@ internal class ModelEditViewModel(
         viewModelScope.launch {
             val result = runCatching {
                 val provider = requireNotNull(providerRepository.getProviderById(state.providerId)) { "服务商已删除。" }
-                RemoteModelsFetcher(httpClient).fetch(provider.baseUrl, apiKeyStore.getApiKey(provider.id).orEmpty())
+                RemoteModelsFetcher(httpClient).fetch(
+                    provider.baseUrl, apiKeyStore.getApiKey(provider.id).orEmpty(), provider.providerType
+                )
             }
             coroutineContext.ensureActive()
             val current = _uiState.value.copy(isLoadingModels = false)

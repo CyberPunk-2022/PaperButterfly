@@ -335,6 +335,17 @@ iOS 模拟器 Release 的常规用例与真实联调均通过。iPhone 实体机
 
 2026-12-02。双端添加百炼北京 DashScope 公共接入和千帆 v2 推理的 Base URL，使用各自的品牌图标。iOS 模拟器从设置选择两项，逐项核对地址栏；Android Debug 构建及 JVM 113 项全通过，Android 模拟器同样核对两项和地址回填。无凭证连通检查中，百炼兼容 `/models` 返回 401，千帆 `/v2/models` 返回 403。本机钥匙串未配置两家测试 Key，待验证带 Key 的模型发现与聊天。[百炼官方地址](https://help.aliyun.com/zh/model-studio/base-url) · [千帆官方地址](https://cloud.baidu.com/doc/qianfan-docs/s/Fm9l6ocai)
 
+### 自定义服务商的 API 格式
+
+2026-12-08。iOS 和 Android 从「设置 → 添加服务商 → 自定义」进入，OpenAI 默认选中。选择 Anthropic 并手动添加模型后保存，重启 App 再次进入编辑页，Anthropic 仍选中。SwiftData 和 Room 重新读出该服务商的 `anthropic` 类型，自定义地址与模型均保留。[服务商行为](F_01_provider-model-settings.md)
+
+| 验证 | 结果 |
+| --- | --- |
+| 单测与构建 | Swift Package 85 项、Android JVM 126 项通过。iOS Release 模拟器构建、Android Debug App 和测试 APK 构建通过。双端请求用例断言原生模型列表、Messages 请求路径和认证头、系统提示、流式回复和工具结果。Swift 另断言原生图片块和 token 用量，Android 另断言非流式回复。 |
+| 模拟器 | iPhone 17（iOS 27.0）通过临时 XCUITest，Android 14 在实际设置页完成同场景。并排检查两端截图和数据库中的格式值。 |
+| 真实服务 | Swift 生产适配器在 macOS 直连、Android 生产适配器在 Android 14 模拟器直连同一真实自定义网关。两种格式都读取到 `claude-sonnet-4-6`，发出短问题后收到预期的流式回复。Swift 两种格式各列出 12 个模型。目录中的 `claude-haiku-4-5` 在 Swift 两种格式的对话请求均返回 503，网关提示当前分组无可用渠道。 |
+| 遗留 | 真实服务覆盖模型发现和文本对话。Anthropic 视觉图片及工具往返仍为请求测试证据，实体设备和 Anthropic 官方账号待验收。 |
+
 ## 模式 A 储蓄程序 iOS 隔离探针
 
 2026-12-03。macOS arm64、Node.js 20.20.2、npm 10.8.2、Xcode 27.2（27B52），iPhone 17 模拟器运行 iOS 27.0。以独立锁文件从干净临时目录构建 `lang-core 1.2.0` 探针，使用 `swiftc -O` 编译模拟器可执行文件。以下命令在 npm 缓存齐全时通过，实际 JSON 与已归档预期逐字段相同。[复跑说明](../../Tools/openui-probe/README.md) · [预期输出](../../Tools/openui-probe/expected.json)

@@ -28,8 +28,12 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,9 +53,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
+import com.xhyyxl.paperbutterfly.domain.ChatAPIFormat
 import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import java.text.NumberFormat
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
@@ -110,6 +116,22 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     enabled = !state.isSaving
                 )
+                if (state.preset == ProviderPreset.CUSTOM || state.apiFormat == ChatAPIFormat.ANTHROPIC) {
+                    SettingsDivider()
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text("API 格式")
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            ChatAPIFormat.entries.forEachIndexed { index, format ->
+                                SegmentedButton(
+                                    selected = state.apiFormat == format,
+                                    onClick = { viewModel.onFormatChange(format) },
+                                    enabled = !state.isSaving,
+                                    shape = SegmentedButtonDefaults.itemShape(index, ChatAPIFormat.entries.size)
+                                ) { Text(format.label) }
+                            }
+                        }
+                    }
+                }
                 SettingsDivider()
                 SettingsInput(state.name, viewModel::onNameChange, "服务商名称", enabled = !state.isSaving)
                 SettingsDivider()

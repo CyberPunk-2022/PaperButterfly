@@ -90,6 +90,7 @@ struct ProviderEditorView: View {
 
     @State private var name: String
     @State private var baseURL: String
+    @State private var providerType: ProviderType
     @State private var apiKey = ""
     @State private var manualModelID = ""
     @State private var drafts: [ProviderModelDraft] = []
@@ -104,6 +105,7 @@ struct ProviderEditorView: View {
         self.savedModels = savedModels
         _name = State(initialValue: provider?.name ?? "")
         _baseURL = State(initialValue: provider?.baseURLString ?? "")
+        _providerType = State(initialValue: provider?.providerType ?? .openAICompatible)
     }
 
     var body: some View {
@@ -163,6 +165,17 @@ struct ProviderEditorView: View {
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .accessibilityLabel("Base URL 地址")
+            if preset == .custom || providerType == .anthropic {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("API 格式")
+                    Picker("API 格式", selection: Binding(get: { providerType }, set: selectFormat)) {
+                        Text("OpenAI").tag(ProviderType.openAICompatible)
+                        Text("Anthropic").tag(ProviderType.anthropic)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .padding(.vertical, 4)
+            }
             TextField("服务商名称", text: $name)
             SecureField(usesSavedKey ? "留空则保留原 API Key" : "API Key（可选）", text: $apiKey)
                 .textInputAutocapitalization(.never)
@@ -289,7 +302,16 @@ struct ProviderEditorView: View {
         if selected != .custom && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == preset.name) {
             name = selected.name
         }
+        if selected != .custom { selectFormat(.openAICompatible) }
         baseURL = selected.baseURL
+    }
+
+    private func selectFormat(_ format: ProviderType) {
+        guard format != providerType else { return }
+        providerType = format
+        drafts.removeAll(where: \.isRemote)
+        clearRemoteModels()
+        errorMessage = nil
     }
 
     private func addManualModel() {
@@ -309,7 +331,7 @@ struct ProviderEditorView: View {
     private func fetchModels() {
         guard let url, testTask == nil else { return }
         let id = provider?.id ?? UUID()
-        let type = provider?.providerType ?? .openAICompatible
+        let type = providerType
         let configuration = ProviderConfiguration(id: id, name: name, providerType: type, baseURL: url)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallback = usesSavedKey
@@ -345,6 +367,7 @@ struct ProviderEditorView: View {
         let shouldReplaceKey = !key.isEmpty || (provider != nil && !usesSavedKey)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let address = normalizedBaseURL
+        let type = providerType
         let drafts = drafts
         let detectedWindows = Dictionary(uniqueKeysWithValues: remoteModels.compactMap { model in
             model.contextWindowTokens.map { (model.id, $0) }
@@ -363,9 +386,10 @@ struct ProviderEditorView: View {
                 if let provider {
                     provider.name = name
                     provider.baseURLString = address
+                    provider.providerTypeRawValue = type.rawValue
                     provider.updatedAt = Date()
                 } else {
-                    modelContext.insert(ProviderProfileEntity(id: providerID, name: name, providerType: .openAICompatible, baseURLString: address))
+                    modelContext.insert(ProviderProfileEntity(id: providerID, name: name, providerType: type, baseURLString: address))
                 }
                 for model in related where model.contextWindowTokens == nil {
                     if let window = detectedWindows[model.modelIdentifier] {
