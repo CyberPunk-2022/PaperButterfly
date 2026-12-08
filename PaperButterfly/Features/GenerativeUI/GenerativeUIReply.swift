@@ -136,7 +136,7 @@ final class GenerativeUIReplyAssembler {
       let request = ChatRequest(model: model, messages: [
         ChatMessage(role: .system, content: [.text(plan.instructions)]),
         ChatMessage(role: .user, content: [.text(plan.input)]),
-      ], parameters: GenerationParameters(), disableThinking: true)
+      ], parameters: GenerationParameters(), reasoningPreference: .lowestSupported)
       let response: String?
       do {
         response = try await withThrowingTaskGroup(of: String?.self) { group in
@@ -157,7 +157,7 @@ final class GenerativeUIReplyAssembler {
             return nil
           }
           group.addTask {
-            try await Task.sleep(for: .seconds(8))
+            try await Task.sleep(for: .seconds(15))
             return nil
           }
           defer { group.cancelAll() }

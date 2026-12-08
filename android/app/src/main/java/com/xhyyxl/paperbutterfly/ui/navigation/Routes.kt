@@ -17,9 +17,11 @@ object Routes {
     const val IMAGE_MODEL_SETTINGS = "image_model_settings"
     const val VIDEO_MODEL_SETTINGS = "video_model_settings"
 
-    const val CHAT = "chat/{conversationId}"
+    const val CHAT = "chat/{conversationId}?draftModelId={draftModelId}"
     const val ARG_CONVERSATION_ID = "conversationId"
+    const val ARG_DRAFT_MODEL_ID = "draftModelId"
     fun chat(conversationId: String) = "chat/$conversationId"
+    fun draftChat(conversationId: String, modelId: String) = "${chat(conversationId)}?draftModelId=$modelId"
 
     const val PROVIDER_EDIT = "provider_edit?providerId={providerId}"
     const val ARG_PROVIDER_ID = "providerId"

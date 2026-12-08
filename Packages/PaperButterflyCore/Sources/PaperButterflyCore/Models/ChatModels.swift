@@ -74,6 +74,11 @@ public struct ImageAnalysis: Hashable, Codable, Sendable {
     }
 }
 
+public enum ReasoningPreference: Sendable {
+    case providerDefault
+    case lowestSupported
+}
+
 public struct ChatRequest: Sendable {
     public var model: ModelConfiguration
     public var messages: [ChatMessage]
@@ -85,6 +90,7 @@ public struct ChatRequest: Sendable {
     public var webResearch: WebResearchOptions?
     public var creationTools: ChatCreationTools?
     public var disableThinking: Bool
+    public var reasoningPreference: ReasoningPreference
 
     public init(
         model: ModelConfiguration,
@@ -95,7 +101,8 @@ public struct ChatRequest: Sendable {
         turnContext: ChatTurnContext? = nil,
         webResearch: WebResearchOptions? = nil,
         creationTools: ChatCreationTools? = nil,
-        disableThinking: Bool = false
+        disableThinking: Bool = false,
+        reasoningPreference: ReasoningPreference = .providerDefault
     ) {
         self.model = model
         self.messages = messages
@@ -106,6 +113,7 @@ public struct ChatRequest: Sendable {
         self.webResearch = webResearch
         self.creationTools = creationTools
         self.disableThinking = disableThinking
+        self.reasoningPreference = reasoningPreference
     }
 }
 

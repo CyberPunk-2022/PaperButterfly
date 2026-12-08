@@ -13,7 +13,6 @@ import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,7 +39,6 @@ class ConversationListViewModel(
 ) : ViewModel() {
 
     private val errorMessage = MutableStateFlow<String?>(null)
-    private var createJob: Job? = null
 
     val uiState: StateFlow<ConversationListUiState> = combine(
         conversationRepository.getRegularConversationsFlow(),
@@ -59,25 +57,6 @@ class ConversationListViewModel(
         initialValue = ConversationListUiState()
     )
 
-    /**
-     * 使用默认模型创建新对话，成功后通过回调导航到聊天页
-     */
-    fun createConversation(onCreated: (String) -> Unit) {
-        if (createJob?.isActive == true) return
-        val model = uiState.value.defaultModel ?: return
-        createJob = viewModelScope.launch {
-            runCatching {
-                val conversation = ConversationEntity(
-                    title = "新对话",
-                    modelProfileId = model.id
-                )
-                conversationRepository.insertConversation(conversation)
-                conversation.id
-            }.onSuccess(onCreated)
-                .onFailure { errorMessage.value = it.message ?: "创建对话失败" }
-        }
-    }
-
     fun deleteConversation(conversation: ConversationEntity) {
         viewModelScope.launch {
             runCatching {
@@ -88,10 +67,7 @@ class ConversationListViewModel(
     }
 
     suspend fun renameConversation(conversationId: String, title: String) {
-        val conversation = checkNotNull(conversationRepository.getConversationById(conversationId)) {
-            "对话已经不存在。"
-        }
-        conversationRepository.updateConversation(conversation.copy(title = title))
+        conversationRepository.saveConversationTitle(conversationId, title)
     }
 
     fun dismissError() {

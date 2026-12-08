@@ -13,6 +13,7 @@ struct ChatView: View {
     private var providers: [ProviderProfileEntity]
 
     @State private var navigationPath: [UUID] = []
+    @State private var draftConversation: ConversationEntity?
     @State private var errorMessage: String?
     @State private var conversationToRename: ConversationEntity?
 
@@ -82,6 +83,9 @@ struct ChatView: View {
                 }
             }
 
+            .onChange(of: navigationPath) { _, path in
+                if path.isEmpty { draftConversation = nil }
+            }
             .sheet(item: $conversationToRename) { conversation in
                 ConversationTitleEditor(conversation: conversation)
             }
@@ -112,18 +116,13 @@ struct ChatView: View {
             title: "新对话",
             modelProfileID: model.id
         )
-        modelContext.insert(conversation)
-
-        do {
-            try modelContext.save()
-            navigationPath.append(conversation.id)
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        draftConversation = conversation
+        navigationPath.append(conversation.id)
     }
 
     private func configuration(for conversationID: UUID) -> ConversationConfiguration? {
-        guard let conversation = conversations.first(where: { $0.id == conversationID }),
+        let draft = draftConversation.flatMap { $0.id == conversationID ? $0 : nil }
+        guard let conversation = draft ?? conversations.first(where: { $0.id == conversationID }),
               let model = models.first(where: { $0.id == conversation.modelProfileID }),
               let provider = providers.first(where: { $0.id == model.providerID }) else {
             return nil

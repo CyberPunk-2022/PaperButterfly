@@ -36,9 +36,12 @@ import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
+import com.xhyyxl.paperbutterfly.domain.ChatRequest
+import com.xhyyxl.paperbutterfly.domain.ChatTurnContext
 import com.xhyyxl.paperbutterfly.domain.ChatWebSource
 import com.xhyyxl.paperbutterfly.domain.ChatWidget
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
+import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
@@ -54,6 +57,7 @@ import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownMessageText
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
@@ -149,6 +153,45 @@ class OpenUIChatTest {
             val edit = preferences.edit()
             if (previous == null) edit.remove("enabled") else edit.putBoolean("enabled", previous)
             edit.commit()
+        }
+    }
+
+    @Test
+    fun cardRepairRetriesARejectedReasoningParameterWithoutChangingTheFirstRequest() = runBlocking {
+        val broken = """root = Col([Text("票价 ¥120", colour:"muted")])"""
+        val corrected = """root = Col([Text("票价 ¥120", color:"muted")])"""
+        val raw = "前文\n```openui-lang\n$broken\n```\n尾段"
+        val requests = AtomicInteger()
+        val engine = MockEngine { request ->
+            val body = JSONObject((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString())
+            val output = when (requests.incrementAndGet()) {
+                1 -> {
+                    assertTrue(!body.has("reasoning_effort"))
+                    raw
+                }
+                2 -> {
+                    assertEquals("none", body.getString("reasoning_effort"))
+                    return@MockEngine respond("""{"error":{"message":"Unknown parameter: reasoning_effort"}}""", HttpStatusCode.BadRequest)
+                }
+                3 -> {
+                    assertTrue(!body.has("reasoning_effort"))
+                    corrected
+                }
+                else -> error("Unexpected extra repair request")
+            }
+            val chunk = JSONObject().put("choices", JSONArray().put(JSONObject()
+                .put("delta", JSONObject().put("content", output)).put("finish_reason", "stop")))
+            respond("data: $chunk\n\ndata: [DONE]\n\n", headers = headersOf("Content-Type", "text/event-stream"))
+        }
+        HttpClient(engine).use { client ->
+            val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://api.openai.com/v1")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "gpt-5.5")
+            val result = OpenAICompatibleProvider(client, null).respond(ChatRequest(
+                provider, model, null, listOf(MessageEntityStub(role = "user", text = "用卡片显示票价")),
+                turnContext = ChatTurnContext(cardPrompt = OpenUIRuntime.prompt),
+            ))
+            assertTrue(result.contains(corrected))
+            assertEquals(3, requests.get())
         }
     }
 
@@ -336,6 +379,7 @@ class OpenUIChatTest {
                 initializer {
                     ChatViewModel(context, conversationId, conversations, messages,
                         ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
+                        ApiKeyStore(null), (context.applicationContext as PaperButterflyApplication).titleProvider,
                         directExecutor = { _, _ -> error("unexpected direct executor") },
                         selectExecutor = { _, _ -> executor })
                 }

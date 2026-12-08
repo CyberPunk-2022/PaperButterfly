@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun ConversationListScreen(onOpenConversation: (String) -> Unit) {
+fun ConversationListScreen(onOpenConversation: (String) -> Unit, onNewConversation: (String) -> Unit) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: ConversationListViewModel = viewModel(
         factory = ConversationListViewModel.factory(application)
@@ -118,7 +118,7 @@ fun ConversationListScreen(onOpenConversation: (String) -> Unit) {
                 AppToolbarButton(
                     icon = NewConversationIcon,
                     label = "新对话",
-                    onClick = { viewModel.createConversation(onOpenConversation) },
+                    onClick = { uiState.defaultModel?.let { onNewConversation(it.id) } },
                     enabled = uiState.defaultModel != null,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)
                 )

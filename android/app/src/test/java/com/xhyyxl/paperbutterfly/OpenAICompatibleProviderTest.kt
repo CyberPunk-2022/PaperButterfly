@@ -22,6 +22,7 @@ import com.xhyyxl.paperbutterfly.domain.ChatTurnContext
 import com.xhyyxl.paperbutterfly.domain.ChatTurnPlanner
 import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
+import com.xhyyxl.paperbutterfly.domain.ReasoningPreference
 import com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment
 import com.xhyyxl.paperbutterfly.domain.SearchPhase
 import com.xhyyxl.paperbutterfly.domain.WebPageReader
@@ -56,6 +57,56 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class OpenAICompatibleProviderTest {
+
+    @Test
+    fun lowestReasoningIsEncodedForTheSelectedEndpointAndModel() = runBlocking {
+        data class Route(val host: String, val model: String, val wire: String, val native: Boolean = false)
+        val routes = listOf(
+            Route("example.com", "claude-opus-5-5", """{"output_config":{"effort":"low"}}""", native = true),
+            Route("example.com", "claude-sonnet-5-5", """{"thinking":{"type":"between_tools"},"output_config":{"effort":"low"}}""", native = true),
+            Route("example.com", "claude-sonnet-4-6", """{"thinking":{"type":"disabled"}}""", native = true),
+            Route("example.com", "claude-opus-5-unknown", "{}", native = true),
+            Route("example.com", "claude-opus-5-5", "{}"),
+            Route("api.anthropic.com", "claude-opus-5-5", "{}"),
+            Route("api.deepseek.com", "deepseek-flash", """{"thinking":{"type":"disabled"}}"""),
+            Route("api.openai.com", "gpt-5-mini", """{"reasoning_effort":"minimal"}"""),
+            Route("api.openai.com", "gpt-5.5", """{"reasoning_effort":"none"}"""),
+            Route("api.openai.com", "o3", """{"reasoning_effort":"low"}"""),
+            Route("ark.cn-beijing.volces.com", "doubao-seed-2-1-lite-260915", """{"thinking":{"type":"disabled"}}"""),
+            Route("open.bigmodel.cn", "glm-5.3-flash", """{"thinking":{"type":"enabled"},"reasoning_effort":"low"}"""),
+            Route("dashscope.aliyuncs.com", "qwen3.6-plus", """{"enable_thinking":false}"""),
+            Route("dashscope.aliyuncs.com", "qwen3-235b-a22b-thinking-2507", "{}"),
+            Route("qianfan.baidubce.com", "ernie-5.5-flash-preview", """{"thinking":{"type":"disabled"}}"""),
+            Route("generativelanguage.googleapis.com", "gemini-3-flash-preview", """{"reasoning_effort":"minimal"}"""),
+            Route("api.moonshot.ai", "kimi-k2.6", """{"thinking":{"type":"disabled"}}"""),
+            Route("api.x.ai", "grok-4.7", """{"reasoning_effort":"low"}"""),
+            Route("api.minimax.io", "MiniMax-M4", """{"reasoning_effort":"low"}"""),
+            Route("api.minimax.io", "MiniMax-M4", """{"output_config":{"effort":"low"}}""", native = true),
+        )
+        for (route in routes) {
+            for (preference in ReasoningPreference.entries) {
+                val engine = MockEngine { request ->
+                    val body = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                    val fields = body.filterKeys { it in setOf("thinking", "reasoning_effort", "output_config", "enable_thinking") }
+                    val expected = if (preference == ReasoningPreference.LOWEST_SUPPORTED) route.wire else "{}"
+                    assertEquals("${route.host} ${route.model} $preference", Json.parseToJsonElement(expected).jsonObject, fields)
+                    if (route.native) {
+                        respond("""{"type":"message","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}""")
+                    } else {
+                        respond("""{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+                    }
+                }
+                HttpClient(engine).use { client ->
+                    val provider = ProviderProfileEntity(name = "Test", providerType = if (route.native) "anthropic" else "openai_compatible",
+                        baseUrl = "https://${route.host}/v1")
+                    val model = ModelProfileEntity(providerId = provider.id, displayName = route.model, modelIdentifier = route.model)
+                    val request = ChatRequest(provider, model, null, listOf(MessageEntityStub(role = "user", text = "Test")),
+                        reasoningPreference = preference)
+                    assertEquals("ok", OpenAICompatibleProvider(client, null).respond(request))
+                }
+            }
+        }
+    }
 
     @Test
     fun anthropicUsesNativeModelDiscoveryStreamingAndDirectRequests() = runBlocking {
@@ -154,6 +205,51 @@ class OpenAICompatibleProviderTest {
         }
         assertEquals(true, generated)
         assertEquals(2, requests)
+    }
+
+    @Test
+    fun anthropicFinalAnswerGetsEvidenceWithoutAnOpenToolTurn() = runBlocking {
+        var modelRequests = 0
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/v1/web-search") {
+                return@MockEngine respond("""
+                    {"code":200,"data":{"webPages":{"value":[{"name":"行情样本","url":"https://source.example.com/market","snippet":"样本价格 512 元/克"}]}}}
+                """.trimIndent())
+            }
+            assertEquals("/v1/messages", request.url.encodedPath)
+            val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val body = Json.parseToJsonElement(raw).jsonObject
+            if (++modelRequests == 1) {
+                assertEquals(3, body.getValue("tools").jsonArray.size)
+                val calls = (1..3).joinToString(",") { i ->
+                    """{"type":"tool_use","id":"search-$i","name":"web_search","input":{"query":"行情 $i"}}"""
+                }
+                return@MockEngine respond("""{"type":"message","content":[$calls],"stop_reason":"tool_use"}""")
+            }
+            assertEquals(null, body["tools"])
+            val system = body.getValue("system").jsonArray.joinToString()
+            assertTrue(system.contains("工具阶段已结束"))
+            assertTrue(system.contains("OpenUI"))
+            val messages = body.getValue("messages").jsonArray
+            val blocks = messages.last().jsonObject.getValue("content").jsonArray.map { it.jsonObject }
+            assertEquals(listOf("text", "text"), blocks.map { it.getValue("type").jsonPrimitive.content })
+            assertEquals("行情走势", blocks.first().getValue("text").jsonPrimitive.content)
+            val evidence = blocks.last().getValue("text").jsonPrimitive.content
+            assertTrue(evidence.contains("source.example.com/market"))
+            assertTrue(evidence.contains("行情 3"))
+            respond("""{"type":"message","content":[{"type":"text","text":"根据样本，价格为 512 元/克。"}],"stop_reason":"end_turn"}""")
+        }
+        HttpClient(engine).use { client ->
+            val provider = ProviderProfileEntity(name = "Custom", providerType = "anthropic", baseUrl = "https://example.com")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Claude", modelIdentifier = "claude-test")
+            val llm = OpenAICompatibleProvider(client, null, searchClient = client)
+            val output = llm.respond(ChatRequest(provider, model, "fixture-key", listOf(
+                MessageEntityStub(role = "system", text = "可以使用 OpenUI 作答。"),
+                MessageEntityStub(role = "user", text = "行情走势")
+            ), webResearch = WebResearchOptions(question = "行情走势", bochaApiKey = "fixture")))
+            assertEquals("根据样本，价格为 512 元/克。", output)
+        }
+        assertEquals(2, modelRequests)
     }
 
     @Test

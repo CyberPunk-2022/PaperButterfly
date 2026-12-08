@@ -19,9 +19,18 @@ internal object AnthropicMessages {
     }.buildString()
 
     fun encode(request: JsonObject, defaultMaxTokens: Int): ByteArray {
+        val tools = request.objects("tools").mapNotNull { it.obj("function") }.map { function ->
+            buildJsonObject {
+                put("name", function.getValue("name"))
+                put("description", function.getValue("description"))
+                put("input_schema", function.getValue("parameters"))
+            }
+        }
+        val history = request.objects("messages")
+        val outgoing = if (tools.isEmpty()) messagesWithToolEvidence(history) else history
         val system = mutableListOf<JsonObject>()
         val messages = mutableListOf<Message>()
-        for (message in request.objects("messages")) {
+        for (message in outgoing) {
             val role = requireNotNull(message.string("role"))
             if (role == "system") {
                 system += contentBlocks(message)
@@ -58,6 +67,8 @@ internal object AnthropicMessages {
             put("stream", request.getValue("stream"))
             put("max_tokens", request.string("max_tokens")?.toIntOrNull()?.takeIf { it > 0 } ?: defaultMaxTokens)
             request["temperature"]?.let { put("temperature", it) }
+            request["thinking"]?.let { put("thinking", it) }
+            request["output_config"]?.let { put("output_config", it) }
             if (system.isNotEmpty()) put("system", JsonArray(system))
             put("messages", JsonArray(messages.map { message ->
                 buildJsonObject {
@@ -65,15 +76,38 @@ internal object AnthropicMessages {
                     put("content", JsonArray(message.content))
                 }
             }))
-            val tools = request.objects("tools").mapNotNull { it.obj("function") }.map { function ->
-                buildJsonObject {
-                    put("name", function.getValue("name"))
-                    put("description", function.getValue("description"))
-                    put("input_schema", function.getValue("parameters"))
-                }
-            }
             if (tools.isNotEmpty()) put("tools", JsonArray(tools))
         }.toString().encodeToByteArray()
+    }
+
+    private fun messagesWithToolEvidence(history: List<JsonObject>): List<JsonObject> {
+        val messages = mutableListOf<JsonObject>()
+        val calls = mutableMapOf<String, JsonObject>()
+        val evidence = mutableListOf<JsonObject>()
+        for (message in history) {
+            val toolCalls = message.objects("tool_calls")
+            val resultId = message.string("tool_call_id")
+            when {
+                toolCalls.isNotEmpty() -> for (call in toolCalls) {
+                    val id = call.string("id")
+                    val function = call.obj("function")
+                    if (id != null && function != null) calls[id] = function
+                }
+                resultId != null -> evidence += buildJsonObject {
+                    calls[resultId]?.forEach { (key, value) -> put(key, value) }
+                    put("result", message.string("content").orEmpty())
+                }
+                else -> messages += message
+            }
+        }
+        if (evidence.isNotEmpty()) {
+            // Some gateways continue an assistant tool turn even after tools are removed.
+            messages += buildJsonObject {
+                put("role", "user")
+                put("content", "【本轮工具取得的资料】\n" + JsonArray(evidence))
+            }
+        }
+        return messages
     }
 
     private data class Message(val role: String, val content: MutableList<JsonObject>)

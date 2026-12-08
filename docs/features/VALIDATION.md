@@ -470,6 +470,24 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer npm_config_offline=true
 
 双端正式执行器测试捕获的官方 DeepSeek 修复请求包含 `thinking.type=disabled`，省略 `max_tokens`，验证通过的卡片仍写回原助手消息。Swift Core 83 项、iOS 聊天 XCTest 28 项、Android JVM 123 项和 Android 模拟器 OpenUI 仪器 15 项通过。
 
+#### 二次修卡的跨厂商思考适配
+
+2026-12-08。Swift 和 Kotlin 通过实际模型传输层捕获同一组 20 种路由的请求体。每种路由分别验证普通请求和最低思考请求，覆盖原生 Claude Messages 的关闭、仅工具间思考和最低档三种情况，以及 OpenAI 兼容接口的各厂商字段。未知网关和未识别模型沿用默认值。回归检查普通首轮和 DeepSeek 官方搜索的请求字段，并验证服务在首段正文前拒绝思考参数时重试一次。iOS 另覆盖其他参数出错、限频及已有正文时的处理。厂商配置和导入导出回归随双端单测执行。[Swift 请求回归](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/OpenAICompatibleProviderTests.swift) · [Android 请求回归](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt) · [Android 修卡回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+从 Mac 用 Swift 客户端正式模型传输层向真实服务重放同一张黄金走势图的修复输入。为测量完整输出，回放未加当时 App 的 8 秒截止时间，产物仍用同一运行时检查。
+
+| 路由 | 完整返回耗时 | 运行时校验 |
+| --- | --- | --- |
+| 讯通 Anthropic Messages · Claude Opus 5.5 · `output_config.effort=low` | 3 次分别为 10.31、10.21、11.61 秒 | 3/3 通过，均超过 App 的 8 秒期限 |
+| DeepSeek 官方 · DeepSeek Flash · `thinking.type=disabled` | 4.55 秒 | 通过，符合 8 秒期限 |
+| 火山方舟 · 豆包 Seed 2.1 Lite · `thinking.type=disabled` | 10.50 秒 | 未通过 |
+
+共享 JS 28 项、Swift Core 88 项、iPhone 17 模拟器 iOS 聊天测试 30 项、Android JVM 134 项、Android 14 模拟器测试 24 项通过，其中 OpenUI 16 项。Android Debug APK 和 iOS 模拟器 Release App 构建通过。其他厂商在本轮使用出站请求回归验证，真实服务和实体手机待复测。
+
+参数依据见 [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/thinking)、[Claude OpenAI 兼容接口](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk)、[OpenAI](https://developers.openai.com/api/docs/guides/reasoning)、[DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode/)、[火山方舟](https://docs.volcengine.com/docs/ark/structured-output-beta?lang=zh)、[智谱](https://docs.z.ai/guides/capabilities/thinking)、[阿里云百炼](https://www.alibabacloud.com/help/en/model-studio/deep-thinking)、[百度千帆](https://cloud.baidu.com/doc/qianfan-api/s/5mwsodmx3)、[Gemini](https://aistudio.google.com/docs/openai)、[Kimi](https://huggingface.co/moonshotai/Kimi-K2.6)、[Grok](https://docs.grok.com/developers/model-capabilities/text/reasoning)、[MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api)。
+
+同日将双端二次修卡期限从 8 秒调至 15 秒。从 iPhone 17 和 Android 14 模拟器的聊天执行器回放票价卡片，在修卡响应前额外等待 10.5 秒。双端都通过校验并将修复结果写回原消息。iOS 的取消和无效产物回归、Android 的参数拒绝重试回归通过。本次限时验证使用延迟回放。[iOS 聊天回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 修卡回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
 ## 趋势分析的选卡与工具收尾
 
 2026-12-03，连接 iPhone 16 Pro Max，只读核对三条近期国内金价问题、对应助手记录和生成式界面开关。开关已开启。DeepSeek Flash 的两条已完成消息分别保存 48 和 38 个来源，只留下正文。豆包 Seed 2.1 Lite 的一条保存 12 个来源，保留了卡片回退块，没有可渲染程序。旧库没有保存该无效程序的源码，无法还原具体语法错误。三个问题措辞略有不同，原句“分析一下国内最近黄金价格波动和波动原因”对应 38 个来源的那一条。[三轮核验及新版逐请求记录](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json)
@@ -491,6 +509,18 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer npm_config_offline=true
 独立的四道固定题使用本机 `gemma4:31b` 与同一份新版提示词。订单时间序列、同单位的本地价格序列及无数值的等待原因三题均通过组件与内容断言，要求纯文字的对照未出卡。可从项目根目录运行 `node Tools/openui-benchmark.mjs --replay docs/reviews/evidence/OPENUI_IMPLICIT_ANALYSIS_2026-12-03.json`。[原始回复](../reviews/evidence/OPENUI_IMPLICIT_ANALYSIS_2026-12-03.json)
 
 用户确认覆盖升级后，使用已有应用签名在 iPhone 16 Pro Max（iOS 27.2.1）保留数据安装。用手机已有的两个模型配置，从正常聊天发送入口分别发送原句，两次都完成。DeepSeek 保存 1 张上海金折线图卡和 71 个来源。豆包保存 1 张含国际与国内两幅分单位折线图、原因列表的卡片和 8 个来源。两条记录均无失败卡片。验证结束后重新安装、启动同一指令版本的正式 Release 包，再独立读取手机 SwiftData，确认旧的 3 条问题仍在，新建的两个会话各有 1 张目录版本 2 的卡片。截图取自该手机用落库程序渲染的首张卡片。[DeepSeek 真机画面](../reviews/evidence/GOLD_TREND_IPHONE_DEEPSEEK_2026-12-03.webp) · [豆包真机画面](../reviews/evidence/GOLD_TREND_IPHONE_DOUBAO_2026-12-03.webp) · [读库结果](../reviews/evidence/GOLD_ANALYSIS_MOBILE_2026-12-03.json)
+
+## 空白新对话与 Anthropic 组件回复
+
+2026-12-08。会话基线为打开「新对话」就写入空记录。修复后从 iPhone 17（iOS 27.0）和 Android 14 模拟器的实际对话列表打开新对话，不输入直接返回。双端仍显示「还没有对话」，SwiftData 和 Room 的数据库检查均为零条会话。再次发送首条消息时会话和消息一并写入。Android 另验证首轮写入遇到重复请求约束时整笔回滚，以及主动保存标题能建立会话。[会话规则](F_03_conversations-rewind.md)
+
+使用用户提供的真实自定义网关、`claude-sonnet-4-6` 和博查，复现「分析国内最近黄金价格走向以及波动原因」。基线的查证收尾请求虽已撤下工具定义，仍含原生工具回合。网关返回 HTTP 200 及 `tool_use`，无文字，Swift 出现「模型没有返回任何内容」。修复后检查两端出站请求，查证阶段仍发送工具定义及原生回执。收尾请求保留 OpenUI 指令和查证结果，查证结果作为普通资料送入，模型返回文字及 `end_turn`。[组件回复](F_10_message-cards.md)
+
+| 验证 | 结果 |
+| --- | --- |
+| iOS | Swift Core 86 项、模拟器应用测试 33 项通过。真实模型经正式发送入口保存 1 张经运行时验证的卡片及 11 条来源。另验证实际返回操作与首轮落库。 |
+| Android | JVM 127 项和调试构建通过。模拟器 8 项通过，含真实模型及首轮写入的事务回归。原句一次正常完成但没有可渲染卡片，再次从正式发送入口提交原句，保存 1 张经运行时验证的卡片及 12 条来源。 |
+| 覆盖范围 | 真实模型与搜索接口、两端模拟器及 SQLite 读回均已覆盖。这次未更新或验证实体设备。 |
 
 ## 全量组件的双端聊天验收
 

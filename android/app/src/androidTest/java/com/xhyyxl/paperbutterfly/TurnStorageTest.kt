@@ -207,6 +207,38 @@ class TurnStorageTest {
         if (version == 2) db.execSQL("ALTER TABLE messages ADD COLUMN responseDetailsJson TEXT")
     }
 
+    @Test fun draftIsSavedOnlyWithItsFirstSuccessfulTurnOrExplicitTitle() = runBlocking {
+        val db = AppDatabase.open(context, name)
+        try {
+            val repository = ConversationRepository(db)
+            val draft = ConversationEntity("draft", "新对话", "m")
+            val user = MessageEntity(conversationId = draft.id, role = "user", text = "首条消息")
+            val assistant = MessageEntity(conversationId = draft.id, role = "assistant", text = "",
+                parentMessageId = user.id, clientRequestId = "first-request", executionMode = "direct")
+            assertNull(repository.getConversationById(draft.id))
+            repository.insertTurn(user, assistant, draft)
+            assertEquals("首条消息", repository.getConversationById(draft.id)?.title)
+            assertEquals(2, db.messageDao().getMessagesByConversation(draft.id).size)
+
+            val failed = draft.copy(id = "failed")
+            try {
+                val nextUser = user.copy(id = "another-user", conversationId = failed.id)
+                repository.insertTurn(nextUser, assistant.copy(id = "another-assistant", conversationId = failed.id,
+                    parentMessageId = nextUser.id), failed)
+                fail("Expected the duplicate request to roll back the new conversation")
+            } catch (_: SQLiteConstraintException) {
+                assertNull(repository.getConversationById(failed.id))
+                assertTrue(db.messageDao().getMessagesByConversation(failed.id).isEmpty())
+            }
+
+            val named = draft.copy(id = "named")
+            repository.saveConversationTitle(named.id, "待办记录", named)
+            assertEquals("待办记录", repository.getConversationById(named.id)?.title)
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun duplicateRequestRollsBackUserPlaceholderAndTitleTogether() = runBlocking {
         val db = AppDatabase.open(context, name)
         try {

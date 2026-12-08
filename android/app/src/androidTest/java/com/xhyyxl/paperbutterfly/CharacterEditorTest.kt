@@ -34,6 +34,7 @@ import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment
+import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterEditor
 import com.xhyyxl.paperbutterfly.ui.characters.AvatarCropDialog
 import com.xhyyxl.paperbutterfly.ui.chat.ChatScreen
@@ -74,6 +75,7 @@ class CharacterEditorTest {
                 initializer {
                     ChatViewModel(context, role.id, repository, messages,
                         ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
+                        ApiKeyStore(null), (context.applicationContext as PaperButterflyApplication).titleProvider,
                         directExecutor = { _, _ -> error("editing does not start a model turn") })
                 }
             }

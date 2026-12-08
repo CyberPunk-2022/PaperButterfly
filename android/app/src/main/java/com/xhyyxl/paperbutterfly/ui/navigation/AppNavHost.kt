@@ -82,6 +82,7 @@ import com.xhyyxl.paperbutterfly.ui.settings.SettingsScreen
 import com.xhyyxl.paperbutterfly.ui.settings.MediaModelScreen
 import com.xhyyxl.paperbutterfly.domain.CreatedMedia
 import com.xhyyxl.paperbutterfly.updates.UpdateViewModel
+import java.util.UUID
 
 internal val LocalTabBarPadding = staticCompositionLocalOf { 0.dp }
 
@@ -235,16 +236,29 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
         navigation(startDestination = Routes.CONVERSATIONS, route = Routes.CONVERSATIONS_TAB) {
             composable(Routes.CONVERSATIONS) {
                 ConversationListScreen(
-                    onOpenConversation = { conversationId -> navController.navigate(Routes.chat(conversationId)) }
+                    onOpenConversation = { conversationId -> navController.navigate(Routes.chat(conversationId)) },
+                    onNewConversation = { modelId ->
+                        if (navController.currentDestination?.route == Routes.CONVERSATIONS) {
+                            navController.navigate(Routes.draftChat(UUID.randomUUID().toString(), modelId))
+                        }
+                    }
                 )
             }
 
             composable(
                 route = Routes.CHAT,
-                arguments = listOf(navArgument(Routes.ARG_CONVERSATION_ID) { type = NavType.StringType })
+                arguments = listOf(
+                    navArgument(Routes.ARG_CONVERSATION_ID) { type = NavType.StringType },
+                    navArgument(Routes.ARG_DRAFT_MODEL_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
             ) { backStackEntry ->
-                val conversationId = backStackEntry.arguments?.getString(Routes.ARG_CONVERSATION_ID).orEmpty()
-                ChatScreen(conversationId = conversationId, onBack = { navController.popBackStack() })
+                val conversationId = requireNotNull(backStackEntry.arguments?.getString(Routes.ARG_CONVERSATION_ID))
+                val draftModelId = backStackEntry.arguments?.getString(Routes.ARG_DRAFT_MODEL_ID)
+                ChatScreen(conversationId = conversationId, onBack = { navController.popBackStack() }, draftModelId = draftModelId)
             }
         }
 

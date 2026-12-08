@@ -9,6 +9,81 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLowestReasoningIsEncodedForTheSelectedEndpointAndModel() async throws {
+        let cases: [(host: String, model: String, format: ProviderType, wire: String)] = [
+            ("example.com", "claude-opus-5-5", .anthropic, #"{"output_config":{"effort":"low"}}"#),
+            ("example.com", "claude-sonnet-5-5", .anthropic, #"{"thinking":{"type":"between_tools"},"output_config":{"effort":"low"}}"#),
+            ("example.com", "claude-sonnet-4-6", .anthropic, #"{"thinking":{"type":"disabled"}}"#),
+            ("example.com", "claude-opus-5-unknown", .anthropic, "{}"),
+            ("example.com", "claude-opus-5-5", .openAICompatible, "{}"),
+            ("api.anthropic.com", "claude-opus-5-5", .openAICompatible, "{}"),
+            ("api.deepseek.com", "deepseek-flash", .openAICompatible, #"{"thinking":{"type":"disabled"}}"#),
+            ("api.openai.com", "gpt-5-mini", .openAICompatible, #"{"reasoning_effort":"minimal"}"#),
+            ("api.openai.com", "gpt-5.5", .openAICompatible, #"{"reasoning_effort":"none"}"#),
+            ("api.openai.com", "o3", .openAICompatible, #"{"reasoning_effort":"low"}"#),
+            ("ark.cn-beijing.volces.com", "doubao-seed-2-1-lite-260915", .openAICompatible, #"{"thinking":{"type":"disabled"}}"#),
+            ("open.bigmodel.cn", "glm-5.3-flash", .openAICompatible, #"{"thinking":{"type":"enabled"},"reasoning_effort":"low"}"#),
+            ("dashscope.aliyuncs.com", "qwen3.6-plus", .openAICompatible, #"{"enable_thinking":false}"#),
+            ("dashscope.aliyuncs.com", "qwen3-235b-a22b-thinking-2507", .openAICompatible, "{}"),
+            ("qianfan.baidubce.com", "ernie-5.5-flash-preview", .openAICompatible, #"{"thinking":{"type":"disabled"}}"#),
+            ("generativelanguage.googleapis.com", "gemini-3-flash-preview", .openAICompatible, #"{"reasoning_effort":"minimal"}"#),
+            ("api.moonshot.ai", "kimi-k2.6", .openAICompatible, #"{"thinking":{"type":"disabled"}}"#),
+            ("api.x.ai", "grok-4.7", .openAICompatible, #"{"reasoning_effort":"low"}"#),
+            ("api.minimax.io", "MiniMax-M4", .openAICompatible, #"{"reasoning_effort":"low"}"#),
+            ("api.minimax.io", "MiniMax-M4", .anthropic, #"{"output_config":{"effort":"low"}}"#),
+        ]
+        for (host, model, format, wire) in cases {
+            for preference in [ReasoningPreference.providerDefault, .lowestSupported] {
+                let expected = preference == .providerDefault ? "{}" : wire
+                MockURLProtocol.requestHandler = { request in
+                    let body = try Self.requestJSON(request)
+                    let fields = body.filter { ["thinking", "reasoning_effort", "output_config", "enable_thinking"].contains($0.key) }
+                    XCTAssertEqual(fields as NSDictionary, try JSONSerialization.jsonObject(with: Data(expected.utf8)) as? NSDictionary,
+                                   "\(host) \(model) \(preference)")
+                    if format == .anthropic {
+                        return try Self.response(to: request, contentType: "application/json",
+                            body: #"{"type":"message","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}"#)
+                    }
+                    return try Self.response(to: request)
+                }
+                let events = try await streamEvents(baseURL: "https://\(host)/v1", modelIdentifier: model,
+                                                    providerType: format, reasoningPreference: preference)
+                XCTAssertEqual(text(from: events), "ok")
+            }
+        }
+    }
+
+    func testLowestReasoningRetriesOnlyForAnExplicitRejectionBeforeText() async throws {
+        let scenarios = [
+            (400, #"{"error":{"message":"Unknown parameter: reasoning_effort"}}"#, true),
+            (422, #"{"error":{"message":"Invalid temperature"}}"#, false),
+            (429, #"{"error":{"message":"Unsupported reasoning_effort"}}"#, false),
+            (200, "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"Invalid reasoning_effort\"}}\n\n", false),
+        ]
+        for (status, reply, retries) in scenarios {
+            let count = Mutex(0)
+            MockURLProtocol.requestHandler = { request in
+                let number = count.withLock { $0 += 1; return $0 }
+                let body = try Self.requestJSON(request)
+                if number == 1 {
+                    XCTAssertEqual(body["reasoning_effort"] as? String, "none")
+                    return try Self.response(to: request, status: status, body: reply)
+                }
+                XCTAssertNil(body["reasoning_effort"])
+                return try Self.response(to: request)
+            }
+            do {
+                let events = try await streamEvents(baseURL: "https://api.openai.com/v1", modelIdentifier: "gpt-5.5",
+                                                    reasoningPreference: .lowestSupported)
+                XCTAssertTrue(retries)
+                XCTAssertEqual(text(from: events), "ok")
+            } catch {
+                XCTAssertFalse(retries, error.localizedDescription)
+            }
+            XCTAssertEqual(count.withLock { $0 }, retries ? 2 : 1)
+        }
+    }
+
     func testStreamsBareJSONChunksWithoutSSEDataPrefix() async throws {
         MockURLProtocol.requestHandler = { request in
             XCTAssertEqual(request.url?.path, "/v1/chat/completions")
@@ -194,6 +269,45 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         let events = try await streamEvents(baseURL: "https://example.com/v1/", providerType: .anthropic, creationTools: creation)
         XCTAssertEqual(calls.withLock { $0 }, 2)
         XCTAssertEqual(text(from: events), "完成")
+    }
+
+    func testAnthropicFinalAnswerReceivesToolEvidenceWithoutContinuingToolTurn() async throws {
+        let modelRequests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            if request.url?.path == "/v1/web-search" {
+                return try Self.response(to: request, contentType: "application/json", body: #"""
+                {"code":200,"data":{"webPages":{"value":[{"name":"行情样本","url":"https://source.example.com/market","snippet":"样本价格 512 元/克"}]}}}
+                """#)
+            }
+            XCTAssertEqual(request.url?.path, "/v1/messages")
+            let body = try Self.requestJSON(request)
+            if modelRequests.withLock({ $0 += 1; return $0 }) == 1 {
+                XCTAssertNotNil(body["tools"])
+                let calls = (1...3).map { index -> [String: Any] in
+                    ["type": "tool_use", "id": "search-\(index)", "name": "web_search", "input": ["query": "行情 \(index)"]]
+                }
+                let data = try JSONSerialization.data(withJSONObject: ["type": "message", "content": calls, "stop_reason": "tool_use"])
+                return try Self.response(to: request, contentType: "application/json", body: String(decoding: data, as: UTF8.self))
+            }
+            XCTAssertNil(body["tools"])
+            let system = (body["system"] as? [[String: String]])?.compactMap { $0["text"] }.joined()
+            XCTAssertTrue(system?.contains(WebResearchSession.finalAnswerInstructions) == true)
+            XCTAssertTrue(system?.contains("OpenUI") == true)
+            let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+            let blocks = try XCTUnwrap(messages.last?["content"] as? [[String: String]])
+            XCTAssertEqual(blocks.map { $0["type"] }, ["text", "text"])
+            XCTAssertEqual(blocks.first?["text"], "行情走势")
+            XCTAssertTrue(blocks.last?["text"]?.contains("source.example.com/market") == true)
+            XCTAssertTrue(blocks.last?["text"]?.contains("行情 3") == true)
+            return try Self.response(to: request, contentType: "application/json",
+                                     body: #"{"type":"message","content":[{"type":"text","text":"根据样本，价格为 512 元/克。"}],"stop_reason":"end_turn"}"#)
+        }
+        let messages = [ChatMessage(role: .system, content: [.text("可以使用 OpenUI 作答。")]),
+                        ChatMessage(role: .user, content: [.text("行情走势")])]
+        let events = try await streamEvents(messages: messages, providerType: .anthropic,
+                                            webResearch: .init(question: "行情走势", bochaAPIKey: "fixture"))
+        XCTAssertEqual(modelRequests.withLock { $0 }, 2)
+        XCTAssertEqual(text(from: events), "根据样本，价格为 512 元/克。")
     }
 
     func testConfiguredContextOverridesTheDefaultInTheOutgoingRequest() async throws {
@@ -1185,7 +1299,8 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         webSearchEnabled: Bool = false,
         turnContext: ChatTurnContext? = nil,
         webResearch: WebResearchOptions? = nil,
-        creationTools: ChatCreationTools? = nil
+        creationTools: ChatCreationTools? = nil,
+        reasoningPreference: ReasoningPreference = .providerDefault
     ) async throws -> [ChatStreamEvent] {
         let providerID = UUID()
         let provider = OpenAICompatibleProvider(
@@ -1211,7 +1326,8 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             webSearchEnabled: webSearchEnabled,
             turnContext: turnContext,
             webResearch: webResearch,
-            creationTools: creationTools
+            creationTools: creationTools,
+            reasoningPreference: reasoningPreference
         )
 
         var events: [ChatStreamEvent] = []

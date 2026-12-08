@@ -36,9 +36,16 @@ enum AnthropicMessages {
 
     static func encode(_ data: Data, defaultMaxTokens: Int) throws -> Data {
         let request = try object(data)
+        let tools = (request["tools"] as? [[String: Any]] ?? []).compactMap { tool -> [String: Any]? in
+            guard let function = tool["function"] as? [String: Any] else { return nil }
+            return ["name": function["name"], "description": function["description"], "input_schema": function["parameters"]]
+                .compactMapValues { $0 }
+        }
+        let history = request["messages"] as? [[String: Any]] ?? []
+        let outgoing = tools.isEmpty ? try messagesWithToolEvidence(history) : history
         var system: [[String: Any]] = []
         var messages: [(role: String, content: [[String: Any]])] = []
-        for message in request["messages"] as? [[String: Any]] ?? [] {
+        for message in outgoing {
             guard let role = message["role"] as? String else { throw ProviderError.invalidResponse }
             var blocks = try contentBlocks(message["content"])
             if role == "system" {
@@ -72,15 +79,36 @@ enum AnthropicMessages {
         body["model"] = request["model"]
         body["stream"] = request["stream"]
         body["temperature"] = request["temperature"]
+        body["thinking"] = request["thinking"]
+        body["output_config"] = request["output_config"]
         if !system.isEmpty { body["system"] = system }
-        if let tools = request["tools"] as? [[String: Any]] {
-            body["tools"] = tools.compactMap { tool -> [String: Any]? in
-                guard let function = tool["function"] as? [String: Any] else { return nil }
-                return ["name": function["name"], "description": function["description"], "input_schema": function["parameters"]]
-                    .compactMapValues { $0 }
+        if !tools.isEmpty { body["tools"] = tools }
+        return try JSONSerialization.data(withJSONObject: body, options: [.withoutEscapingSlashes])
+    }
+
+    private static func messagesWithToolEvidence(_ history: [[String: Any]]) throws -> [[String: Any]] {
+        var messages: [[String: Any]] = []
+        var calls: [String: [String: Any]] = [:]
+        var evidence: [[String: Any]] = []
+        for message in history {
+            if let toolCalls = message["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
+                for call in toolCalls {
+                    if let id = call["id"] as? String { calls[id] = call["function"] as? [String: Any] }
+                }
+            } else if let id = message["tool_call_id"] as? String {
+                var observation = calls[id] ?? [:]
+                observation["result"] = message["content"] as? String ?? ""
+                evidence.append(observation)
+            } else {
+                messages.append(message)
             }
         }
-        return try JSONSerialization.data(withJSONObject: body, options: [.withoutEscapingSlashes])
+        if !evidence.isEmpty {
+            // Some gateways continue an assistant tool turn even after tools are removed.
+            let data = try JSONSerialization.data(withJSONObject: evidence, options: [.withoutEscapingSlashes])
+            messages.append(["role": "user", "content": "【本轮工具取得的资料】\n" + String(decoding: data, as: UTF8.self)])
+        }
+        return messages
     }
 
     private static func contentBlocks(_ value: Any?) throws -> [[String: Any]] {

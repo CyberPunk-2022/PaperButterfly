@@ -4,6 +4,8 @@ import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
 
+enum class ReasoningPreference { PROVIDER_DEFAULT, LOWEST_SUPPORTED }
+
 /**
  * 聊天补全请求上下文
  */
@@ -19,6 +21,7 @@ data class ChatRequest(
     val creationTools: ChatCreationTools? = null,
     val allowsGenerativeUI: Boolean = true,
     val disableThinking: Boolean = false,
+    val reasoningPreference: ReasoningPreference = ReasoningPreference.PROVIDER_DEFAULT,
 )
 
 /**

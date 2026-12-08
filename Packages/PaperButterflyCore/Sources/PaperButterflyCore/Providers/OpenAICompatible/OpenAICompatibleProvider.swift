@@ -126,7 +126,9 @@ public struct OpenAICompatibleProvider: LLMProvider {
             var finalRequest = route
             if research.messages.isEmpty { finalRequest.webResearch = nil }
             else { finalRequest.webSearchEnabled = false }
-            let (body, omitted) = try budget.encode(finalRequest, toolMessages: research.messages, searchEvidence: research.searchEvidence)
+            let reasoning = ReasoningOptions.resolve(finalRequest, baseURL: configuration.baseURL, isAnthropic: isAnthropic)
+            let (body, omitted) = try budget.encode(finalRequest, toolMessages: research.messages,
+                                                    searchEvidence: research.searchEvidence, reasoning: reasoning)
             if omitted > largestTrim {
                 largestTrim = omitted
                 continuation.yield(.contextTrimmed(omittedMessages: omitted))
@@ -149,6 +151,10 @@ public struct OpenAICompatibleProvider: LLMProvider {
             } catch let ProviderError.server(status, message)
                 where finalRequest.webSearchEnabled && !didReceiveText && !didUseWebTools && rejectsNativeSearch(status, message) {
                 route.webSearchEnabled = false
+                continue
+            } catch let ProviderError.server(status, message)
+                where !didReceiveText && !didUseWebTools && reasoning.isRejected(status: status, detail: message) {
+                route.reasoningPreference = .providerDefault
                 continue
             }
             guard didReceiveText else { throw ProviderError.emptyResponse }
@@ -639,7 +645,7 @@ private struct OpenAIRequestBudget {
 
     func encode(_ request: ChatRequest, toolMessages: [OpenAIMessage] = [],
                 researchTools: [WebResearchTool] = [], streaming: Bool = true,
-                searchEvidence: String? = nil) throws -> (body: Data, omittedMessages: Int) {
+                searchEvidence: String? = nil, reasoning: ReasoningOptions = ReasoningOptions()) throws -> (body: Data, omittedMessages: Int) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         let finalToolAnswer = (!toolMessages.isEmpty || searchEvidence != nil) && researchTools.isEmpty && !request.webSearchEnabled
@@ -680,7 +686,8 @@ private struct OpenAIRequestBudget {
         var included: [Int: OpenAIMessage] = [:]
         func payload(_ history: [OpenAIMessage]) -> OpenAIChatCompletionRequest {
             OpenAIChatCompletionRequest(request: request, messages: history + toolMessages,
-                                        researchTools: researchTools, streaming: streaming, isDeepSeek: isDeepSeek)
+                                        researchTools: researchTools, streaming: streaming, isDeepSeek: isDeepSeek,
+                                        reasoning: reasoning)
         }
         let toolBytes = try encoder.encode(toolMessages)
         var usedTokens = toolMessages.isEmpty ? 0 : estimatedTokens(for: String(decoding: toolBytes, as: UTF8.self)) + toolMessages.count * 8
@@ -783,11 +790,10 @@ private struct OpenAIChatCompletionRequest: Encodable {
     var temperature: Double?
     var maxTokens: Int?
     var tools: [WebResearchTool]?
-    var thinking: Thinking?
-
-    struct Thinking: Encodable {
-        let type: String
-    }
+    var thinking: ReasoningOptions.Thinking?
+    var reasoningEffort: String?
+    var outputConfig: ReasoningOptions.OutputConfig?
+    var enableThinking: Bool?
 
     enum CodingKeys: String, CodingKey {
         case model
@@ -797,9 +803,13 @@ private struct OpenAIChatCompletionRequest: Encodable {
         case maxTokens = "max_tokens"
         case tools
         case thinking
+        case reasoningEffort = "reasoning_effort"
+        case outputConfig = "output_config"
+        case enableThinking = "enable_thinking"
     }
 
-    init(request: ChatRequest, messages: [OpenAIMessage], researchTools: [WebResearchTool], streaming: Bool, isDeepSeek: Bool) {
+    init(request: ChatRequest, messages: [OpenAIMessage], researchTools: [WebResearchTool], streaming: Bool,
+         isDeepSeek: Bool, reasoning: ReasoningOptions) {
         model = request.model.modelIdentifier
         self.messages = messages
         stream = streaming
@@ -807,10 +817,14 @@ private struct OpenAIChatCompletionRequest: Encodable {
         maxTokens = request.parameters.maximumOutputTokens
         if request.webSearchEnabled {
             tools = [WebResearchTool(type: "deepseek_web_search")]
-            thinking = Thinking(type: "enabled")
+            thinking = .enabled
         } else {
             if !researchTools.isEmpty { tools = researchTools }
-            if request.disableThinking && isDeepSeek { thinking = Thinking(type: "disabled") }
+            thinking = reasoning.thinking
+            if thinking == nil, request.disableThinking && isDeepSeek { thinking = .disabled }
+            reasoningEffort = reasoning.reasoningEffort
+            outputConfig = reasoning.outputConfig
+            enableThinking = reasoning.enableThinking
         }
     }
 }

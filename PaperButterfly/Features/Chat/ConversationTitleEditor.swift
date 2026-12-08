@@ -52,13 +52,20 @@ struct ConversationTitleEditor: View {
     private func save() {
         guard !normalizedTitle.isEmpty else { return }
 
+        let previousTitle = conversation.title
+        let previousUpdate = conversation.updatedAt
+        let isNewConversation = conversation.modelContext == nil
         conversation.title = normalizedTitle
         conversation.updatedAt = Date()
+        if isNewConversation { modelContext.insert(conversation) }
 
         do {
             try modelContext.save()
             dismiss()
         } catch {
+            conversation.title = previousTitle
+            conversation.updatedAt = previousUpdate
+            if isNewConversation { modelContext.delete(conversation) }
             errorMessage = error.localizedDescription
         }
     }

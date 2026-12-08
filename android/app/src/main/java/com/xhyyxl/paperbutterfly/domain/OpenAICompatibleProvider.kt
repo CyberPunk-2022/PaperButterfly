@@ -135,6 +135,7 @@ class OpenAICompatibleProvider(
         }
 
         val isDeepSeek = !isAnthropic && provider.isOfficialDeepSeek()
+        val reasoning = ReasoningOptions.resolve(request.reasoningPreference, model.modelIdentifier, provider.baseUrl, format)
         val bodyLimit = (if (isDeepSeek) 48 else 8) * 1024 * 1024
         val finalToolAnswer = (toolMessages.isNotEmpty() || searchEvidence != null) && researchTools.isEmpty() && !request.webSearchEnabled
         val canSearch = request.webSearchEnabled || (!finalToolAnswer && !request.webResearch?.bochaApiKey.isNullOrBlank()) ||
@@ -203,10 +204,14 @@ class OpenAICompatibleProvider(
                 tools = if (request.webSearchEnabled) listOf(WebResearchTool("deepseek_web_search"))
                     else researchTools.ifEmpty { null },
                 thinking = when {
-                    request.webSearchEnabled -> Thinking("enabled")
-                    request.disableThinking && isDeepSeek -> Thinking("disabled")
+                    request.webSearchEnabled -> ReasoningOptions.Thinking("enabled")
+                    reasoning.thinking != null -> reasoning.thinking
+                    request.disableThinking && isDeepSeek -> ReasoningOptions.Thinking("disabled")
                     else -> null
                 },
+                reasoningEffort = reasoning.reasoningEffort,
+                outputConfig = reasoning.outputConfig,
+                enableThinking = reasoning.enableThinking,
             )
             val bytes = if (isAnthropic) {
                 val contextWindow = model.contextWindowTokens?.takeIf { it > 0 } ?: FALLBACK_CONTEXT_WINDOW_TOKENS
@@ -224,11 +229,12 @@ class OpenAICompatibleProvider(
 
         val url = if (isAnthropic) AnthropicMessages.endpoint(provider.baseUrl, "messages")
             else provider.baseUrl.trimEnd('/') + "/chat/completions"
-        return PreparedCompletion(body, imageCount, omittedMessages, url, format)
+        return PreparedCompletion(body, imageCount, omittedMessages, url, format, reasoning)
     }
 
     private data class PreparedCompletion(
-        val body: ByteArray, val imageCount: Int, val omittedMessages: Int, val url: String, val format: ChatAPIFormat
+        val body: ByteArray, val imageCount: Int, val omittedMessages: Int, val url: String, val format: ChatAPIFormat,
+        val reasoning: ReasoningOptions,
     )
 
     private suspend fun <T> withModelClient(isAnthropic: Boolean, use: suspend (HttpClient) -> T): T {
@@ -542,27 +548,39 @@ class OpenAICompatibleProvider(
                 MessageEntityStub(role = MessageEntity.ROLE_USER, text = plan.input),
             ),
             allowsGenerativeUI = false,
-            disableThinking = true,
+            reasoningPreference = ReasoningPreference.LOWEST_SUPPORTED,
         )
         return try {
-            val repaired = withTimeoutOrNull(8_000) {
-                val completion = prepareCompletion(repair, isStream = true)
-                postCompletion(repair, completion) { response ->
-                    val output = StringBuilder()
-                    var stop: String? = null
-                    consumeStream(response, completion.format) { payload ->
-                        val delta = consumeJSONPayload(payload, onEvent = {}) { stop = it }
-                        output.append(delta)
-                        require(output.length <= 8192)
-                    }
-                    if (stop == "stop") OpenUIRuntime.repairedProgram(output.toString(), plan, prompt) else null
-                }
+            val repaired = withTimeoutOrNull(15_000) {
+                requestCardRepair(repair)?.let { OpenUIRuntime.repairedProgram(it, plan, prompt) }
             } ?: return completed
             completed.replaceRange(plan.start, plan.end, repaired + "\n")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             completed
+        }
+    }
+
+    private suspend fun requestCardRepair(repair: ChatRequest): String? {
+        var request = repair
+        while (true) {
+            val completion = prepareCompletion(request, isStream = true)
+            val output = StringBuilder()
+            var stop: String? = null
+            try {
+                postCompletion(request, completion) { response ->
+                    consumeStream(response, completion.format) { payload ->
+                        val delta = consumeJSONPayload(payload, onEvent = {}) { stop = it }
+                        output.append(delta)
+                        require(output.length <= 8192)
+                    }
+                }
+                return output.toString().takeIf { stop == "stop" }
+            } catch (error: ModelHttpError) {
+                if (output.isNotEmpty() || !completion.reasoning.isRejected(error.status, error.detail)) throw error
+                request = request.copy(reasoningPreference = ReasoningPreference.PROVIDER_DEFAULT)
+            }
         }
     }
 
@@ -701,7 +719,10 @@ class OpenAICompatibleProvider(
         val temperature: Double? = null,
         @SerialName("max_tokens") val maxTokens: Int? = null,
         val tools: List<WebResearchTool>? = null,
-        val thinking: Thinking? = null
+        val thinking: ReasoningOptions.Thinking? = null,
+        @SerialName("reasoning_effort") val reasoningEffort: String? = null,
+        @SerialName("output_config") val outputConfig: ReasoningOptions.OutputConfig? = null,
+        @SerialName("enable_thinking") val enableThinking: Boolean? = null,
     )
 
     @Serializable
@@ -746,8 +767,6 @@ class OpenAICompatibleProvider(
         }
     }
 
-    @Serializable
-    private data class Thinking(val type: String)
 
     @Serializable
     private data class OpenAIMessage(

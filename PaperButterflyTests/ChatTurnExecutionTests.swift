@@ -8,6 +8,25 @@ import XCTest
 
 @MainActor
 final class ChatTurnExecutionTests: XCTestCase {
+    func testDraftConversationIsSavedWithItsFirstTurn() async throws {
+        let executor = RecordingExecutor()
+        let (store, controller) = try makeSession(executor: executor, isDraft: true)
+        let readback = ModelContext(store)
+        controller.draft = " "
+        controller.send(history: [])
+        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<ConversationEntity>()), 0)
+        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<MessageEntity>()), 0)
+
+        controller.draft = "首条消息"
+        controller.send(history: [])
+        let conversation = try XCTUnwrap(readback.fetch(FetchDescriptor<ConversationEntity>()).first)
+        let turn = try XCTUnwrap(executor.turns.first)
+        XCTAssertEqual(conversation.id, turn.user.conversationID)
+        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<MessageEntity>()), 2)
+        controller.stop()
+        try await waitUntilIdle(controller)
+    }
+
     func testRewriteChangesCharacterReplyInPlace() throws {
         let profile = CharacterProfileEntity(name: "馆长", setting: "守夜", greeting: "欢迎。", scene: "", avatar: nil, background: nil)
         let (store, controller) = try makeSession(executor: RecordingExecutor(), character: profile)
@@ -984,7 +1003,8 @@ final class ChatTurnExecutionTests: XCTestCase {
                              toolSession: URLSession? = nil, baseURL: String = "https://example.invalid",
                              modelID: String = "test", storeURL: URL? = nil,
                              character: CharacterProfileEntity? = nil,
-                             modelCapabilities: ModelCapabilities = .textOnly) throws -> (ModelContainer, ChatSessionController) {
+                             modelCapabilities: ModelCapabilities = .textOnly,
+                             isDraft: Bool = false) throws -> (ModelContainer, ChatSessionController) {
         let schema = Schema([ProviderProfileEntity.self, ModelProfileEntity.self,
                              ConversationEntity.self, MessageEntity.self, CharacterProfileEntity.self])
         let store = try storeURL.map { try PersistenceController.makeModelContainer(at: $0) }
@@ -998,8 +1018,8 @@ final class ChatTurnExecutionTests: XCTestCase {
             store.mainContext.insert(character)
             conversation = try character.openConversation(modelID: model.id, in: store.mainContext)
         } else {
-            conversation = ConversationEntity(title: "Test", modelProfileID: model.id)
-            store.mainContext.insert(conversation)
+            conversation = ConversationEntity(title: isDraft ? "新对话" : "Test", modelProfileID: model.id)
+            if !isDraft { store.mainContext.insert(conversation) }
         }
         let session = ChatSessionController(
             conversation: conversation, model: model, provider: provider,

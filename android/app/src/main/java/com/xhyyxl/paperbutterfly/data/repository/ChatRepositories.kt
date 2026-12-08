@@ -159,15 +159,27 @@ class ConversationRepository(private val database: AppDatabase) {
         conversationDao.deleteConversationById(id)
     }
 
-    suspend fun insertTurn(user: MessageEntity, assistant: MessageEntity) = database.withTransaction {
-        val conversation = checkNotNull(conversationDao.getConversationById(user.conversationId)) { "找不到对话。" }
+    suspend fun saveConversationTitle(id: String, title: String, draft: ConversationEntity? = null) = database.withTransaction {
+        val conversation = getOrInsertConversation(id, draft)
+        updateConversation(conversation.copy(title = title))
+    }
+
+    suspend fun insertTurn(user: MessageEntity, assistant: MessageEntity, draft: ConversationEntity? = null) = database.withTransaction {
         require(assistant.parentMessageId == user.id && assistant.conversationId == user.conversationId)
         require(assistant.clientRequestId != null && assistant.executionMode != null)
+        val conversation = getOrInsertConversation(user.conversationId, draft)
         messageDao.insertTurn(user, assistant)
         val title = if (conversation.characterId == null && conversation.title == "新对话" && user.text.isNotEmpty()) {
             user.text.take(20)
         } else conversation.title
         conversationDao.updateConversation(conversation.copy(title = title, updatedAt = System.currentTimeMillis()))
+    }
+
+    private suspend fun getOrInsertConversation(id: String, draft: ConversationEntity?): ConversationEntity {
+        conversationDao.getConversationById(id)?.let { return it }
+        val newConversation = checkNotNull(draft?.takeIf { it.id == id && it.characterId == null }) { "找不到对话。" }
+        conversationDao.insertConversation(newConversation)
+        return newConversation
     }
 
     suspend fun touchConversation(conversationId: String) =

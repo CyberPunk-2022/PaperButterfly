@@ -179,12 +179,13 @@ private val webSourceScale = spring<Float>(dampingRatio = 0.56f, stiffness = Spr
 fun ChatScreen(
     conversationId: String,
     onBack: () -> Unit,
-    isCharacterRoute: Boolean = false
+    isCharacterRoute: Boolean = false,
+    draftModelId: String? = null
 ) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: ChatViewModel = viewModel(
         key = "chat_$conversationId",
-        factory = ChatViewModel.factory(application, conversationId)
+        factory = ChatViewModel.factory(application, conversationId, draftModelId)
     )
     val uiState by viewModel.uiState.collectAsState()
     val character = uiState.character

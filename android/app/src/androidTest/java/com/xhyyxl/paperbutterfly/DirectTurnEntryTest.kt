@@ -88,7 +88,8 @@ class DirectTurnEntryTest {
         val returnedCard = "```openui-lang\nroot = Text(\"不应成为卡片\")\n```"
         val keys = ApiKeyStore(null)
         val vm = ChatViewModel(context, character.id, repository, messages,
-            ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()), directExecutor = { state, progress ->
+            ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
+            keys, OpenAICompatibleProvider(client, null), directExecutor = { state, progress ->
                 DirectTurnExecutor(context, character.id, messages, keys, ChatResponder { request ->
                     sent.add(request)
                     returnedCard
@@ -224,7 +225,8 @@ class DirectTurnEntryTest {
             }
         }
         val vm = ChatViewModel(context, name, conversations, messages,
-            ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()), directExecutor = { state, progress ->
+            ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
+            keyStore, OpenAICompatibleProvider(client, null), directExecutor = { state, progress ->
                 DirectTurnExecutor(context, name, messages, keyStore, responder, ImageUnderstandingPipeline(client, messages, keyStore),
                     state, progress, searchImages = { _, _ ->
                         val live = checkNotNull(progress.response.value).details.activities
@@ -361,7 +363,8 @@ class DirectTurnEntryTest {
         }
         val client = HttpClient(engine)
         val vm = ChatViewModel(context, id, conversations, messages,
-            ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()), directExecutor = { state, progress ->
+            ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
+            keyStore, OpenAICompatibleProvider(client, null), directExecutor = { state, progress ->
                 DirectTurnExecutor(
                     context, id, messages, keyStore, OpenAICompatibleProvider(client, messages),
                     ImageUnderstandingPipeline(client, messages, keyStore, ImageAnalysisTool(client, File::readBytes)),
@@ -442,6 +445,7 @@ class DirectTurnEntryTest {
             val vm = ChatViewModel(
                 context, conversationId, conversations, messages,
                 ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
+                keyStore, OpenAICompatibleProvider(client, null),
                 directExecutor = { state, progress ->
                     DirectTurnExecutor(context, conversationId, messages, keyStore, responder,
                         ImageUnderstandingPipeline(client, messages, keyStore), state, progress)

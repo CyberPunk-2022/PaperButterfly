@@ -37,11 +37,15 @@
 
 正式聊天使用上游直连版的页面编排规则、组件说明和完整示例。构建时用 `generateSystemPrompt` 从当前目录的 Spec 生成提示。iOS 与 Android 根据本轮领域、联网许可和搜图配置选择同一份资源。分析页可以用短标题表达判断、用标签概括关键信息，再用表格或列表解释依据。手机端保留组件围栏、纯文字请求、来源约束和流式隐藏。离线示例使用本地内容；购物清单和卡组替换示例适配每段程序一次列表展开的限制。[生成入口](../../GenerativeUI/native/prompt.mjs) · [上游规则与示例](../../contracts/openui/upstream/prompt-options.json) · [双端验证](VALIDATION.md#上游页面编排提示)
 
+开启生成式界面后，Anthropic 对话进入查证收尾时，客户端把已经取得的工具结果作为本轮资料交给模型。收尾请求继续携带组件指令，工具调用阶段仍按 Messages API 传递工具调用及回执。[真实网关与双端落库验证](VALIDATION.md#空白新对话与-anthropic-组件回复)
+
 ## 新版卡片自动纠错
 
 开启生成式界面后，每段卡片程序都经过同一个端内 JavaScriptCore 入口。它按组件规格整理可确定的写法，包括跨行的参数列表、单引号字符串、尾随逗号、缺前导零的小数、命名参数和单个子组件缺少的数组括号。端内修复通过后直接显示卡片。[共享纠错规则](../../GenerativeUI/native/syntax.mjs) · [正式求值入口](../../GenerativeUI/native/runtime.mjs)
 
-模型正常结束时，客户端可以为完整程序补最后一行 Markdown 围栏。若仍有已闭合且可诊断的错误，每轮取第一张符合条件的卡片，额外向本轮模型发送一次修复请求。只带该卡程序、错误和从本轮组件提示中选出的签名，关闭工具调用，等待最多 8 秒，输出额度由模型服务决定。直连官方 DeepSeek 时，修复请求显式关闭思考。修复产物经过本轮组件目录和完整端内校验后，写回同一条助手消息。历史直接读取写回结果。[iOS 聊天入口](../../PaperButterfly/Features/GenerativeUI/GenerativeUIReply.swift) · [Android 聊天入口](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/OpenAICompatibleProvider.kt) · [验证](VALIDATION.md#模型二次修复)
+模型正常结束时，客户端可以为完整程序补最后一行 Markdown 围栏。若仍有已闭合且可诊断的错误，每轮取第一张符合条件的卡片向本轮模型请求修复。请求只带该卡程序、错误和相关组件签名，关闭工具调用。修复通过完整端内校验后，写回同一条助手消息供历史读取。[iOS 聊天入口](../../PaperButterfly/Features/GenerativeUI/GenerativeUIReply.swift) · [Android 聊天入口](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/OpenAICompatibleProvider.kt)
+
+修卡发出「最低可用思考」请求，双端按 API 格式、服务地址和模型系列选择关闭思考或使用最低档。范围覆盖内置的 OpenAI、Anthropic、DeepSeek、火山方舟、智谱、阿里云百炼、百度千帆的已识别模型，以及 Gemini、Kimi、Grok 和 MiniMax 的已识别模型。自定义 Anthropic Messages 网关按已识别的 Claude 系列适配，MiniMax 官方地址支持两种格式。未知模型沿用服务默认值。若服务在输出正文前明确拒绝修卡所带的思考参数，客户端去掉这些参数后重试一次，两次请求共用 15 秒期限。策略随请求计算，导入配置后直接使用已有的 API 格式、地址和模型标识。[Swift 适配](../../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Providers/OpenAICompatible/ReasoningOptions.swift) · [Kotlin 适配](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/ReasoningOptions.kt) · [验证](VALIDATION.md#二次修卡的跨厂商思考适配)
 
 等待时沿用「正在回答…」，保留卡片前已经显示的内容，卡片后的正文及来源继续等待。修复通过后按原顺序呈现。超时、仍无效、用户停止、服务截断或触及执行限制时，卡片原位降级并保留已有正文。旧预算记录继续读成文字，自动降级为完整的纯文字回答仍待补齐。[输入面板状态](F_04_streaming-context.md) · [双端回放](VALIDATION.md#新版卡片自动纠错)
 
