@@ -37,6 +37,7 @@ internal data class ProviderModelDraft(
 internal data class ProviderEditUiState(
     val name: String = "",
     val baseUrl: String = "",
+    val providerType: String = "openai_compatible",
     val originalBaseUrl: String? = null,
     val apiKey: String = "",
     val manualModelId: String = "",
@@ -81,6 +82,7 @@ internal class ProviderEditViewModel(
                     _uiState.value = ProviderEditUiState(
                         name = provider.name,
                         baseUrl = provider.baseUrl,
+                        providerType = provider.providerType,
                         originalBaseUrl = provider.baseUrl,
                         savedModels = modelRepository.getModelsByProviderFlow(providerId).first()
                     )
@@ -103,7 +105,12 @@ internal class ProviderEditViewModel(
         if (preset != ProviderPreset.CUSTOM && (state.name.isBlank() || state.name == state.preset.label)) {
             onNameChange(preset.label)
         }
+        onProviderTypeChange(preset.providerType)
         onBaseUrlChange(preset.baseUrl)
+    }
+
+    fun onProviderTypeChange(value: String) {
+        _uiState.value = _uiState.value.copy(providerType = value)
     }
 
     fun onBaseUrlChange(value: String) {
@@ -174,7 +181,7 @@ internal class ProviderEditViewModel(
             val result = runCatching {
                 val savedKey = if (state.usesSavedKey) providerId?.let(apiKeyStore::getApiKey) else null
                 val key = state.apiKey.trim().ifEmpty { savedKey.orEmpty() }
-                RemoteModelsFetcher(httpClient).fetch(state.normalizedBaseUrl, key)
+                RemoteModelsFetcher(httpClient).fetch(state.normalizedBaseUrl, key, state.providerType)
             }
             coroutineContext.ensureActive()
             val current = _uiState.value.copy(isTesting = false)
@@ -200,8 +207,12 @@ internal class ProviderEditViewModel(
                     val currentProvider = providerId?.let {
                         requireNotNull(providerRepository.getProviderById(it)) { "服务商已删除。" }
                     }
-                    val provider = currentProvider?.copy(name = state.name.trim(), baseUrl = state.normalizedBaseUrl)
-                        ?: ProviderProfileEntity(name = state.name.trim(), baseUrl = state.normalizedBaseUrl, providerType = "openai_compatible")
+                    val provider = currentProvider?.copy(
+                        name = state.name.trim(),
+                        baseUrl = state.normalizedBaseUrl,
+                        providerType = state.providerType
+                    )
+                        ?: ProviderProfileEntity(name = state.name.trim(), baseUrl = state.normalizedBaseUrl, providerType = state.providerType)
                     if (currentProvider == null) providerRepository.insertProvider(provider)
                     else providerRepository.updateProvider(provider)
 

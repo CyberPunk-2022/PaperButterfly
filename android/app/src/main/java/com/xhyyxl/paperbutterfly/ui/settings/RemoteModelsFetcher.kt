@@ -25,12 +25,17 @@ class RemoteModelsFetcher(private val client: HttpClient) {
 
     /**
      * 拉取远端模型列表。
+     * @param providerType 服务商格式；`anthropic` 使用 Anthropic Models API 的鉴权与响应。
      * @throws RemoteModelsException 连接失败、HTTP 错误或响应中没有任何模型
      */
-    suspend fun fetch(baseUrl: String, apiKey: String): List<RemoteModelEntry> {
+    suspend fun fetch(
+        baseUrl: String,
+        apiKey: String,
+        providerType: String = "openai_compatible"
+    ): List<RemoteModelEntry> {
         val provider = OpenAICompatibleProvider(client, null)
         try {
-            val models = provider.fetchAvailableModels(baseUrl, apiKey)
+            val models = provider.fetchAvailableModels(baseUrl, apiKey, providerType)
             if (models.isEmpty()) {
                 throw RemoteModelsException("连接成功，但服务商没有返回任何模型。")
             }

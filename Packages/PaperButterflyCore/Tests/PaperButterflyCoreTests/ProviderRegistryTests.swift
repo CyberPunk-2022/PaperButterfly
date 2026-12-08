@@ -23,7 +23,7 @@ final class ProviderRegistryTests: XCTestCase {
         let registry = ProviderRegistry()
         let configuration = ProviderConfiguration(
             name: "Test",
-            providerType: .anthropic,
+            providerType: .gemini,
             baseURL: try XCTUnwrap(URL(string: "https://example.com"))
         )
 
@@ -34,8 +34,24 @@ final class ProviderRegistryTests: XCTestCase {
             )
             XCTFail("Expected an unsupported provider error")
         } catch {
-            XCTAssertEqual(error as? ProviderError, .unsupportedProvider(.anthropic))
+            XCTAssertEqual(error as? ProviderError, .unsupportedProvider(.gemini))
         }
+    }
+
+    func testResolvesAnthropicFormatToTheAnthropicAdapter() async throws {
+        let registry = ProviderRegistry(factories: [AnthropicProviderFactory()])
+        let configuration = ProviderConfiguration(
+            name: "Anthropic",
+            providerType: .anthropic,
+            baseURL: try XCTUnwrap(URL(string: "https://api.anthropic.com/v1"))
+        )
+
+        let provider = try await registry.makeProvider(
+            configuration: configuration,
+            credentialProvider: StubCredentialProvider()
+        )
+
+        XCTAssertEqual(provider.providerType, .anthropic)
     }
 }
 

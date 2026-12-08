@@ -33,6 +33,15 @@ enum ProviderPreset: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Provider protocol that this preset speaks. Only Anthropic uses the native Models
+    /// API for model discovery; the others use the OpenAI-compatible `/models` endpoint.
+    var providerType: ProviderType {
+        switch self {
+        case .anthropic: .anthropic
+        default: .openAICompatible
+        }
+    }
+
     static func matching(_ baseURL: String) -> Self {
         let normalized = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
@@ -90,6 +99,7 @@ struct ProviderEditorView: View {
 
     @State private var name: String
     @State private var baseURL: String
+    @State private var providerType: ProviderType
     @State private var apiKey = ""
     @State private var manualModelID = ""
     @State private var drafts: [ProviderModelDraft] = []
@@ -104,6 +114,7 @@ struct ProviderEditorView: View {
         self.savedModels = savedModels
         _name = State(initialValue: provider?.name ?? "")
         _baseURL = State(initialValue: provider?.baseURLString ?? "")
+        _providerType = State(initialValue: provider?.providerType ?? .openAICompatible)
     }
 
     var body: some View {
@@ -289,6 +300,7 @@ struct ProviderEditorView: View {
         if selected != .custom && (name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == preset.name) {
             name = selected.name
         }
+        providerType = selected.providerType
         baseURL = selected.baseURL
     }
 
@@ -309,8 +321,7 @@ struct ProviderEditorView: View {
     private func fetchModels() {
         guard let url, testTask == nil else { return }
         let id = provider?.id ?? UUID()
-        let type = provider?.providerType ?? .openAICompatible
-        let configuration = ProviderConfiguration(id: id, name: name, providerType: type, baseURL: url)
+        let configuration = ProviderConfiguration(id: id, name: name, providerType: providerType, baseURL: url)
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallback = usesSavedKey
         testTask = Task { @MainActor in
@@ -345,6 +356,7 @@ struct ProviderEditorView: View {
         let shouldReplaceKey = !key.isEmpty || (provider != nil && !usesSavedKey)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let address = normalizedBaseURL
+        let detectedProviderType = providerType
         let drafts = drafts
         let detectedWindows = Dictionary(uniqueKeysWithValues: remoteModels.compactMap { model in
             model.contextWindowTokens.map { (model.id, $0) }
@@ -363,9 +375,10 @@ struct ProviderEditorView: View {
                 if let provider {
                     provider.name = name
                     provider.baseURLString = address
+                    provider.providerTypeRawValue = detectedProviderType.rawValue
                     provider.updatedAt = Date()
                 } else {
-                    modelContext.insert(ProviderProfileEntity(id: providerID, name: name, providerType: .openAICompatible, baseURLString: address))
+                    modelContext.insert(ProviderProfileEntity(id: providerID, name: name, providerType: detectedProviderType, baseURLString: address))
                 }
                 for model in related where model.contextWindowTokens == nil {
                     if let window = detectedWindows[model.modelIdentifier] {

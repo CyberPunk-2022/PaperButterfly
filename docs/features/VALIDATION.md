@@ -305,6 +305,18 @@ iOS 模拟器 Release 的常规用例与真实联调均通过。iPhone 实体机
 
 2026-12-02。双端添加百炼北京 DashScope 公共接入和千帆 v2 推理的 Base URL，使用各自的品牌图标。iOS 模拟器从设置选择两项，逐项核对地址栏；Android Debug 构建及 JVM 113 项全通过，Android 模拟器同样核对两项和地址回填。无凭证连通检查中，百炼兼容 `/models` 返回 401，千帆 `/v2/models` 返回 403。本机钥匙串未配置两家测试 Key，待验证带 Key 的模型发现与聊天。[百炼官方地址](https://help.aliyun.com/zh/model-studio/base-url) · [千帆官方地址](https://cloud.baidu.com/doc/qianfan-docs/s/Fm9l6ocai)
 
+## 2026-12-08 Anthropic 格式模型发现
+
+2026-12-08。iOS 与 Android 的「设置 → 添加服务商」把 Anthropic 预设声明的格式保存为 `anthropic`，模型列表改用 Anthropic Models API 的 `x-api-key` + `anthropic-version`；其余预设保持 OpenAI 兼容的 Bearer。以往保存为 OpenAI 兼容的官方 Anthropic 地址继续按主机名兼容。响应不是 JSON 时错误提示附带响应片段，HTTP 失败附带状态码与服务端 `error.message`。
+
+| 验证 | 结果 |
+| --- | --- |
+| Swift 包 | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --disable-sandbox --package-path Packages/PaperButterflyCore`：89 项通过，0 失败。新增 Anthropic 格式鉴权、官方主机兼容、OpenAI Bearer、HTTP 状态+服务端消息、非 JSON 响应片段用例。 |
+| iOS 应用 | `xcodegen generate` 后 `xcodebuild -project PaperButterfly.xcodeproj -scheme PaperButterfly -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build` 构建通过；`-only-testing:PaperButterflyTests` 在 iPhone 17 模拟器运行 33 项，0 失败（含新增 `ProviderPresetTests`）。 |
+| Android | `./gradlew :app:assembleDebug :app:testDebugUnitTest --rerun`：128 项 JVM 单测通过，0 失败；Debug APK 构建成功。新增 6 条模型列表鉴权/解析/错误提示用例。 |
+| OpenUI | `npm run typecheck` 与 `npm test`：28 项通过。 |
+| 真实服务 | 本机没有 Anthropic 测试 Key，只验证了请求头、响应解析与错误提示。官方端点与第三方 Anthropic 兼容端点的真实账号发现和聊天验收待补。 |
+
 ## 模式 A 储蓄程序 iOS 隔离探针
 
 2026-12-03。macOS arm64、Node.js 20.20.2、npm 10.8.2、Xcode 27.2（27B52），iPhone 17 模拟器运行 iOS 27.0。以独立锁文件从干净临时目录构建 `lang-core 1.2.0` 探针，使用 `swiftc -O` 编译模拟器可执行文件。以下命令在 npm 缓存齐全时通过，实际 JSON 与已归档预期逐字段相同。[复跑说明](../../Tools/openui-probe/README.md) · [预期输出](../../Tools/openui-probe/expected.json)

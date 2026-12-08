@@ -525,6 +525,113 @@ class OpenAICompatibleProviderTest {
     }
 
     @Test
+    fun anthropicFormatUsesNativeModelsAuthenticationAndParsesModels() = runBlocking {
+        val engine = MockEngine { request ->
+            assertEquals("https://claude-proxy.example.com/v1/models", request.url.toString())
+            assertEquals("GET", request.method.value)
+            assertEquals("test-api-key", request.headers["x-api-key"])
+            assertEquals("2023-06-01", request.headers["anthropic-version"])
+            assertEquals(null, request.headers["Authorization"])
+            respond(
+                content = """
+                    {"data":[{"type":"model","id":"claude-sonnet-4-5-20250929",
+                    "display_name":"Claude Sonnet 4.5","created_at":"2025-09-29T00:00:00Z"}],
+                    "has_more":false,"first_id":"claude-sonnet-4-5-20250929",
+                    "last_id":"claude-sonnet-4-5-20250929"}
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf("Content-Type", "application/json")
+            )
+        }
+        HttpClient(engine).use { client ->
+            val models = OpenAICompatibleProvider(client, null)
+                .fetchAvailableModels("https://claude-proxy.example.com/v1", "test-api-key", "anthropic")
+            assertEquals(listOf("claude-sonnet-4-5-20250929"), models.map { it.id })
+            assertEquals("Claude Sonnet 4.5", models.single().displayName)
+        }
+    }
+
+    @Test
+    fun officialAnthropicHostKeepsNativeAuthenticationForLegacyProviders() = runBlocking {
+        val engine = MockEngine { request ->
+            assertEquals("test-api-key", request.headers["x-api-key"])
+            assertEquals("2023-06-01", request.headers["anthropic-version"])
+            assertEquals(null, request.headers["Authorization"])
+            respond(
+                content = """{"data":[{"id":"claude-opus-4-1-20250805","display_name":"Claude Opus 4.1"}]}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf("Content-Type", "application/json")
+            )
+        }
+        HttpClient(engine).use { client ->
+            val models = OpenAICompatibleProvider(client, null)
+                .fetchAvailableModels("https://api.anthropic.com/v1", "test-api-key")
+            assertEquals(listOf("claude-opus-4-1-20250805"), models.map { it.id })
+        }
+    }
+
+    @Test
+    fun openAICompatibleFormatKeepsBearerAuthentication() = runBlocking {
+        val engine = MockEngine { request ->
+            assertEquals("Bearer test-api-key", request.headers["Authorization"])
+            assertEquals(null, request.headers["x-api-key"])
+            assertEquals(null, request.headers["anthropic-version"])
+            respond(
+                content = """{"data":[{"id":"gpt-4o"}]}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf("Content-Type", "application/json")
+            )
+        }
+        HttpClient(engine).use { client ->
+            val models = OpenAICompatibleProvider(client, null)
+                .fetchAvailableModels("https://api.openai.com/v1", "test-api-key")
+            assertEquals(listOf("gpt-4o"), models.map { it.id })
+        }
+    }
+
+    @Test
+    fun modelDiscoveryFailureIncludesHTTPStatusAndServerMessage() = runBlocking {
+        val engine = MockEngine { request ->
+            respond(
+                content = """{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}""",
+                status = HttpStatusCode.Unauthorized,
+                headers = headersOf("Content-Type", "application/json")
+            )
+        }
+        HttpClient(engine).use { client ->
+            try {
+                OpenAICompatibleProvider(client, null)
+                    .fetchAvailableModels("https://api.anthropic.com/v1", "bad-key", "anthropic")
+                fail("Expected exception was not thrown")
+            } catch (e: Exception) {
+                assertTrue(e.message?.contains("401") == true)
+                assertTrue(e.message?.contains("invalid x-api-key") == true)
+            }
+        }
+    }
+
+    @Test
+    fun modelDiscoveryFailureIncludesResponseSnippetWhenBodyIsNotJSON() = runBlocking {
+        val engine = MockEngine { request ->
+            respond(
+                content = "<html>gateway login</html>",
+                status = HttpStatusCode.OK,
+                headers = headersOf("Content-Type", "text/html")
+            )
+        }
+        HttpClient(engine).use { client ->
+            try {
+                OpenAICompatibleProvider(client, null)
+                    .fetchAvailableModels("https://api.anthropic.com/v1", "test-api-key", "anthropic")
+                fail("Expected exception was not thrown")
+            } catch (e: Exception) {
+                assertTrue(e.message?.contains("响应片段") == true)
+                assertTrue(e.message?.contains("<html>gateway login</html>") == true)
+            }
+        }
+    }
+
+    @Test
     fun sendsExplicitStreamAndKeepsNewestCompleteTurnWithoutAssistantPlaceholders() = runBlocking {
         val engine = MockEngine { request ->
             assertEquals("/v1/chat/completions", request.url.encodedPath)

@@ -72,15 +72,30 @@ class OpenAICompatibleProvider(
     /**
      * 获取远端模型列表（对应 iOS OpenAICompatibleProvider.availableModels()）
      */
-    suspend fun availableModels(baseUrl: String, apiKey: String?): List<RemoteModelEntry> {
-        return fetchAvailableModels(baseUrl, apiKey)
+    suspend fun availableModels(
+        baseUrl: String,
+        apiKey: String?,
+        providerType: String = "openai_compatible"
+    ): List<RemoteModelEntry> {
+        return fetchAvailableModels(baseUrl, apiKey, providerType)
     }
 
-    suspend fun fetchAvailableModels(baseUrl: String, apiKey: String?): List<RemoteModelEntry> {
+    /**
+     * [providerType] is the declared provider format. Anthropic uses the native Models API
+     * (`x-api-key` + `anthropic-version`), while OpenAI-compatible providers use a bearer
+     * token. The official Anthropic host keeps working for providers saved as OpenAI
+     * compatible before the format became explicit.
+     */
+    suspend fun fetchAvailableModels(
+        baseUrl: String,
+        apiKey: String?,
+        providerType: String = "openai_compatible"
+    ): List<RemoteModelEntry> {
         val normalized = baseUrl.trim().trimEnd('/')
         require(normalized.isNotEmpty()) { "Base URL 不能为空" }
         val host = URI(normalized).host
-        val isAnthropic = host.equals("api.anthropic.com", ignoreCase = true)
+        val isAnthropic = providerType.equals("anthropic", ignoreCase = true) ||
+            host.equals("api.anthropic.com", ignoreCase = true)
         val isArk = host.equals("ark.cn-beijing.volces.com", ignoreCase = true)
         val response = client.get("$normalized/models") {
             if (isAnthropic) header("anthropic-version", "2023-06-01")
@@ -89,15 +104,22 @@ class OpenAICompatibleProvider(
                 else header("Authorization", "Bearer ${apiKey.trim()}")
             }
         }
+        val bodyText = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            throw IllegalStateException("连接失败：HTTP ${response.status.value}")
+            val serverMessage = serverErrorMessage(bodyText)
+            throw IllegalStateException(
+                serverMessage?.let { "连接失败：HTTP ${response.status.value}：$it" }
+                    ?: "连接失败：HTTP ${response.status.value}"
+            )
         }
 
-        val bodyText = response.bodyAsText()
         val parsed = try {
             json.decodeFromString<OpenAIModelsResponse>(bodyText)
         } catch (error: kotlinx.serialization.SerializationException) {
-            throw IllegalArgumentException("模型列表解析失败：响应格式不是 OpenAI 兼容格式", error)
+            throw IllegalArgumentException(
+                "模型列表解析失败：响应不是 OpenAI 或 Anthropic 兼容格式。响应片段：${bodyText.take(200)}",
+                error
+            )
         }
         return parsed.data.mapNotNull { model ->
             val supported = model.supportedApis as? JsonObject
@@ -115,6 +137,13 @@ class OpenAICompatibleProvider(
             RemoteModelEntry(id, displayName, window)
         }.distinctBy { it.id }.sortedBy { it.id }
     }
+
+    private fun serverErrorMessage(bodyText: String): String? = runCatching {
+        val payload = json.parseToJsonElement(bodyText).jsonObject
+        val error = payload["error"] as? JsonObject
+        error?.get("message")?.jsonPrimitive?.contentOrNull
+            ?: payload["message"]?.jsonPrimitive?.contentOrNull
+    }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
 
     private suspend fun prepareCompletion(
         request: ChatRequest,

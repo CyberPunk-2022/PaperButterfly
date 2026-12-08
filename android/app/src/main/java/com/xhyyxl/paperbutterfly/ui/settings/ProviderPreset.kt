@@ -27,6 +27,13 @@ internal enum class ProviderPreset(val label: String, val baseUrl: String, @Draw
     ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", R.drawable.provider_anthropic),
     CUSTOM("自定义", "");
 
+    /**
+     * Provider protocol that this preset speaks. Anthropic discovers models through the
+     * native Models API; the others use the OpenAI-compatible `/models` endpoint.
+     */
+    val providerType: String
+        get() = if (this == ANTHROPIC) "anthropic" else "openai_compatible"
+
     companion object {
         fun matching(baseUrl: String): ProviderPreset {
             val normalized = baseUrl.trim().trimEnd('/')

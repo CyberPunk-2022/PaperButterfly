@@ -100,6 +100,124 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         ])
     }
 
+    func testAnthropicFormatUsesNativeModelsAuthenticationAndParsesModels() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://claude-proxy.example.com/v1/models")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "secret")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let body = #"""
+            {"data":[{"type":"model","id":"claude-sonnet-4-5-20250929","display_name":"Claude Sonnet 4.5","created_at":"2025-09-29T00:00:00Z"}],"has_more":false,"first_id":"claude-sonnet-4-5-20250929","last_id":"claude-sonnet-4-5-20250929"}
+            """#
+            return try Self.response(to: request, contentType: "application/json", body: body)
+        }
+        let provider = OpenAICompatibleProvider(
+            configuration: ProviderConfiguration(
+                name: "Anthropic", providerType: .anthropic,
+                baseURL: try XCTUnwrap(URL(string: "https://claude-proxy.example.com/v1"))
+            ),
+            credentialProvider: StubCredentialProvider(), session: makeSession()
+        )
+
+        let models = try await provider.availableModels()
+
+        XCTAssertEqual(models, [
+            RemoteModel(id: "claude-sonnet-4-5-20250929", displayName: "Claude Sonnet 4.5")
+        ])
+    }
+
+    func testOfficialAnthropicHostKeepsNativeModelsAuthenticationForLegacyProviders() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-api-key"), "secret")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2023-06-01")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let body = #"{"data":[{"id":"claude-opus-4-1-20250805","display_name":"Claude Opus 4.1"}]}"#
+            return try Self.response(to: request, contentType: "application/json", body: body)
+        }
+        let provider = OpenAICompatibleProvider(
+            configuration: ProviderConfiguration(
+                name: "Anthropic", providerType: .openAICompatible,
+                baseURL: try XCTUnwrap(URL(string: "https://api.anthropic.com/v1"))
+            ),
+            credentialProvider: StubCredentialProvider(), session: makeSession()
+        )
+
+        _ = try await provider.availableModels()
+    }
+
+    func testOpenAICompatibleFormatKeepsBearerAuthentication() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
+            XCTAssertNil(request.value(forHTTPHeaderField: "x-api-key"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "anthropic-version"))
+            return try Self.response(to: request, contentType: "application/json", body: #"{"data":[{"id":"gpt-4o"}]}"#)
+        }
+        let provider = OpenAICompatibleProvider(
+            configuration: ProviderConfiguration(
+                name: "OpenAI", providerType: .openAICompatible,
+                baseURL: try XCTUnwrap(URL(string: "https://api.openai.com/v1"))
+            ),
+            credentialProvider: StubCredentialProvider(), session: makeSession()
+        )
+
+        _ = try await provider.availableModels()
+    }
+
+    func testModelDiscoverySurfacesHTTPStatusAndServerMessage() async throws {
+        MockURLProtocol.requestHandler = { request in
+            try Self.response(
+                to: request,
+                status: 401,
+                contentType: "application/json",
+                body: #"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#
+            )
+        }
+        let provider = OpenAICompatibleProvider(
+            configuration: ProviderConfiguration(
+                name: "Anthropic", providerType: .anthropic,
+                baseURL: try XCTUnwrap(URL(string: "https://api.anthropic.com/v1"))
+            ),
+            credentialProvider: StubCredentialProvider(), session: makeSession()
+        )
+
+        do {
+            _ = try await provider.availableModels()
+            XCTFail("Expected a server error")
+        } catch let error as ProviderError {
+            guard case let .server(statusCode, message) = error else {
+                XCTFail("Unexpected error: \(error)")
+                return
+            }
+            XCTAssertEqual(statusCode, 401)
+            XCTAssertEqual(message, "invalid x-api-key")
+        }
+    }
+
+    func testModelDiscoverySurfacesResponseSnippetWhenBodyIsNotJSON() async throws {
+        MockURLProtocol.requestHandler = { request in
+            try Self.response(to: request, contentType: "text/html", body: "<html>gateway login</html>")
+        }
+        let provider = OpenAICompatibleProvider(
+            configuration: ProviderConfiguration(
+                name: "Anthropic", providerType: .anthropic,
+                baseURL: try XCTUnwrap(URL(string: "https://api.anthropic.com/v1"))
+            ),
+            credentialProvider: StubCredentialProvider(), session: makeSession()
+        )
+
+        do {
+            _ = try await provider.availableModels()
+            XCTFail("Expected a decoding error")
+        } catch let error as ProviderError {
+            guard case let .decoding(message) = error else {
+                XCTFail("Unexpected error: \(error)")
+                return
+            }
+            XCTAssertTrue(message.contains("<html>gateway login</html>"), message)
+        }
+    }
+
     func testConfiguredContextOverridesTheDefaultInTheOutgoingRequest() async throws {
         let olderText = String(repeating: "earlier ", count: 600)
         let messages = [

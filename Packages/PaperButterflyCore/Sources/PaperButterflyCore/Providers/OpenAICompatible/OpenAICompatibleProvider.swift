@@ -22,7 +22,7 @@ public struct OpenAICompatibleProviderFactory: LLMProviderFactory {
 }
 
 public struct OpenAICompatibleProvider: LLMProvider {
-    public let providerType = ProviderType.openAICompatible
+    public var providerType: ProviderType { configuration.providerType }
 
     private let configuration: ProviderConfiguration
     private let credentialProvider: any ProviderCredentialProviding
@@ -56,7 +56,14 @@ public struct OpenAICompatibleProvider: LLMProvider {
         do {
             let (data, response) = try await session.data(for: request)
             try validate(response: response, data: data)
-            let modelsResponse = try JSONDecoder().decode(OpenAIModelsResponse.self, from: data)
+            let modelsResponse: OpenAIModelsResponse
+            do {
+                modelsResponse = try JSONDecoder().decode(OpenAIModelsResponse.self, from: data)
+            } catch let error as DecodingError {
+                throw ProviderError.decoding(
+                    "\(error.localizedDescription) 响应片段：\(Self.responseSnippet(data))"
+                )
+            }
             let isArk = configuration.baseURL.host?.lowercased() == "ark.cn-beijing.volces.com"
             var seen: Set<String> = []
             return modelsResponse.data.compactMap { model -> RemoteModel? in
@@ -541,6 +548,21 @@ public struct OpenAICompatibleProvider: LLMProvider {
         return "响应不是可识别的聊天格式。请检查 Base URL、模型协议或服务商返回格式。响应片段：\(preview)"
     }
 
+    private static func responseSnippet(_ data: Data, limit: Int = 200) -> String {
+        let text = String(decoding: data.prefix(limit), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "（空响应）" : text
+    }
+
+    /// The Anthropic Claude format exposes model discovery through the native Models API,
+    /// which authenticates with `x-api-key` + `anthropic-version` instead of a bearer token.
+    /// Chat still goes through Anthropic's OpenAI-compatible endpoint, so only `/models`
+    /// switches formats.
+    private var usesAnthropicModelsAPI: Bool {
+        configuration.providerType == .anthropic
+            || configuration.baseURL.host?.lowercased() == "api.anthropic.com"
+    }
+
     private func makeURLRequest(
         path: String,
         method: String,
@@ -559,14 +581,14 @@ public struct OpenAICompatibleProvider: LLMProvider {
 
         if let apiKey = try await credentialProvider.apiKey(for: configuration.id),
            !apiKey.isEmpty {
-            if path == "models", configuration.baseURL.host?.lowercased() == "api.anthropic.com" {
+            if path == "models", usesAnthropicModelsAPI {
                 request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
             } else {
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
             }
         }
 
-        if path == "models", configuration.baseURL.host?.lowercased() == "api.anthropic.com" {
+        if path == "models", usesAnthropicModelsAPI {
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         }
         for (field, value) in configuration.additionalHeaders {
