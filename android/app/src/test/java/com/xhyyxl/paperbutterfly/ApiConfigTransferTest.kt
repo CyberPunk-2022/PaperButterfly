@@ -51,12 +51,21 @@ class ApiConfigTransferTest {
     )
 
     @Test
-    fun `context window round trips as an optional chat model field`() {
+    fun `generation parameters and context window round trip as optional chat model fields`() {
         val old = ApiConfigTransfer.serialize(validPayload())
-        assertNull(ApiConfigTransfer.validateAndParse(old).providers.single().models.single().contextWindowTokens)
-        val configured = old.replace("\"isDefault\": true", "\"isDefault\": true, \"contextWindowTokens\": 131072")
+        val defaults = ApiConfigTransfer.validateAndParse(old).providers.single().models.single()
+        assertNull(defaults.contextWindowTokens)
+        assertNull(defaults.temperature)
+        assertNull(defaults.maximumOutputTokens)
+        val configured = old.replace(
+            "\"isDefault\": true",
+            "\"isDefault\": true, \"contextWindowTokens\": 131072, \"temperature\": 0.0, \"maximumOutputTokens\": 8192"
+        )
         val payload = ApiConfigTransfer.validateAndParse(configured)
-        assertEquals(131_072, payload.providers.single().models.single().contextWindowTokens)
+        val model = payload.providers.single().models.single()
+        assertEquals(131_072, model.contextWindowTokens)
+        assertEquals(0.0, model.temperature)
+        assertEquals(8192, model.maximumOutputTokens)
         assertEquals(payload, ApiConfigTransfer.validateAndParse(ApiConfigTransfer.serialize(payload)))
         assertThrows(ApiConfigException::class.java) {
             ApiConfigTransfer.validateAndParse(configured.replace("131072", "0"))

@@ -346,6 +346,12 @@ iOS 模拟器 Release 的常规用例与真实联调均通过。iPhone 实体机
 | 真实服务 | Swift 生产适配器在 macOS 直连、Android 生产适配器在 Android 14 模拟器直连同一真实自定义网关。两种格式都读取到 `claude-sonnet-4-6`，发出短问题后收到预期的流式回复。Swift 两种格式各列出 12 个模型。目录中的 `claude-haiku-4-5` 在 Swift 两种格式的对话请求均返回 503，网关提示当前分组无可用渠道。 |
 | 遗留 | 真实服务覆盖模型发现和文本对话。Anthropic 视觉图片及工具往返仍为请求测试证据，实体设备和 Anthropic 官方账号待验收。 |
 
+### 聊天模型生成参数互导
+
+2026-12-08。iOS 导出的 v1 Anthropic 配置包含温度 0.4 和最大输出 4,096 tokens。Android 从设置走导入预览、应用并读取 Room，确认两项已写入。同一模型再次导入缺少字段的旧配置，或只更新其中一项时，原值按字段保留。Android 导出温度 0 和最大输出 8,192 tokens 的配置后，iOS 通过设置存储导入并重新读取 SwiftData，两项数值与 Anthropic 类型、400,000 tokens 上下文窗口一并保留。iOS 再导入省略两个可选字段的配置，已存数值仍可读回。[传输规则](F_02_config-transfer.md)
+
+Swift 配置协议单测 5 项、Android JVM 127 项通过。Android Debug 双包构建通过，Android 14 模拟器的存储回归与 iPhone 17 模拟器的跨端导入验证通过。此次验证覆盖配置传输和持久化。
+
 ## 模式 A 储蓄程序 iOS 隔离探针
 
 2026-12-03。macOS arm64、Node.js 20.20.2、npm 10.8.2、Xcode 27.2（27B52），iPhone 17 模拟器运行 iOS 27.0。以独立锁文件从干净临时目录构建 `lang-core 1.2.0` 探针，使用 `swiftc -O` 编译模拟器可执行文件。以下命令在 npm 缓存齐全时通过，实际 JSON 与已归档预期逐字段相同。[复跑说明](../../Tools/openui-probe/README.md) · [预期输出](../../Tools/openui-probe/expected.json)

@@ -194,7 +194,9 @@ class SettingsViewModel internal constructor(
                                     displayName = model.displayName,
                                     capabilities = model.capabilities,
                                     isDefault = model.isDefault,
-                                    contextWindowTokens = model.contextWindowTokens
+                                    contextWindowTokens = model.contextWindowTokens,
+                                    temperature = model.temperature,
+                                    maximumOutputTokens = model.maximumOutputTokens
                                 )
                             }
                         )
@@ -299,7 +301,9 @@ class SettingsViewModel internal constructor(
                             matched.copy(
                                 displayName = modelPayload.displayName.ifBlank { modelPayload.modelIdentifier },
                                 capabilities = modelPayload.capabilities,
-                                contextWindowTokens = modelPayload.contextWindowTokens ?: matched.contextWindowTokens
+                                contextWindowTokens = modelPayload.contextWindowTokens ?: matched.contextWindowTokens,
+                                temperature = modelPayload.temperature ?: matched.temperature,
+                                maximumOutputTokens = modelPayload.maximumOutputTokens ?: matched.maximumOutputTokens
                             ).also { modelRepository.updateModel(it) }
                         } else {
                             ModelProfileEntity(
@@ -308,7 +312,9 @@ class SettingsViewModel internal constructor(
                                 modelIdentifier = modelPayload.modelIdentifier,
                                 capabilities = modelPayload.capabilities,
                                 isDefault = false,
-                                contextWindowTokens = modelPayload.contextWindowTokens
+                                contextWindowTokens = modelPayload.contextWindowTokens,
+                                temperature = modelPayload.temperature,
+                                maximumOutputTokens = modelPayload.maximumOutputTokens
                             ).also { modelRepository.insertModel(it) }
                         }
                         if (modelPayload.isDefault) {

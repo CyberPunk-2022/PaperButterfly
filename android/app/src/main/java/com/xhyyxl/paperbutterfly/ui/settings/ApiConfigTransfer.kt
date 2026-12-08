@@ -45,7 +45,9 @@ object ApiConfigTransfer {
         val displayName: String,
         val capabilities: Int = 1,
         val isDefault: Boolean = false,
-        val contextWindowTokens: Int? = null
+        val contextWindowTokens: Int? = null,
+        val temperature: Double? = null,
+        val maximumOutputTokens: Int? = null
     )
 
     @Serializable
