@@ -4,13 +4,19 @@
 
 # 纸蝴蝶 · PaperButterfly
 
-**在手机上连接自己选的 AI 模型，对话、查资料和创作。**
+**接自己的模型 API。在普通聊天里操作图表和表单，也能创建有专属设定和模型的角色。**
 
-纸蝴蝶是面向个人使用的原生 iOS 和 Android AI 客户端。安装 App，填入手机可访问的模型服务地址和凭证，就可以开始对话，无需部署纸蝴蝶服务端。App 在端内组织上下文、调用工具并保存会话，模型推理、搜索和媒体生成由配置的服务完成。
+[下载 Android APK](https://github.com/CyberPunk-2022/PaperButterfly/releases/latest) · [iOS 从源码构建](#从源码构建) · [English](README.en.md)
 
-**简体中文** · [English](README.en.md)
+- **生成式界面**：普通聊天可以把回答变成图表和表单。表单提交后，填写的值回到对话，模型可以接着回答。这项功能可在设置中开启。
+- **自定义角色**：给角色写设定、故事背景和开场白，也能为它单独选模型。角色聊天使用 Markdown。
+- **自带 API**：可接 OpenAI 或 Anthropic 格式的服务，无需部署纸蝴蝶服务端。可用模型、内容规则和费用由接入的服务决定。
 
-[快速开始](#快速开始) · [主要功能](#主要功能) · [从源码构建](#从源码构建) · [参与社区](#参与社区)
+<p align="center">
+  <img src="docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp" width="760" alt="纸蝴蝶在 iOS 和 Android 对话中展示带趋势图、标签与表格的分析回答">
+</p>
+
+iOS 和 Android 上的生成式分析示例。
 
 ## 快速开始
 
@@ -20,7 +26,7 @@ Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/Pape
 2. 点 **测试连接并获取模型**，从列表选择聊天模型。服务商未开放模型列表时，可以手动填入模型 ID。
 3. 返回 **对话**，点 **新对话**。一个服务商可保存多个模型，普通会话也可以切换主模型。
 
-聊天使用 OpenAI 兼容接口。内置预设包括 DeepSeek、火山方舟、智谱 GLM、阿里云百炼、百度智能云千帆、OpenAI 和 Anthropic。预设提供接入地址，实际可用模型和调用权限取决于服务商及其账号。自定义地址可用于手机能访问的兼容服务，包括局域网中的服务。[服务商与模型设置](docs/features/F_01_provider-model-settings.md)
+自定义 Base URL 可选择 OpenAI Chat Completions 或 Anthropic Messages 格式，请按服务商要求选择。内置预设包括 DeepSeek、火山方舟、智谱 GLM、阿里云百炼、百度智能云千帆、OpenAI 和 Anthropic。预设提供接入地址，实际可用模型和调用权限取决于服务商及其账号。自定义地址可用于手机能访问的兼容服务，包括局域网中的服务。[服务商与模型设置](docs/features/F_01_provider-model-settings.md)
 
 日常聊天配置一个聊天模型即可。使用搜索、看图和创作功能时，可以在设置里继续添加所需服务。
 
@@ -31,6 +37,8 @@ Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/Pape
 | 就一张照片提问 | 在 **模型管理** 标记支持图片的模型。主模型只接收文字时，可在对话里选择视觉辅助模型。 |
 | 生成图片或视频 | 在 **设置 → 创作模型** 分别配置生图和视频的接口、模型及凭证。 |
 | 让回答带图表和控件 | 打开 **设置 → 实验功能 → 生成式界面**，在普通对话中提出比较、分析或练习题。 |
+
+**第一次试生成式界面：** 开启 **设置 → 实验功能 → 生成式界面**，在普通对话发一句：「不用联网。用柱状图比较甲店 44 元、乙店 23 元，再用一句话说相差多少。」
 
 ## 主要功能
 
@@ -43,11 +51,7 @@ Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/Pape
 | **互动回答** | 阅读 Markdown、代码与表格，按需开启 OpenUI 图表、表单和互动棋盘。在对话中练习中国象棋局面、逐着复盘和悔棋。 [生成式界面](docs/features/F_10_message-cards.md) · [中国象棋](docs/features/F_12_xiangqi.md) |
 | **配置迁移** | 在 iOS 与 Android 之间导入或导出 API 配置，包括服务商、模型和可选的工具配置。 [配置导入与导出](docs/features/F_02_config-transfer.md) |
 
-<p align="center">
-  <img src="docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp" width="760" alt="纸蝴蝶在 iOS 和 Android 对话中展示带趋势图、标签与表格的分析回答">
-</p>
-
-iOS 和 Android 上的生成式分析示例。更多画面见[互动象棋](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp)和[双端启动页](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp)。具体能力的测试、设备和真实服务覆盖见[验证记录](docs/features/VALIDATION.md)。
+更多画面见[互动象棋](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp)和[双端启动页](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp)。具体能力的测试、设备和真实服务覆盖见[验证记录](docs/features/VALIDATION.md)。
 
 ## 数据与服务
 

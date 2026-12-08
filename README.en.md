@@ -4,13 +4,19 @@
 
 # PaperButterfly
 
-**Chat, research, and create on your phone with the AI models you choose.**
+**Bring your own model API. Get interactive charts and forms in regular chats, or create characters with their own stories and models.**
 
-PaperButterfly is a native AI client for personal use on iOS and Android. Install the app and enter the address and credentials for a model service your phone can reach. The app builds context, coordinates tools, and stores conversations on the device. Your configured services handle model inference, search, and media generation. You can get started without deploying a PaperButterfly server.
+[Download Android APK](https://github.com/CyberPunk-2022/PaperButterfly/releases/latest) · [Build for iOS](#build-from-source) · [简体中文](README.md)
 
-[简体中文](README.md) · **English**
+- **Generative UI:** Turn replies into interactive charts and forms in regular chats. Submit a form to send its values back to the conversation. Enable this feature in Settings.
+- **Custom characters:** Set a persona, story background, opening line, and model for each character. Character chats use Markdown.
+- **Bring your own API:** Connect a service that uses the OpenAI or Anthropic API format. No PaperButterfly server to deploy. Model access, content rules, and pricing depend on your provider.
 
-[Quick start](#quick-start) · [Features](#features) · [Build from source](#build-from-source) · [Community and contributions](#community-and-contributions)
+<p align="center">
+  <img src="docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp" width="760" alt="PaperButterfly chat on iOS and Android showing an analysis with a trend chart, labels, and a table">
+</p>
+
+A generative analysis example on iOS and Android.
 
 ## Quick start
 
@@ -20,7 +26,7 @@ Download the signed Android APK from [GitHub Releases](https://github.com/CyberP
 2. Tap **Test connection and fetch models** (**测试连接并获取模型**) and select a chat model. If your provider does not expose a model list, enter the model ID manually.
 3. Go to **Chats** (**对话**) and start a conversation. You can save multiple models under one provider and switch the primary model in a regular chat.
 
-Chat uses OpenAI-compatible APIs. Presets are available for DeepSeek, Volcengine Ark, Zhipu GLM, Alibaba Cloud Model Studio (Bailian), Baidu AI Cloud Qianfan, OpenAI, and Anthropic. Presets supply endpoint details. The models and features available depend on your provider and account. Custom endpoints can point to compatible services on your local network if your phone can reach them. [Provider and model settings](docs/features/F_01_provider-model-settings.md)
+For custom Base URLs, choose OpenAI Chat Completions or Anthropic Messages to match your provider. Presets are available for DeepSeek, Volcengine Ark, Zhipu GLM, Alibaba Cloud Model Studio (Bailian), Baidu AI Cloud Qianfan, OpenAI, and Anthropic. Presets supply endpoint details. The models and features available depend on your provider and account. Custom endpoints can point to compatible services on your local network if your phone can reach them. [Provider and model settings](docs/features/F_01_provider-model-settings.md)
 
 One chat model is enough to get started. You can configure additional services as needed.
 
@@ -31,6 +37,8 @@ One chat model is enough to get started. You can configure additional services a
 | Ask about a photo | Mark an image-capable model in **Model management** (**模型管理**). If your primary model takes text inputs, select a vision assistant in the conversation. |
 | Generate images or video | Configure separate endpoints, models, and credentials in **Settings → Media generation models** (**设置 → 创作模型**). |
 | Get interactive answers | Turn on **Settings → Experimental features → Generative UI** (**设置 → 实验功能 → 生成式界面**) and ask for a comparison, analysis, or exercise in a regular chat. |
+
+**Try a chart:** Enable **Settings → Experimental features → Generative UI** (**设置 → 实验功能 → 生成式界面**) and send this in a regular chat: “Without using the web, compare Store A at 44 yuan and Store B at 23 yuan in a bar chart. Then tell me the difference in one sentence.”
 
 ## Features
 
@@ -43,11 +51,7 @@ One chat model is enough to get started. You can configure additional services a
 | **Interactive answers** | Read Markdown, code, and tables, and enable OpenUI charts, forms, and interactive boards when useful. Practice Xiangqi positions, review moves one at a time, and undo moves in chat. [Generative UI](docs/features/F_10_message-cards.md) · [Xiangqi](docs/features/F_12_xiangqi.md) |
 | **Configuration transfer** | Import or export API configuration between iOS and Android, including providers, models, and optional tool settings. [Configuration transfer](docs/features/F_02_config-transfer.md) |
 
-<p align="center">
-  <img src="docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp" width="760" alt="PaperButterfly chat on iOS and Android showing an analysis with a trend chart, labels, and a table">
-</p>
-
-A generative analysis example on iOS and Android. See also [interactive Xiangqi](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp) and [launch screens on both platforms](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp). The [validation log](docs/features/VALIDATION.md) records test, device, and live-service coverage for individual features.
+See also [interactive Xiangqi](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp) and [launch screens on both platforms](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp). The [validation log](docs/features/VALIDATION.md) records test, device, and live-service coverage for individual features.
 
 ## Data and services
 
