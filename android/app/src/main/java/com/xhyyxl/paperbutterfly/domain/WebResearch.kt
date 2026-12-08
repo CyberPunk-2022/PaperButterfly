@@ -46,7 +46,8 @@ data class ImageDisplaySearchResult(
     val images: List<ChatWebImage> = emptyList(),
     val query: String? = null,
     val candidateCount: Int? = null,
-    val notice: String? = null
+    val notice: String? = null,
+    val handledVisualAnalysis: Boolean = false
 ) {
     val modelEvidence: String get() = buildJsonObject {
         put("displayable_count", images.size)
@@ -58,6 +59,7 @@ data class ImageDisplaySearchResult(
                 put("id", index + 1)
                 put("title", image.title ?: image.sourcePageTitle.orEmpty())
                 put("source", image.sourceUrl.orEmpty())
+                image.caption?.let { put("observation", it) }
             })
         })
     }.toString()

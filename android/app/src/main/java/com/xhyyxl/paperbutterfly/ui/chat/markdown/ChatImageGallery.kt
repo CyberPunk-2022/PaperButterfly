@@ -178,7 +178,7 @@ private fun GallerySource(image: ChatWebImage) {
             Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        image.observation?.let {
+        image.caption?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (link != null) {
@@ -296,7 +296,7 @@ internal object GalleryImageLoader {
         previews.get(image.url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
     }
 
-    private suspend fun previewBytes(image: ChatWebImage): ByteArray? = previews.get(image.url)
+    suspend fun previewBytes(image: ChatWebImage): ByteArray? = previews.get(image.url)
         ?: sample(listOfNotNull(image.thumbnailUrl, image.url), minimumEdge = 40,
             referenceTrace = UUID.randomUUID().toString(), originalUrl = image.url, purpose = "display")
             .also { if (it != null) previews.put(image.url, it) }

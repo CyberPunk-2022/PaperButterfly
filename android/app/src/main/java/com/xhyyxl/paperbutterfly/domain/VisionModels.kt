@@ -11,7 +11,9 @@ data class ImageAnalysis(
     val summary: String,
     val visibleText: List<String> = emptyList(),
     val relevantDetails: List<String> = emptyList(),
-    val uncertainties: List<String> = emptyList()
+    val uncertainties: List<String> = emptyList(),
+    /** 视觉校验的相关性判断。null 表示无法判断或缺少校验结果。 */
+    val relevant: Boolean? = null
 )
 
 /**

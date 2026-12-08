@@ -67,7 +67,7 @@ data class ChatTurnContext(
                     put("title", image.title.orEmpty())
                     put("origin", imageOrigin.wireValue)
                     put("source", link.takeIf { it.encodeToByteArray().size <= 600 } ?: ChatWebImage.sourceLink(link)?.host.orEmpty())
-                    image.observation?.let { put("observation", it) }
+                    image.caption?.let { put("observation", it) }
                 }
             }
             "【App 图片展示结果】\n" + (imageSearchNotice ?: Json.encodeToString(references))

@@ -102,6 +102,10 @@ class OpenAICompatibleProviderTest {
         assertEquals(null, ChatWidget.decode(payload.replace(""""image":2""", """"image":1""")))
         assertFalse(ChatWebImage.wantsObservation("只展示图片，不要分析画面"))
         assertTrue(ChatWebImage.wantsObservation("并排对比并写图注"))
+        assertEquals(first.observation, first.caption)
+        val legacy = first.copy(observation = "{\"summary\":\"截断")
+        val restored = Json.decodeFromString(ChatWebImage.serializer(), Json.encodeToString(ChatWebImage.serializer(), legacy))
+        assertEquals(null, restored.caption)
     }
 
     @Test
@@ -164,6 +168,7 @@ class OpenAICompatibleProviderTest {
         val alternate = "鈴屋什造 角色图"
         val initial = ImageDisplaySearchResult(query = query, candidateCount = 1, notice = "图片暂时无法加载。")
         val selected = ChatWebImage.from("https://images.example.test/retry.png", title = "鈴屋什造")!!
+            .copy(observation = "能看到浅色头发和深色衣领。")
         val attempts = mutableListOf<String>()
         val engine = MockEngine { request ->
             val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
@@ -180,6 +185,8 @@ class OpenAICompatibleProviderTest {
                 assertEquals("image-retry", tool.getValue("tool_call_id").jsonPrimitive.content)
                 val result = Json.parseToJsonElement(tool.getValue("content").jsonPrimitive.content).jsonObject
                 assertEquals("1", result.getValue("displayable_count").jsonPrimitive.content)
+                val image = result.getValue("images").jsonArray.single().jsonObject
+                assertEquals(selected.caption, image.getValue("observation").jsonPrimitive.content)
                 respond("""data: {"choices":[{"delta":{"content":"换个搜索词后找到了一张。"}}]}""")
             }
         }

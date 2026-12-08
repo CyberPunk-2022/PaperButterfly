@@ -817,6 +817,12 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         XCTAssertNil(ChatWidget.decode(payload.replacingOccurrences(of: #""image":2"#, with: #""image":1"#)))
         XCTAssertFalse(ChatWebImage.wantsObservation("只展示图片，不要分析画面"))
         XCTAssertTrue(ChatWebImage.wantsObservation("并排对比并写图注"))
+        XCTAssertEqual(first.caption, first.observation)
+        let evidence = ImageDisplaySearchResult(images: resolved).modelEvidence
+        XCTAssertTrue(evidence.contains(#""observation":"水面将远处的山倒映出来。""#))
+        first.observation = #"{"summary":"截断"#
+        let restored = try JSONDecoder().decode(ChatWebImage.self, from: JSONEncoder().encode(first))
+        XCTAssertNil(restored.caption)
     }
 
     func testImageSearchReadsSafeUniqueImagesAndKeepsTheirSources() async throws {

@@ -436,7 +436,8 @@ final class ChatSessionController: ObservableObject {
         try modelContext.save()
     }
 
-    func searchDisplayImages(_ lookup: ChatWebImage.Lookup, key: String?, history: [MessageEntity]) async throws -> ImageDisplaySearchResult {
+    func searchDisplayImages(_ lookup: ChatWebImage.Lookup, key: String?, history: [MessageEntity],
+                             inspectionQuestion: String?) async throws -> ImageDisplaySearchResult {
         if lookup.refersToPreviousSearch,
            let message = history.last(where: { $0.role == .assistant && $0.status == .completed }),
            let candidates = message.responseDetails?.displayImages, !candidates.isEmpty {
@@ -445,7 +446,7 @@ final class ChatSessionController: ObservableObject {
             try Task.checkCancellation()
             if !images.isEmpty {
                 liveResponseDetails?.setDisplayImages(images, comparison: message.responseDetails?.displayImagesSideBySide == true)
-                return .init(images: images)
+                return .init(images: images, handledVisualAnalysis: inspectionQuestion == nil)
             }
         }
         if let image = VerifiedPortraits.forImageQuery(lookup.query) {
@@ -469,10 +470,12 @@ final class ChatSessionController: ObservableObject {
         guard let query else {
             return .init(notice: "你想看谁或哪个地方的图片？可以直接告诉我名称。")
         }
-        return try await searchDisplayImages(query: query, key: key, count: lookup.count)
+        return try await searchDisplayImages(query: query, key: key, count: lookup.count,
+                                             inspectionQuestion: inspectionQuestion)
     }
 
     func searchDisplayImages(query: String, key: String, count: Int,
+                             inspectionQuestion: String? = nil,
                              profile: ChatWidget.Profile? = nil) async throws -> ImageDisplaySearchResult {
         if let image = VerifiedPortraits.forImageQuery(query) {
             return try await loadVerifiedPortrait(image, query: query, profile: profile)
@@ -485,15 +488,27 @@ final class ChatSessionController: ObservableObject {
             let candidates = try await ChatImageSearch.lookup(query: query, bochaAPIKey: key, session: container.toolSession)
             let matched = profile.map { profile in candidates.filter(profile.identifiesPortrait) } ?? candidates
             statusText = "正在检查图片能否加载…"
-            let images = try await checkedDisplayImages(matched, count: count, profile: profile)
+            let usesSearchSelection = profile == nil && !query.isEmpty
+            let images: [ChatWebImage]
+            let didLoadImage: Bool
+            if usesSearchSelection {
+                (images, didLoadImage) = try await selectSearchImages(
+                    matched, count: count, query: query, inspectionQuestion: inspectionQuestion
+                )
+            } else {
+                images = try await checkedDisplayImages(matched, count: count, profile: profile)
+                didLoadImage = !images.isEmpty
+            }
             try Task.checkCancellation()
             let error: String?
             if !images.isEmpty { error = nil }
             else if candidates.isEmpty { error = "没有搜到图片候选。" }
             else if matched.isEmpty { error = "搜到了候选，但图片名称无法确认是这位人物。" }
-            else { error = "相关候选图片暂时无法加载。" }
+            else if !didLoadImage { error = "相关候选图片暂时无法加载。" }
+            else { error = "视觉校验未找到与搜索词相关的图片。" }
             liveResponseDetails?.finishImageSearch(images, error: error, id: id)
-            return .init(images: images, query: query, candidateCount: candidates.count, notice: error)
+            return .init(images: images, query: query, candidateCount: candidates.count, notice: error,
+                         handledVisualAnalysis: usesSearchSelection)
         } catch {
             try Task.checkCancellation()
             let message = "图片搜索失败，请稍后重试。"
@@ -596,6 +611,55 @@ final class ChatSessionController: ObservableObject {
             image.portraitFor = profile?.title ?? image.portraitFor
             return image
         }
+    }
+
+    private func selectSearchImages(_ candidates: [ChatWebImage], count: Int, query: String,
+                                    inspectionQuestion: String?) async throws -> ([ChatWebImage], Bool) {
+        let activeModel = model
+        let visionModel = configuredVisionModel(for: activeModel) ?? (activeModel.capabilities.contains(.vision) ? activeModel : nil)
+        let visionProvider = visionModel.flatMap { visionModel in
+            visionModel.id == activeModel.id ? provider : availableProviders.first { $0.id == visionModel.providerID }
+        }
+        let tool = ImageAnalysisTool(container: container)
+        let prompt = ChatWebImage.searchVerificationPrompt(query: query, question: inspectionQuestion)
+        let maximumOutputTokens = inspectionQuestion == nil ? 160 : 384
+        var seen = Set<URL>()
+        let unique = candidates.filter { seen.insert($0.url).inserted }
+        var selected: [ChatWebImage] = []
+        var unverified: [ChatWebImage] = []
+        var didLoadImage = false
+        for var image in unique.prefix(ChatWebImage.limit) {
+            try Task.checkCancellation()
+            guard let bytes = try await GalleryImageLoader.previewBytes(for: image, using: container.toolSession) else { continue }
+            didLoadImage = true
+            if let visionModel, visionModel.capabilities.contains(.vision), let visionProvider {
+                statusText = "正在核对图片内容…"
+                let attachment = ImageAttachment(mimeType: "image/jpeg", fileURL: image.url, data: bytes)
+                do {
+                    let analysis = try await tool.analyze(
+                        attachment: attachment, prompt: prompt, model: visionModel, provider: visionProvider,
+                        maximumOutputTokens: maximumOutputTokens, systemInstruction: ImageAnalysisTool.searchVerificationSystemInstruction,
+                        requiresStructuredResponse: true, disableThinking: true
+                    )
+                    try Task.checkCancellation()
+                    if analysis.relevant == false { continue }
+                    if analysis.relevant == nil {
+                        unverified.append(image)
+                        continue
+                    }
+                    let summary = analysis.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    if !summary.isEmpty { image.observation = String(summary.prefix(140)) }
+                } catch {
+                    try Task.checkCancellation()
+                    if error is CancellationError { throw error }
+                    unverified.append(image)
+                    continue
+                }
+            }
+            selected.append(image)
+            if selected.count == count { break }
+        }
+        return (selected + unverified.prefix(count - selected.count), didLoadImage)
     }
 
     private func runCreativeAgent(instructions: String, input: String) async throws -> String {
@@ -1079,7 +1143,7 @@ final class ChatSessionController: ObservableObject {
                 guard let image else { continue } // Direct links use this turn's image evidence.
                 entry["source"] = (image.sourceURL ?? url).absoluteString
                 entry["title"] = image.title
-                entry["observation"] = image.observation
+                entry["observation"] = image.caption
             case .attachment(let id):
                 guard let message = history.last(where: { $0.responseDetails?.media.contains { $0.id == id && $0.kind == .image } == true }),
                       let media = message.responseDetails?.media.first(where: { $0.id == id }) else { continue } // Uploads use ImageUnderstandingPipeline.
@@ -1130,7 +1194,8 @@ final class ChatSessionController: ObservableObject {
                 let attachment = ImageAttachment(mimeType: "image/jpeg", fileURL: images[index].url, data: bytes)
                 let prompt = ChatWebImage.observationPrompt(for: index, question: question)
                 let analysis = try await tool.analyze(attachment: attachment, prompt: prompt, model: model,
-                                                      provider: provider, maximumOutputTokens: 384)
+                                                      provider: provider, maximumOutputTokens: 384,
+                                                      requiresStructuredResponse: true)
                 let caption = analysis.summary.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 if !caption.isEmpty, !caption.hasPrefix("视觉模型未返回可用描述") {
                     result[index].observation = String(caption.prefix(140))

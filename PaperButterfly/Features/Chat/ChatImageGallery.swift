@@ -148,7 +148,7 @@ private struct GallerySource: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(2)
             }
-            if let observation = image.observation {
+            if let observation = image.caption {
                 Text(verbatim: observation)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -349,7 +349,7 @@ enum GalleryImageLoader {
             let valid = try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
                 for index in batch.indices {
                     let image = candidates[index]
-                    group.addTask { try await (index, previewBytes(for: image, using: transport ?? session) != nil) }
+                    group.addTask { try await (index, previewBytes(for: image, using: transport) != nil) }
                 }
                 var indices: [Int] = []
                 for try await (index, isValid) in group where isValid { indices.append(index) }
@@ -367,9 +367,9 @@ enum GalleryImageLoader {
     }
 
     @MainActor
-    private static func previewBytes(for image: ChatWebImage, using transport: URLSession) async throws -> Data? {
+    static func previewBytes(for image: ChatWebImage, using transport: URLSession?) async throws -> Data? {
         if let cached = previews.object(forKey: image.url as NSURL) { return cached as Data }
-        guard let bytes = try await sample(urls: [image.thumbnailURL, image.url], minimumEdge: 40, using: transport,
+        guard let bytes = try await sample(urls: [image.thumbnailURL, image.url], minimumEdge: 40, using: transport ?? session,
                                            referenceTrace: UUID().uuidString, originalURL: image.url, purpose: "display") else { return nil }
         previews.setObject(bytes as NSData, forKey: image.url as NSURL, cost: bytes.count)
         return bytes

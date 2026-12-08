@@ -25,8 +25,10 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -248,6 +250,38 @@ class ImageUnderstandingPipelineTest {
             assertTrue(followUp.first().text.contains("历史附件"))
 
             tempFile.delete()
+        }
+    }
+
+    @Test
+    fun truncatedWebImageCaptionIsDiscarded() = runBlocking {
+        val responses = listOf("{\"summary\":\"模型输出截断", """{"summary":"蓝色人物插画。"}""").iterator()
+        val engine = MockEngine {
+            val content = JsonPrimitive(responses.next())
+            respond(
+                """{"choices":[{"message":{"role":"assistant","content":$content}}]}""",
+                headers = headersOf("Content-Type", "application/json")
+            )
+        }
+        val provider = ProviderProfileEntity(
+            name = "Vision", providerType = "openai_compatible", baseUrl = "https://vision.example.test"
+        )
+        val model = ModelProfileEntity(
+            providerId = provider.id, displayName = "Vision", modelIdentifier = "vision",
+            capabilities = ModelProfileEntity.CAPABILITY_VISION
+        )
+        val file = File.createTempFile("test-web-caption-", ".jpg")
+        try {
+            file.writeBytes(ByteArray(100))
+            HttpClient(engine).use { client ->
+                val pipeline = ImageUnderstandingPipeline(
+                    client, messageRepository, apiKeyStore, imageAnalysisTool = ImageAnalysisTool(client, File::readBytes)
+                )
+                assertNull(pipeline.describeWebImage(file, 0, "找一张角色照片", model, provider))
+                assertEquals("蓝色人物插画。", pipeline.describeWebImage(file, 0, "找一张角色照片", model, provider))
+            }
+        } finally {
+            file.delete()
         }
     }
 

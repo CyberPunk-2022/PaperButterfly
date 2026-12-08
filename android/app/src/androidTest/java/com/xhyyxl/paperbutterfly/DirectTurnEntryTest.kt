@@ -23,11 +23,14 @@ import com.xhyyxl.paperbutterfly.domain.ActivityKind
 import com.xhyyxl.paperbutterfly.domain.ActivityState
 import com.xhyyxl.paperbutterfly.domain.ChatCreationTools
 import com.xhyyxl.paperbutterfly.domain.ChatResponseEvent
+import com.xhyyxl.paperbutterfly.domain.ChatWebImage
 import com.xhyyxl.paperbutterfly.domain.CreatedMedia
 import com.xhyyxl.paperbutterfly.domain.MediaModelSettings
 import com.xhyyxl.paperbutterfly.domain.MediaPreferences
 import com.xhyyxl.paperbutterfly.domain.asChatResponseDetails
+import com.xhyyxl.paperbutterfly.domain.ImageAnalysisTool
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
+import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import com.xhyyxl.paperbutterfly.ui.characters.encodeCharacterPhoto
@@ -37,6 +40,10 @@ import com.xhyyxl.paperbutterfly.ui.chat.ChatViewModel
 import com.xhyyxl.paperbutterfly.ui.chat.DirectTurnExecutor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -46,9 +53,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -192,12 +202,14 @@ class DirectTurnEntryTest {
         }
         var useTool = true
         var stopToolLoop = false
-        var explainImageSearch = false
+        var expectedImageSearchNotice: String? = null
+        var imageCandidates = emptyList<ChatWebImage>()
         val liveSearches = mutableListOf<List<Pair<ActivityKind, ActivityState>>>()
         val responder = ChatResponder { request ->
             val tools = request.creationTools
-            if (explainImageSearch) {
-                assertTrue(request.turnContext?.imageSearchNotice?.contains("没有搜到图片候选") == true)
+            val expectedNotice = expectedImageSearchNotice
+            if (expectedNotice != null) {
+                assertTrue(request.turnContext?.imageSearchNotice?.contains(expectedNotice) == true)
                 assertNotNull(request.webResearch?.searchImages)
                 "这次没搜到可展示的角色图。"
             } else if (tools == null) {
@@ -217,7 +229,7 @@ class DirectTurnEntryTest {
                     state, progress, searchImages = { _, _ ->
                         val live = checkNotNull(progress.response.value).details.activities
                         liveSearches.add(live.map { it.kind to it.state })
-                        emptyList()
+                        imageCandidates
                     })
             })
         try {
@@ -256,17 +268,25 @@ class DirectTurnEntryTest {
                 assertEquals("准备创作。", saved.text)
                 assertTrue(liveSearches.isEmpty())
 
-                explainImageSearch = true
-                withContext(Dispatchers.Main) {
-                    vm.updateDraft("你能找个雾原真的图给我看吗")
-                    vm.send()
+                val searchCases = listOf(
+                    "没有搜到图片候选。" to emptyList(),
+                    "相关候选图片暂时无法加载。" to listOf(ChatWebImage(url = "http://images.example.test/unavailable.png"))
+                )
+                for ((notice, candidates) in searchCases) {
+                    expectedImageSearchNotice = notice
+                    imageCandidates = candidates
+                    withContext(Dispatchers.Main) {
+                        vm.updateDraft("你能找个雾原真的图给我看吗")
+                        vm.send()
+                    }
+                    vm.isSending.first { !it }
+                    val imageReply = messages.getMessagesByConversation(name).last()
+                    assertEquals("这次没搜到可展示的角色图。", imageReply.text)
+                    val activity = checkNotNull(imageReply.responseDetailsJson.asChatResponseDetails()).activities.single()
+                    assertEquals(listOf("雾原真的图"), activity.queries)
+                    assertEquals(ActivityState.FAILED, activity.state)
+                    assertEquals(notice, activity.errorCode)
                 }
-                vm.isSending.first { !it }
-                val imageReply = messages.getMessagesByConversation(name).last()
-                assertEquals("这次没搜到可展示的角色图。", imageReply.text)
-                val activity = checkNotNull(imageReply.responseDetailsJson.asChatResponseDetails()).activities.single()
-                assertEquals(listOf("雾原真的图"), activity.queries)
-                assertEquals(ActivityState.FAILED, activity.state)
             }
         } finally {
             vm.viewModelScope.cancel()
@@ -274,6 +294,122 @@ class DirectTurnEntryTest {
             db.close()
             base.deleteDatabase("$name.db")
             base.deleteSharedPreferences("$name-creation_models")
+        }
+    }
+
+    @Test fun imageSearchChecksOnlyNeededCandidatesAndReusesCaptions() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "vision-search-${UUID.randomUUID()}"
+        val database = AppDatabase.open(context, "$id.db")
+        val messages = MessageRepository(database.messageDao())
+        val conversations = ConversationRepository(database)
+        val provider = ProviderProfileEntity(name = "Vision", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com")
+        val model = ModelProfileEntity(
+            providerId = provider.id, displayName = "Vision", modelIdentifier = "vision",
+            capabilities = ModelProfileEntity.CAPABILITY_TEXT_ONLY or ModelProfileEntity.CAPABILITY_VISION
+        )
+        val keyStore = object : ApiKeyStore(null) {
+            override fun getApiKey(providerId: String) = "fixture"
+        }
+        val caption = "蓝色人物插画。"
+        val match = """{"summary":"$caption","relevant":true}"""
+        val reject = """{"summary":"山路。","relevant":false}"""
+        val unknown = """{"summary":"只能看到远处轮廓。","relevant":null}"""
+        val truncated = "{\"summary\":\"模型输出截断"
+        data class SearchCase(
+            val responses: List<String?>,
+            val downloads: List<Int>,
+            val vision: List<Int>,
+            val selected: List<Int>,
+            val captions: List<String?>,
+            val inspect: Boolean = false
+        )
+        val cases = listOf(
+            SearchCase(listOf(match, match), listOf(0), listOf(0), listOf(0), listOf(caption)),
+            SearchCase(listOf(reject, match, match), listOf(0, 1), listOf(0, 1), listOf(1), listOf(caption)),
+            SearchCase(listOf(null, match, match), listOf(0, 1), listOf(1), listOf(1), listOf(caption)),
+            SearchCase(listOf(unknown, match, match), listOf(0, 1), listOf(0, 1), listOf(1), listOf(caption)),
+            SearchCase(listOf(truncated, reject), listOf(0, 1), listOf(0, 1), listOf(0), listOf(null)),
+            SearchCase(listOf(match, match, match), listOf(0, 1), listOf(0, 1), listOf(0, 1), listOf(caption, caption), inspect = true)
+        )
+        val inspectionQuestion = "找两张雾原真的照片，并比较它们的色彩"
+        val downloads = mutableListOf<Int>()
+        val visionRequests = mutableListOf<Int>()
+        val visionPrompts = mutableListOf<String>()
+        val mainPrompts = mutableListOf<String>()
+        var responses = emptyList<String?>()
+        val engine = MockEngine { request ->
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val isVerification = body.contains("你是图片相关性校验工具")
+            val content = if (isVerification) {
+                assertTrue(body.contains("无法判断时为 null"))
+                assertEquals("disabled", JSONObject(body).getJSONObject("thinking").getString("type"))
+                val candidate = downloads.last()
+                visionRequests.add(candidate)
+                visionPrompts.add(body)
+                checkNotNull(responses[candidate])
+            } else {
+                mainPrompts.add(body)
+                "两张图片的色彩接近。"
+            }
+            val stream = JSONObject(body).optBoolean("stream")
+            val choice = JSONObject().put(if (stream) "delta" else "message", JSONObject().put("content", content))
+            val payload = JSONObject().put("choices", JSONArray().put(choice)).toString()
+            val contentType = if (stream) "text/event-stream" else "application/json"
+            respond(if (stream) "data: $payload\n\ndata: [DONE]\n" else payload,
+                headers = headersOf("Content-Type", contentType))
+        }
+        val client = HttpClient(engine)
+        val vm = ChatViewModel(context, id, conversations, messages,
+            ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()), directExecutor = { state, progress ->
+                DirectTurnExecutor(
+                    context, id, messages, keyStore, OpenAICompatibleProvider(client, messages),
+                    ImageUnderstandingPipeline(client, messages, keyStore, ImageAnalysisTool(client, File::readBytes)),
+                    state, progress,
+                    searchImages = { _, _ -> responses.indices.map { ChatWebImage(url = "https://images.example.test/$it") } },
+                    loadSearchPreview = { image ->
+                        val candidate = image.url.substringAfterLast('/').toInt()
+                        downloads.add(candidate)
+                        responses[candidate]?.let { ByteArray(100) }
+                    }
+                )
+            })
+        try {
+            database.providerProfileDao().insertProvider(provider)
+            database.modelProfileDao().insertModel(model)
+            conversations.insertConversation(ConversationEntity(id, "搜索测试", model.id))
+            withTimeout(20_000) {
+                vm.uiState.first { it.model?.id == model.id }
+                for ((index, scenario) in cases.withIndex()) {
+                    responses = scenario.responses
+                    downloads.clear()
+                    visionRequests.clear()
+                    visionPrompts.clear()
+                    mainPrompts.clear()
+                    withContext(Dispatchers.Main) {
+                        vm.updateDraft(if (scenario.inspect) inspectionQuestion else "找一张雾原真的照片")
+                        vm.send()
+                    }
+                    vm.isSending.first { !it }
+                    val reply = messages.getMessagesByConversation(id).last()
+                    val details = checkNotNull(reply.responseDetailsJson.asChatResponseDetails())
+                    assertEquals("Scenario $index", scenario.downloads, downloads)
+                    assertEquals("Scenario $index", scenario.vision, visionRequests)
+                    assertEquals("Scenario $index", scenario.selected, details.webImages.map { it.url.substringAfterLast('/').toInt() })
+                    assertEquals(scenario.captions, details.webImages.map { it.caption })
+                    assertEquals(if (scenario.inspect) scenario.vision.size else 0, visionPrompts.count { it.contains(inspectionQuestion) })
+                    assertEquals(if (scenario.inspect) 1 else 0, mainPrompts.size)
+                    if (scenario.inspect) {
+                        assertTrue(mainPrompts.single().contains(caption))
+                        assertTrue(details.imageComparison)
+                    }
+                }
+            }
+        } finally {
+            vm.viewModelScope.cancel()
+            client.close()
+            database.close()
+            context.deleteDatabase("$id.db")
         }
     }
 

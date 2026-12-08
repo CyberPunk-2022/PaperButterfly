@@ -86,6 +86,7 @@ struct DirectTurnExecutor: TurnExecutor {
         }
         let key = webTurn.allowsSearch ? try? await session.container.credentialStore.apiKey(for: WebResearchOptions.bochaCredentialID) : nil
         let imageLookup = webTurn.allowsSearch ? preparation?.imageLookup : nil
+        let inspectionQuestion = preparation?.inspectImages == true ? normalizedDraft : nil
         let mayLoadPortrait = preparation != nil && session.allowsGenerativeUI
             && UserDefaults.standard.bool(forKey: GenerativeUIPreferences.enabled)
             && webTurn.allowsNetwork && preparation?.imageLookup == nil && preparation?.referencedImages == nil
@@ -93,9 +94,11 @@ struct DirectTurnExecutor: TurnExecutor {
             && ChatWebImage.allowsAutomaticPortrait(in: normalizedDraft)
         var imageSearch: ImageDisplaySearchResult?
         if let imageLookup, imageLookup.imagesOnly, links.isEmpty {
-            let initial = try await session.searchDisplayImages(imageLookup, key: key, history: history)
+            let initial = try await session.searchDisplayImages(imageLookup, key: key, history: history,
+                                                               inspectionQuestion: inspectionQuestion)
             if !initial.images.isEmpty {
-                if let imageModel = selectedModel.capabilities.contains(.vision) ? selectedModel : visionModel,
+                if !initial.handledVisualAnalysis, initial.images.contains(where: { $0.caption == nil }),
+                   let imageModel = selectedModel.capabilities.contains(.vision) ? selectedModel : visionModel,
                    imageModel.capabilities.contains(.vision),
                    let imageProvider = imageModel.id == selectedModel.id ? selectedProvider : visionProvider {
                     let described = try await session.describeWebImages(
@@ -160,16 +163,19 @@ struct DirectTurnExecutor: TurnExecutor {
         if let imageLookup {
             let initial: ImageDisplaySearchResult
             if let imageSearch { initial = imageSearch }
-            else { initial = try await session.searchDisplayImages(imageLookup, key: key, history: history) }
+            else {
+                initial = try await session.searchDisplayImages(imageLookup, key: key, history: history,
+                                                                inspectionQuestion: inspectionQuestion)
+            }
             imageSearch = initial
             displayImages = initial.images
         }
-        if !displayImages.isEmpty, preparation?.inspectImages == true,
+        if !displayImages.isEmpty, imageSearch?.handledVisualAnalysis != true, let inspectionQuestion,
            let imageModel = selectedModel.capabilities.contains(.vision) ? selectedModel : visionModel,
            imageModel.capabilities.contains(.vision),
            let imageProvider = selectedModel.capabilities.contains(.vision) ? selectedProvider : visionProvider {
             displayImages = try await session.describeWebImages(
-                displayImages, question: normalizedDraft, model: imageModel, provider: imageProvider
+                displayImages, question: inspectionQuestion, model: imageModel, provider: imageProvider
             )
         }
         session.liveResponseDetails?.setDisplayImages(displayImages, comparison: preparation?.compareImages == true)
@@ -185,7 +191,8 @@ struct DirectTurnExecutor: TurnExecutor {
                 guard attempted.insert(Self.searchKey(query)).inserted else {
                     return .init(query: query, notice: "这个搜索词本轮已试过，请改用同一主体的其他名称或解释已有结果。")
                 }
-                let result = try await session.searchDisplayImages(query: query, key: key, count: imageLookup.count)
+                let result = try await session.searchDisplayImages(query: query, key: key, count: imageLookup.count,
+                                                                   inspectionQuestion: inspectionQuestion)
                 if !result.images.isEmpty { found = result }
                 return result
             }

@@ -332,10 +332,67 @@ final class ChatTurnExecutionTests: XCTestCase {
             let details = try XCTUnwrap(reply.responseDetails)
             XCTAssertEqual(reply.text, retry ? "找到 1 张相关图片。" : "有候选，但我无法获取可展示的图片。")
             XCTAssertEqual(details.visibleActivities.map(\.state), retry ? [.failed, .completed] : [.failed])
+            XCTAssertEqual(details.visibleActivities.first?.errorCode, "相关候选图片暂时无法加载。")
             XCTAssertEqual(details.displayImages.count, retry ? 1 : 0)
             let observed = ImageSearchRecoveryHTTPFixture.state.withLock { $0 }
             XCTAssertEqual(observed.queries, retry ? ["雾原真的图", "霧原真 角色图"] : ["雾原真的图"])
             XCTAssertTrue(retry ? (2...3).contains(observed.chatRequests) : observed.chatRequests == 1)
+        }
+    }
+
+    func testImageSearchChecksOnlyNeededCandidatesAndReusesCaptions() async throws {
+        let credentials = KeychainCredentialStore(service: "test.image-search-caption.\(UUID())")
+        let cleanup = try await credentials.applyChanges([.init(id: WebResearchOptions.bochaCredentialID, apiKey: "fixture")])
+        addTeardownBlock { _ = try await credentials.applyChanges(cleanup) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ImageSearchRecoveryHTTPFixture.self]
+        let transport = URLSession(configuration: configuration)
+        defer { transport.invalidateAndCancel() }
+        let registry = ProviderRegistry(factories: [OpenAICompatibleProviderFactory(session: transport)])
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 80, height: 80)).pngData { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 80, height: 80))
+        }
+
+        let caption = "蓝色人物插画。"
+        let match = #"{"summary":"\#(caption)","relevant":true}"#
+        let reject = #"{"summary":"山路。","relevant":false}"#
+        let unknown = #"{"summary":"只能看到远处轮廓。","relevant":null}"#
+        let truncated = #"{"summary":"模型输出截断"#
+        let cases: [(responses: [String?], download: [Int], vision: [Int], selected: [Int], captions: [String?], inspect: Bool)] = [
+            ([match, match], [0], [0], [0], [caption], false),
+            ([reject, match, match], [0, 1], [0, 1], [1], [caption], false),
+            ([nil, match, match], [0, 1], [1], [1], [caption], false),
+            ([unknown, match, match], [0, 1], [0, 1], [1], [caption], false),
+            ([truncated, reject], [0, 1], [0, 1], [0], [nil], false),
+            ([match, match, match], [0, 1], [0, 1], [0, 1], [caption, caption], true),
+        ]
+        let inspectionQuestion = "找两张雾原真的照片，并比较它们的色彩"
+        for (index, scenario) in cases.enumerated() {
+            ImageSearchRecoveryHTTPFixture.state.withLock {
+                $0 = .init(png: png, candidateResponses: scenario.responses)
+            }
+            let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry,
+                                                       credentials: credentials, toolSession: transport,
+                                                       baseURL: "https://api.deepseek.com",
+                                                       modelCapabilities: .multimodal)
+            controller.draft = scenario.inspect ? inspectionQuestion : "找一张雾原真的照片"
+            controller.send(history: [])
+            try await waitUntilIdle(controller)
+            let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+            let details = try XCTUnwrap(reply.responseDetails)
+            let observed = ImageSearchRecoveryHTTPFixture.state.withLock { $0 }
+            XCTAssertEqual(observed.downloads, scenario.download, "Scenario \(index)")
+            XCTAssertEqual(observed.visionRequests, scenario.vision, "Scenario \(index)")
+            XCTAssertEqual(observed.chatRequests, scenario.vision.count + (scenario.inspect ? 1 : 0), "Scenario \(index)")
+            XCTAssertEqual(details.displayImages.map { Int($0.url.lastPathComponent) }, scenario.selected.map(Optional.some))
+            XCTAssertEqual(details.displayImages.map(\.caption), scenario.captions)
+            XCTAssertEqual(observed.visionPrompts.filter { $0.contains(inspectionQuestion) }.count,
+                           scenario.inspect ? scenario.vision.count : 0)
+            if scenario.inspect {
+                XCTAssertTrue(observed.mainPrompt?.contains(caption) == true)
+                XCTAssertTrue(details.displayImagesSideBySide)
+            }
         }
     }
 
@@ -926,14 +983,16 @@ final class ChatTurnExecutionTests: XCTestCase {
                              credentials: KeychainCredentialStore = KeychainCredentialStore(),
                              toolSession: URLSession? = nil, baseURL: String = "https://example.invalid",
                              modelID: String = "test", storeURL: URL? = nil,
-                             character: CharacterProfileEntity? = nil) throws -> (ModelContainer, ChatSessionController) {
+                             character: CharacterProfileEntity? = nil,
+                             modelCapabilities: ModelCapabilities = .textOnly) throws -> (ModelContainer, ChatSessionController) {
         let schema = Schema([ProviderProfileEntity.self, ModelProfileEntity.self,
                              ConversationEntity.self, MessageEntity.self, CharacterProfileEntity.self])
         let store = try storeURL.map { try PersistenceController.makeModelContainer(at: $0) }
             ?? ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let provider = ProviderProfileEntity(name: "Test", providerType: .openAICompatible,
                                              baseURLString: baseURL)
-        let model = ModelProfileEntity(providerID: provider.id, displayName: "Test", modelIdentifier: modelID)
+        let model = ModelProfileEntity(providerID: provider.id, displayName: "Test", modelIdentifier: modelID,
+                                       capabilities: modelCapabilities)
         let conversation: ConversationEntity
         if let character {
             store.mainContext.insert(character)
@@ -1169,6 +1228,12 @@ private final class ImageSearchRecoveryHTTPFixture: URLProtocol, @unchecked Send
         var png = Data()
         var queries: [String] = []
         var chatRequests = 0
+        var candidateResponses: [String?]?
+        let candidatePath = UUID().uuidString
+        var downloads: [Int] = []
+        var visionRequests: [Int] = []
+        var visionPrompts: [String] = []
+        var mainPrompt: String?
     }
 
     static let state = Mutex(State())
@@ -1185,38 +1250,76 @@ private final class ImageSearchRecoveryHTTPFixture: URLProtocol, @unchecked Send
             case "api.bocha.cn":
                 let query = try XCTUnwrap(Self.requestJSON(request)["query"] as? String)
                 Self.state.withLock { $0.queries.append(query) }
-                let path = query == "霧原真 角色图" ? "valid" : "forbidden"
+                let state = Self.state.withLock { $0 }
+                let paths = if let responses = state.candidateResponses {
+                    responses.indices.map { "\(state.candidatePath)/\($0)" }
+                } else {
+                    [query == "霧原真 角色图" ? "valid" : "forbidden"]
+                }
                 status = 200
                 mime = "application/json"
-                data = Data(#"{"code":200,"data":{"images":{"value":[{"contentUrl":"https://search-recovery.example.test/\#(path)","name":"霧原真"}]}}}"#.utf8)
+                let images = paths.map { ["contentUrl": "https://search-recovery.example.test/\($0)", "name": "霧原真"] }
+                data = try JSONSerialization.data(withJSONObject: ["code": 200, "data": ["images": ["value": images]]])
             case "search-recovery.example.test":
-                status = url.path == "/valid" ? 200 : 403
-                mime = url.path == "/valid" ? "image/png" : "text/html"
-                data = url.path == "/valid" ? Self.state.withLock { $0.png } : Data("Forbidden".utf8)
-            case "example.invalid":
-                let (index, retry) = Self.state.withLock { $0.chatRequests += 1; return ($0.chatRequests, $0.retry) }
+                let loads = Self.state.withLock { state in
+                    if let index = Int(url.lastPathComponent), let responses = state.candidateResponses {
+                        state.downloads.append(index)
+                        return responses[index] != nil
+                    }
+                    return url.path == "/valid"
+                }
+                status = loads ? 200 : 403
+                mime = loads ? "image/png" : "text/html"
+                data = loads ? Self.state.withLock { $0.png } : Data("Forbidden".utf8)
+            case "example.invalid", "api.deepseek.com":
+                let state = Self.state.withLock { $0.chatRequests += 1; return $0 }
+                let index = state.chatRequests
+                let retry = state.retry
                 let body = try Self.requestJSON(request)
                 let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
-                XCTAssertTrue(messages.contains { ($0["content"] as? String)?.contains(#""candidate_count":1,"displayable_count":0"#) == true })
-                let tools = try XCTUnwrap(body["tools"] as? [[String: Any]])
-                XCTAssertTrue(tools.contains { ($0["function"] as? [String: Any])?["name"] as? String == "search_images" })
                 let choice: [String: Any]
-                if retry && index <= 2 {
-                    if index == 2 {
-                        XCTAssertEqual(messages.last?["tool_call_id"] as? String, "same-query")
-                        XCTAssertTrue((messages.last?["content"] as? String)?.contains("这个搜索词本轮已试过") == true)
+                if let responses = state.candidateResponses {
+                    let verification = messages.contains {
+                        ($0["content"] as? String)?.contains("你是图片相关性校验工具") == true
                     }
-                    let call: [String: Any] = ["id": index == 1 ? "same-query" : "image-retry", "type": "function", "function": [
-                        "name": "search_images",
-                        "arguments": index == 1 ? #"{"query":"雾原真的图"}"# : #"{"query":"霧原真 角色图"}"#
-                    ]]
-                    choice = ["message": ["tool_calls": [call]]]
+                    let prompt = String(decoding: try JSONSerialization.data(withJSONObject: messages), as: UTF8.self)
+                    let answer: String
+                    if verification {
+                        let candidate = try XCTUnwrap(state.downloads.last)
+                        XCTAssertEqual((body["thinking"] as? [String: String])?["type"], "disabled")
+                        Self.state.withLock {
+                            $0.visionRequests.append(candidate)
+                            $0.visionPrompts.append(prompt)
+                        }
+                        XCTAssertTrue(prompt.contains("无法判断时为 null"))
+                        answer = try XCTUnwrap(responses[candidate])
+                    } else {
+                        Self.state.withLock { $0.mainPrompt = prompt }
+                        answer = "两张图片的色彩接近。"
+                    }
+                    choice = ["delta": ["content": answer]]
                 } else {
-                    if retry {
-                        XCTAssertEqual(messages.last?["tool_call_id"] as? String, "image-retry")
-                        XCTAssertTrue((messages.last?["content"] as? String)?.contains(#""displayable_count":1"#) == true)
+                    XCTAssertTrue(messages.contains { ($0["content"] as? String)?.contains(#""candidate_count":1,"displayable_count":0"#) == true })
+                    XCTAssertTrue(messages.contains { ($0["content"] as? String)?.contains("相关候选图片暂时无法加载。") == true })
+                    let tools = try XCTUnwrap(body["tools"] as? [[String: Any]])
+                    XCTAssertTrue(tools.contains { ($0["function"] as? [String: Any])?["name"] as? String == "search_images" })
+                    if retry && index <= 2 {
+                        if index == 2 {
+                            XCTAssertEqual(messages.last?["tool_call_id"] as? String, "same-query")
+                            XCTAssertTrue((messages.last?["content"] as? String)?.contains("这个搜索词本轮已试过") == true)
+                        }
+                        let call: [String: Any] = ["id": index == 1 ? "same-query" : "image-retry", "type": "function", "function": [
+                            "name": "search_images",
+                            "arguments": index == 1 ? #"{"query":"雾原真的图"}"# : #"{"query":"霧原真 角色图"}"#
+                        ]]
+                        choice = ["message": ["tool_calls": [call]]]
+                    } else {
+                        if retry {
+                            XCTAssertEqual(messages.last?["tool_call_id"] as? String, "image-retry")
+                            XCTAssertTrue((messages.last?["content"] as? String)?.contains(#""displayable_count":1"#) == true)
+                        }
+                        choice = ["delta": ["content": retry ? "目前没有找到能展示的图。" : "有候选，但我无法获取可展示的图片。"]]
                     }
-                    choice = ["delta": ["content": retry ? "目前没有找到能展示的图。" : "有候选，但我无法获取可展示的图片。"]]
                 }
                 let json = try JSONSerialization.data(withJSONObject: ["choices": [choice]])
                 status = 200

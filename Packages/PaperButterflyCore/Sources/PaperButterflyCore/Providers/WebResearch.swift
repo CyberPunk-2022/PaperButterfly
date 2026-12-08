@@ -28,12 +28,15 @@ public struct ImageDisplaySearchResult: Sendable {
     public let query: String?
     public let candidateCount: Int?
     public let notice: String?
+    public let handledVisualAnalysis: Bool
 
-    public init(images: [ChatWebImage] = [], query: String? = nil, candidateCount: Int? = nil, notice: String? = nil) {
+    public init(images: [ChatWebImage] = [], query: String? = nil, candidateCount: Int? = nil,
+                notice: String? = nil, handledVisualAnalysis: Bool = false) {
         self.images = images
         self.query = query
         self.candidateCount = candidateCount
         self.notice = notice
+        self.handledVisualAnalysis = handledVisualAnalysis
     }
 
     public var modelEvidence: String {
@@ -43,8 +46,10 @@ public struct ImageDisplaySearchResult: Sendable {
         if let notice { fields["error"] = notice }
         if !images.isEmpty {
             fields["images"] = images.enumerated().map { index, image in
-                ["id": index + 1, "title": image.title ?? image.sourcePageTitle ?? "",
-                 "source": image.sourceURL?.absoluteString ?? ""]
+                var evidence: [String: Any] = ["id": index + 1, "title": image.title ?? image.sourcePageTitle ?? "",
+                                              "source": image.sourceURL?.absoluteString ?? ""]
+                if let caption = image.caption { evidence["observation"] = caption }
+                return evidence
             }
         }
         let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes])

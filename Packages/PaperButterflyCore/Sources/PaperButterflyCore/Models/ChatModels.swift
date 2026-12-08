@@ -56,17 +56,21 @@ public struct ImageAnalysis: Hashable, Codable, Sendable {
     public var visibleText: [String]
     public var relevantDetails: [String]
     public var uncertainties: [String]
+    /// 视觉校验的相关性判断。nil 表示无法判断或缺少校验结果。
+    public var relevant: Bool?
 
     public init(
         summary: String,
         visibleText: [String] = [],
         relevantDetails: [String] = [],
-        uncertainties: [String] = []
+        uncertainties: [String] = [],
+        relevant: Bool? = nil
     ) {
         self.summary = summary
         self.visibleText = visibleText
         self.relevantDetails = relevantDetails
         self.uncertainties = uncertainties
+        self.relevant = relevant
     }
 }
 

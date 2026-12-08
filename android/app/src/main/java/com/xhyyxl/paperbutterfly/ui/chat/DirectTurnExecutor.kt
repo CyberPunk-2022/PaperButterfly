@@ -30,6 +30,7 @@ import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
 import com.xhyyxl.paperbutterfly.domain.ImageCreationAgent
 import com.xhyyxl.paperbutterfly.domain.ImageReferencePlanner
 import com.xhyyxl.paperbutterfly.domain.ImageDisplaySearchResult
+import com.xhyyxl.paperbutterfly.domain.ImageAnalysis
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
 import com.xhyyxl.paperbutterfly.domain.MediaGenerationClient
 import com.xhyyxl.paperbutterfly.domain.MediaPreferences
@@ -77,7 +78,8 @@ internal class DirectTurnExecutor(
     private val progress: TurnProgress,
     private val searchImages: suspend (String, String) -> List<ChatWebImage> = { query, key ->
         ChatImageSearch.lookup(query, key)
-    }
+    },
+    private val loadSearchPreview: suspend (ChatWebImage) -> ByteArray? = GalleryImageLoader::previewBytes
 ) : TurnExecutor {
     override val mode: String = MODE
 
@@ -128,20 +130,23 @@ internal class DirectTurnExecutor(
             }
             val links = webTurn.pageLinks(preparation?.pageLinks.orEmpty())
             val imageLookup = preparation?.imageLookup?.takeIf { webTurn.allowsSearch }
+            val inspectionQuestion = content.takeIf { preparation?.inspectImages == true }
             val searchKey = if (webTurn.allowsSearch) withContext(Dispatchers.IO) {
                 apiKeyStore.getApiKey(WebResearchOptions.BOCHA_CREDENTIAL_ID)?.trim()?.takeIf { it.isNotEmpty() }
             } else null
             var prefetchedImages: ImageDisplaySearchResult? = null
             progress.response.value = LiveChatResponse(assistantMessage.id, ChatResponseDetails())
             if (imageLookup?.imagesOnly == true && links.isEmpty()) {
-                val initial = searchDisplayImages(imageLookup, searchKey, rawHistory, userMessage.id)
+                val initial = searchDisplayImages(imageLookup, searchKey, rawHistory, userMessage.id, inspectionQuestion)
                 val main = state.model
                 val imageModel = main?.let { if (it.hasVisionCapability()) it else configuredVisionModel(it, state) }
                 val imageProvider = imageModel?.let { model ->
                     if (model.id == main?.id) state.provider else state.availableProviders.firstOrNull { it.id == model.providerId }
                 }
                 if (initial.images.isNotEmpty()) {
-                    if (imageModel?.hasVisionCapability() == true && imageProvider != null) {
+                    if (!initial.handledVisualAnalysis && initial.images.any { it.caption == null } &&
+                        imageModel?.hasVisionCapability() == true && imageProvider != null
+                    ) {
                         val described = describeWebImages(initial.images, content, imageModel, imageProvider, limit = 2)
                         updateLiveDetails { it.copy(webImages = described) }
                     }
@@ -192,14 +197,16 @@ internal class DirectTurnExecutor(
                     updateLiveDetails { it.finishPageFetch(result) }
                 }
             }
-            val imageSearch = imageLookup?.let { prefetchedImages ?: searchDisplayImages(it, searchKey, rawHistory, userMessage.id) }
+            val imageSearch = imageLookup?.let {
+                prefetchedImages ?: searchDisplayImages(it, searchKey, rawHistory, userMessage.id, inspectionQuestion)
+            }
             if (imageSearch != null) displayImages = imageSearch.images
             val imageModel = if (mainModel.hasVisionCapability()) mainModel else visionModel
             val imageProvider = if (mainModel.hasVisionCapability()) mainProvider else visionProvider
-            if (displayImages.isNotEmpty() && preparation?.inspectImages == true &&
+            if (displayImages.isNotEmpty() && imageSearch?.handledVisualAnalysis != true && inspectionQuestion != null &&
                 imageModel?.hasVisionCapability() == true && imageProvider != null
             ) {
-                displayImages = describeWebImages(displayImages, content, imageModel, imageProvider)
+                displayImages = describeWebImages(displayImages, inspectionQuestion, imageModel, imageProvider)
             }
             updateLiveDetails { it.copy(webImages = displayImages, imageComparison = preparation?.compareImages == true) }
             ensureActive()
@@ -210,7 +217,7 @@ internal class DirectTurnExecutor(
                     var found: ImageDisplaySearchResult? = null
                     { query: String ->
                         found ?: if (attempted.add(imageQueryKey(query))) {
-                            searchDisplayImages(query, searchKey, imageLookup.count).also {
+                            searchDisplayImages(query, searchKey, imageLookup.count, inspectionQuestion).also {
                                 if (it.images.isNotEmpty()) found = it
                             }
                         } else ImageDisplaySearchResult(query = query, notice = "这个搜索词本轮已试过，请改用同一主体的其他名称或解释已有结果。")
@@ -577,7 +584,10 @@ internal class DirectTurnExecutor(
         updateLiveDetails { it.failActiveCreation(error) }
     }
 
-    private suspend fun searchDisplayImages(lookup: ChatWebImage.Lookup, apiKey: String?, history: List<MessageEntity>, currentUserId: String): ImageDisplaySearchResult {
+    private suspend fun searchDisplayImages(
+        lookup: ChatWebImage.Lookup, apiKey: String?, history: List<MessageEntity>, currentUserId: String,
+        inspectionQuestion: String?
+    ): ImageDisplaySearchResult {
         if (lookup.refersToPreviousSearch) {
             val message = history.lastOrNull {
                 it.role == MessageEntity.ROLE_ASSISTANT && it.status == MessageEntity.STATUS_COMPLETED
@@ -588,7 +598,7 @@ internal class DirectTurnExecutor(
                 currentCoroutineContext().ensureActive()
                 if (images.isNotEmpty()) {
                     updateLiveDetails { it.copy(webImages = images, imageComparison = details.imageComparison) }
-                    return ImageDisplaySearchResult(images = images)
+                    return ImageDisplaySearchResult(images = images, handledVisualAnalysis = inspectionQuestion == null)
                 }
             }
         }
@@ -607,12 +617,13 @@ internal class DirectTurnExecutor(
             currentCoroutineContext().ensureActive()
             null
         } ?: return ImageDisplaySearchResult(notice = "你想看谁或哪个地方的图片？可以直接告诉我名称。")
-        return searchDisplayImages(query, key, lookup.count)
+        return searchDisplayImages(query, key, lookup.count, inspectionQuestion)
     }
 
     private fun imageQueryKey(text: String): String = text.trim().replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
 
     private suspend fun searchDisplayImages(query: String, key: String, count: Int,
+                                            inspectionQuestion: String? = null,
                                             profile: ChatWidget.Profile? = null): ImageDisplaySearchResult {
         currentCoroutineContext().ensureActive()
         VerifiedPortraits.forImageQuery(appContext, query)?.let { return loadVerifiedPortrait(it, query, profile) }
@@ -623,16 +634,23 @@ internal class DirectTurnExecutor(
             val candidates = searchImages(query, key)
             val matched = profile?.let { candidates.filter(it::identifiesPortrait) } ?: candidates
             progress.status.value = "正在检查图片能否加载…"
-            val images = checkedDisplayImages(matched, count, profile)
+            val usesSearchSelection = profile == null && query.isNotEmpty()
+            val (images, didLoadImage) = if (usesSearchSelection) {
+                selectSearchImages(matched, count, query, inspectionQuestion)
+            } else {
+                val displayable = checkedDisplayImages(matched, count, profile)
+                displayable to displayable.isNotEmpty()
+            }
             currentCoroutineContext().ensureActive()
             val error = when {
                 images.isNotEmpty() -> null
                 candidates.isEmpty() -> "没有搜到图片候选。"
                 matched.isEmpty() -> "搜到了候选，但图片名称无法确认是这位人物。"
-                else -> "相关候选图片暂时无法加载。"
+                !didLoadImage -> "相关候选图片暂时无法加载。"
+                else -> "视觉校验未找到与搜索词相关的图片。"
             }
             updateLiveDetails { it.finishImageSearch(images, error, id) }
-            ImageDisplaySearchResult(images, query, candidates.size, error)
+            ImageDisplaySearchResult(images, query, candidates.size, error, handledVisualAnalysis = usesSearchSelection)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -716,6 +734,65 @@ internal class DirectTurnExecutor(
         val displayable = GalleryImageLoader.displayable(images.distinctBy { it.url }, count)
         currentCoroutineContext().ensureActive()
         return displayable.map { it.copy(portraitFor = profile?.title ?: it.portraitFor) }
+    }
+
+    private suspend fun selectSearchImages(
+        candidates: List<ChatWebImage>, count: Int, query: String, inspectionQuestion: String?
+    ): Pair<List<ChatWebImage>, Boolean> {
+        val mainModel = state.model
+        val visionModel = mainModel?.let {
+            if (it.hasVisionCapability()) it else configuredVisionModel(it, state)
+        }
+        val visionProvider = visionModel?.let { model ->
+            if (model.id == mainModel?.id) state.provider else state.availableProviders.firstOrNull { it.id == model.providerId }
+        }
+        val prompt = ChatWebImage.searchVerificationPrompt(query, inspectionQuestion)
+        val maximumOutputTokens = if (inspectionQuestion == null) 160 else 384
+        val selected = mutableListOf<ChatWebImage>()
+        val unverified = mutableListOf<ChatWebImage>()
+        var didLoadImage = false
+        for (image in candidates.distinctBy { it.url }.take(ChatWebImage.LIMIT)) {
+            currentCoroutineContext().ensureActive()
+            val bytes = loadSearchPreview(image) ?: continue
+            didLoadImage = true
+            val selectedImage = if (visionModel?.hasVisionCapability() == true && visionProvider != null) {
+                progress.status.value = "正在核对图片内容…"
+                val analysis = analyzeSearchPreview(bytes, prompt, visionModel, visionProvider, maximumOutputTokens)
+                currentCoroutineContext().ensureActive()
+                when (analysis?.relevant) {
+                    false -> continue
+                    null -> {
+                        unverified.add(image)
+                        continue
+                    }
+                    true -> {
+                        val summary = analysis.summary.trim().replace(Regex("\\s+"), " ").take(140)
+                        image.copy(observation = summary.takeIf { it.isNotEmpty() } ?: image.observation)
+                    }
+                }
+            } else {
+                image
+            }
+            selected.add(selectedImage)
+            if (selected.size == count) break
+        }
+        return (selected + unverified.take(count - selected.size)) to didLoadImage
+    }
+
+    private suspend fun analyzeSearchPreview(
+        bytes: ByteArray, prompt: String, model: ModelProfileEntity, provider: ProviderProfileEntity, maximumOutputTokens: Int
+    ): ImageAnalysis? {
+        val file = File(appContext.cacheDir, "verify-${UUID.randomUUID()}.jpg")
+        return try {
+            withContext(Dispatchers.IO) { file.writeBytes(bytes) }
+            imageUnderstandingPipeline.analyzeWebImage(file, prompt, model, provider, maximumOutputTokens)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+        }
     }
 
     private suspend fun runCreativeAgent(instructions: String, input: String): String =
@@ -861,7 +938,7 @@ internal class DirectTurnExecutor(
                     } ?: continue
                     entry["source"] = image.sourceUrl ?: image.url
                     image.title?.let { entry["title"] = it }
-                    image.observation?.let { entry["observation"] = it }
+                    image.caption?.let { entry["observation"] = it }
                 }
                 is ChatImageReference.Attachment -> {
                     val (message, media) = history.asReversed().firstNotNullOfOrNull { message ->

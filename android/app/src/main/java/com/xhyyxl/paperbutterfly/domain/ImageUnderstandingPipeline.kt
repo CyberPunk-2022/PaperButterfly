@@ -35,10 +35,30 @@ class ImageUnderstandingPipeline(
         val invocation = ImageAnalysisToolInvocation(listOf(image.id), prompt, forceRefresh = false)
         val analysis = imageAnalysisTool.execute(
             invocation, mapOf(image.id to image), model.copy(maximumOutputTokens = 384), provider,
-            apiKeyStore.getApiKey(provider.id)
+            apiKeyStore.getApiKey(provider.id),
+            requiresStructuredResponse = true
         )[image.id]
         return analysis?.summary?.trim()?.replace(Regex("\\s+"), " ")?.take(140)
             ?.takeIf { it.isNotEmpty() && !it.startsWith("视觉模型未返回可用描述") }
+    }
+
+    /** 以调用方指定的 prompt 分析图片，返回完整 ImageAnalysis（含 relevant 字段）。用于搜图视觉校验。 */
+    internal suspend fun analyzeWebImage(
+        file: File,
+        prompt: String,
+        model: ModelProfileEntity,
+        provider: ProviderProfileEntity,
+        maximumOutputTokens: Int
+    ): ImageAnalysis? {
+        val image = PersistedMessageImageAttachment(fileURL = file.absolutePath)
+        val invocation = ImageAnalysisToolInvocation(listOf(image.id), prompt, forceRefresh = false)
+        return imageAnalysisTool.execute(
+            invocation, mapOf(image.id to image), model.copy(maximumOutputTokens = maximumOutputTokens), provider,
+            apiKeyStore.getApiKey(provider.id),
+            systemInstruction = ImageAnalysisTool.SEARCH_VERIFICATION_SYSTEM_INSTRUCTION,
+            requiresStructuredResponse = true,
+            disableThinking = true
+        )[image.id]
     }
 
     suspend fun prepareMessages(

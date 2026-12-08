@@ -144,6 +144,36 @@ iOS 模拟器 7 项及 Android JVM 104 项测试通过，Android 调试包构建
 
 Swift 核心 71 项、iOS 模拟器 8 项、Android JVM 105 项、Android 14 模拟器 5 项均通过，Android 调试包构建成功。
 
+## 搜图的图注与加载失败提示
+
+2026-12-08，基于 `84a6f8f` 和本地搜图视觉校验改动。两端记录下载解码结果和视觉筛选结果。可展示的网图会保留，补图注响应截断时省略图注。旧图库反序列化后，原始 JSON 文本也会被从图注和图片引用中省略。
+
+- iOS 27 模拟器从发送入口回归。候选地址返回 HTTP 403 时，搜索活动和发给主 Agent 的请求均包含加载失败提示。两次视觉响应都截断时，重新读取的助手消息仍有一张图片，图注为空。补图注返回有效 JSON 时，保存对应描述。[iOS 聊天回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift)
+- Android 14 模拟器从发送入口提供一条无法加载的候选，核对主 Agent 请求和 Room 中的搜索活动。JVM 通过图注管线验证截断响应和可解析响应。[Android 发送入口](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt) · [Android 图注管线](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/ImageUnderstandingPipelineTest.kt)
+
+Swift Core 83 项、iOS 聊天模拟器 29 项、Android JVM 124 项及 Android 模拟器定向回归 1 项通过，Android 调试包构建成功。失败用例使用受控响应。真实视觉服务与实体设备覆盖待验证。
+
+## 搜图提前停止与复用图注
+
+2026-12-08，在 `84a6f8f` 及本地视觉筛选改动上验证。两端从聊天发送入口运行同组候选，用已保存的图库校验选图顺序和图注，并计数发给视觉模型的请求。
+
+| 请求场景 | 每端观察结果 |
+| --- | --- |
+| 找一张，首张确认相关 | 加载第 1 张，发 1 次视觉请求，保存第 1 张 |
+| 首张不相关，次张确认相关 | 加载前 2 张，发 2 次视觉请求，保存第 2 张 |
+| 首张加载失败，次张确认相关 | 尝试加载前 2 张，只给第 2 张发 1 次视觉请求 |
+| 首张无法确认，次张确认相关 | 保存确认相关的第 2 张 |
+| 首张响应截断，次张不相关 | 保留第 1 张，图注为空，两张各发 1 次请求 |
+| 找两张并比较色彩 | 发 2 次视觉请求，均含原问题，主模型收到已有图注，第三张未加载 |
+
+iOS 用受控 HTTP 响应验证下载和解码。Android 用受控预览结果及模型响应验证从发送到 Room 读回的链路。Swift Core 83 项、iOS 聊天模拟器 29 项、Android JVM 124 项及 Android 14 模拟器发送入口 4 项通过。[iOS 回归](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt)
+
+## 博查与 DeepSeek Flash 真实搜图联调
+
+2026-12-08，iOS 27 和 Android 14 模拟器由聊天发送入口各请求一张埃菲尔铁塔照片。博查在两端各返回 5 个候选。客户端下载并解码图片，发送实际图片给 `deepseek-flash`，随后读回已保存的图库与图注。测试通过本机转发向真实供应商鉴权，使用 Mac 登录钥匙串中的 `bocha` 与 `deepseek` 凭据。
+
+初测时 DeepSeek 的默认思考占用了单张校验的输出额度，产生了达到 160 token 上限的截断响应。iOS 检查 2 张、Android 检查 3 张后才取得完整的相关性结果。仅关闭直连 DeepSeek 搜图校验的思考后，两端在首张可加载候选得到完整 JSON 并停止请求。二次联调均解码出 480 × 720 的夜景照片，iOS 视觉请求使用 30 个输出 token，Android 使用 32 个。iOS 聊天模拟器 29 项、Android JVM 124 项及请求计数的 Android 定向回归通过。真实服务结果覆盖该单图场景，实体设备覆盖待验证。
+
 ## 博查配置迁移
 
 2026-12-01。iOS 和 Android 使用相同的 v2 可选字段 `bocha.apiKey`。配置协议测试覆盖博查独立迁移、空值校验与旧 v2 文件。设备测试通过实际钥匙串和加密存储写入并重读，再导入缺少该字段的 v1 文件，确认博查凭据仍可导出。使用测试值验证存储，不请求博查。[iOS 存储测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [Android 存储测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/BochaConfigStorageTest.kt)

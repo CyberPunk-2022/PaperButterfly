@@ -95,7 +95,7 @@ public struct ChatTurnContext: Sendable {
                 let link = image.sourceURL ?? image.url
                 var result = ["id": String(index + 1), "title": image.title ?? "", "origin": imageOrigin.rawValue,
                               "source": link.absoluteString.utf8.count <= 600 ? link.absoluteString : link.host ?? ""]
-                if let observation = image.observation { result["observation"] = observation }
+                if let observation = image.caption { result["observation"] = observation }
                 return result
             }
             let encoder = JSONEncoder()
