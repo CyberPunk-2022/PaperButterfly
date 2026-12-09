@@ -605,6 +605,16 @@ Swift 核心 83 项、iOS 聊天执行 21 项、Android 本地 115 项及仪器 
 
 共享 JavaScript 回归 25 项、TypeScript 类型检查、iOS Release 模拟器测试 22 项、Android Debug 仪器测试 9 项和 Android Release 构建通过。覆盖流式卡片首次登记、后续正文续写时保留首次时间、长表格按组入场和两端内嵌视图交互。动画帧来自固定程序，本轮未运行真实模型、未覆盖实体设备刷入或长回复上翻手势的真机验收。[iOS 卡片显示](../../PaperButterfly/Features/GenerativeUI/OpenUICard.swift) · [Android 入场动画](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/openui/OpenUIEntrance.kt) · [共享顺序与回归](../../GenerativeUI/native/runtime.test.mjs)
 
+### 原生图表绘制和明细逐行入场
+
+2026-12-09。在 iPhone 17（iOS 27.0）和 Android 14 arm64 模拟器使用同一组柱状图和折线图夹具。iOS 记录两个绘图区及十行明细各自的入场阶段和布局位置。Android 按帧读取正文可访问节点，核对四个咖啡品类和六个月价按序逐个出现，并重新挂载历史卡片，确认明细立即显示。双端截图确认相同的行顺序和数值，坐标轴与图例沿用各自的原生渲染。共享运行时 30 项测试、TypeScript 检查和双端 Debug 构建通过。[iOS 验证](../../PaperButterflyTests/OpenUISurfaceInteractionTests.swift) · [Android 验证](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+### 结构与数据分阶段呈现
+
+2026-12-09。共享计划为标题、分批正文、表头、完整表格行、列表标题与说明、横向排行和原生图表安排呈现顺序。JavaScript 31 项及 TypeScript 检查通过。iOS 模拟器 34 项验证断句、卡片后的正文边界和原生图表位置。Android 模拟器 17 项从实际聊天与组件节点验证标题整块出现、表格行与横条按序入场、正文按批追加，以及后续卡片和来源的呈现顺序。
+
+从 iPhone 模拟器聊天入口以中英文分别发送咖啡销量和黄金月均价问题。咖啡销量来自问题中的示例数字。黄金由 DeepSeek 原生联网搜索，落库的中英文回复均记录查证活动与来源，六个月价与世界银行 9 月和 12 月刊一致。录屏每段为 402 × 874，按模拟器整屏等比缩放，保留查证记录、图表和回复末尾的来源。实体设备未纳入本轮验证。[中文实录](../reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_2026-12-09.gif) · [英文实录](../reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_EN_2026-12-09.gif)
+
 
 ## 卡片回弹与列表粗体
 

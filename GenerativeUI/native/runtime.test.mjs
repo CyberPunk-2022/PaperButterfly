@@ -1,4 +1,4 @@
-import { names } from "./catalog.mjs";
+import { addMobileChartLayout, names } from "./catalog.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -183,6 +183,7 @@ test("every parameter advertised in the app prompt has a runnable example", asyn
     schema,
     components: Object.assign({}, ...specs.map((s) => s.components)),
   };
+  addMobileChartLayout(spec);
   const prompt = ["", "-chess", "-coach", "-xiangqi"].flatMap((group) =>
     readFileSync(join(assets, "openui" + group + "-prompt.txt"), "utf8").split(
       "\n",
@@ -203,6 +204,7 @@ test("every parameter advertised in the app prompt has a runnable example", asyn
   for (const { name, program } of [
     ...fixture("native-chat-cases").filter((row) => names.includes(row.name)),
     ...variants,
+    { name: "Ranking Chart", program: 'root = Chart("bar", [{name:"A", value:12}], "name", ["value"], null, null, null, "ranking")' },
   ]) {
     assert.ok(evaluate(program)?.tree, name);
     record(parser.parse(program).root);
@@ -622,7 +624,7 @@ test("the phone's missing-general example and verified double-rook lesson stay d
   assert.ok(prompt.includes("a7a9"));
 });
 
-test("card entrance follows reading order and groups the rows of tables with components", () => {
+test("card entrance follows reading order and reveals each complete table row", () => {
   const rows = '[["一"],[Badge("二")],[2],[3],[4],[5],[6],[7],[8],[9]]';
   const result = evaluate(`root = Col([Col([Title("标题"), Text("摘要")]), Spacer(), Row([Badge("指标一"), Badge("指标二")]), Card([Table(["数值"], ${rows})]), Divider(), Celebration(false), Title("后续章节"), Text("末尾介绍")])`);
   const card = result.tree;
@@ -632,27 +634,57 @@ test("card entrance follows reading order and groups the rows of tables with com
   assert.deepEqual(indicators.props.children.map((node) => node.entranceStep), [2, 3]);
   assert.equal(panel.entranceDecoration, 4);
   assert.equal(panel.props.children[0].entranceHeader, 4);
-  assert.deepEqual(panel.props.children[0].entranceRows, [5, 5, 5, 6, 6, 6, 7, 7, 7, 8]);
-  assert.equal(divider.entranceStep, 8);
-  assert.deepEqual([celebration.entranceStep, nextSection.entranceStep, finalText.entranceStep], [9, 10, 11]);
-  assert.equal(result.entrance.times.length, 12);
+  assert.deepEqual(panel.props.children[0].entranceRows, [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.equal(divider.entranceStep, 14);
+  assert.deepEqual([celebration.entranceStep, nextSection.entranceStep, finalText.entranceStep], [15, 16, 17]);
+  assert.equal(result.entrance.times.length, 18);
   assert.equal(result.entrance.surfaces, 1);
   const table = evaluate(`root = Table(["数值"], ${rows})`).tree;
   assert.equal(table.entranceHeader, 0);
-  assert.deepEqual(table.entranceRows, [1, 1, 1, 2, 2, 2, 3, 3, 3, 4]);
+  assert.deepEqual(table.entranceRows, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
-test("standalone prose and text-only table cells get time to type in reading order", () => {
-  const program = 'root = Col([Card([Title("封面")]),Title("升学表现"),Text("这一段要逐字显示"),Table(["栏目","结果"],[["第一行",123],["第二行","已完成"]]),Badge("继续")])';
+test("whole titles, prose batches and table rows follow the same presentation order", () => {
+  const program = 'root = Col([Card([Title("封面")]),Title("升学表现"),Text("先显示一组词语，稍后继续这一句。"),Table(["栏目","结果"],[["第一行",123],["第二行","已完成"]]),Badge("继续")])';
   const result = evaluate(program);
   const [card, heading, prose, table, badge] = result.tree.props.children;
-  assert.equal(card.props.children[0].entranceTyping, undefined);
-  assert.equal(heading.entranceTyping, true);
-  assert.equal(prose.entranceTyping, true);
-  assert.deepEqual(table.entranceTextOffsets, [[0, 2], [0, 3], [0, 3]]);
+  assert.equal(card.props.children[0].entranceTextBatches, undefined);
+  assert.equal(heading.entranceTextBatches, undefined);
+  assert.equal(prose.entranceTextBatches, 2);
+  assert.equal(table.entranceTextOffsets, undefined);
   assert.deepEqual([table.entranceHeader, ...table.entranceRows], [3, 4, 5]);
-  assert.deepEqual(result.entrance, { times: [0, 115, 230, 410, 525, 665, 805], duration: 1195, surfaces: 0 });
+  assert.deepEqual(result.entrance, { times: [0, 115, 230, 445, 560, 650, 740], duration: 1130, surfaces: 0 });
   assert.equal(badge.entranceStep, 6);
+});
+
+test("list titles, details and ranking rows have distinct stages", () => {
+  const result = evaluate('root = Col([List([ListItem("先读标题","再读说明"), "次项"]), Chart("bar", [{n:"拿铁", a:12, b:10}, {n:"美式", a:8, b:6}], "n", ["a","b"], presentation: "ranking")])');
+  const [list, chart] = result.tree.props.children;
+  assert.deepEqual(list.entranceRows, [0, 2]);
+  assert.equal(list.props.items[0].entranceDetail, 1);
+  assert.equal(chart.entranceStep, 3);
+  assert.deepEqual(chart.entranceRows, [4, 5]);
+  assert.equal(chart.entranceChart, undefined);
+});
+
+test("charts draw before revealing each visible value row in order", () => {
+  const program = 'root = Col([Chart("bar", [{name:"拿铁",value:120},{name:"美式",value:86},{name:"冷萃",value:72},{name:"手冲",value:40}], "name", ["value"]), Badge("下一项")])';
+  const result = evaluate(program);
+  const [chart, badge] = result.tree.props.children;
+  assert.deepEqual(chart.entranceChart, { plotDuration: 320, rowDuration: 180 });
+  assert.equal(chart.entranceStep, 0);
+  assert.deepEqual(chart.entranceRows, [1, 2, 3, 4]);
+  assert.deepEqual(result.entrance.times, [0, 320, 405, 490, 575, 755]);
+  assert.equal(badge.entranceStep, 5);
+
+  const monthly = Array.from({ length: 7 }, (_, i) => `{month:"${i + 1}月",value:${i + 1}}`).join(",");
+  const line = (rows) => evaluate(`root = Chart("line", [${rows}], "month", ["value"])`);
+  const six = line(monthly.slice(0, monthly.lastIndexOf(",{")));
+  assert.deepEqual(six.tree.entranceRows, [1, 2, 3, 4, 5, 6]);
+  assert.equal(six.entrance.duration, 925);
+  const seven = line(monthly);
+  assert.equal(seven.tree.entranceRows, undefined);
+  assert.deepEqual(seven.entrance.times, [0]);
 });
 
 test("presentation can wait for embedded surfaces and the final planned step", () => {
@@ -660,7 +692,7 @@ test("presentation can wait for embedded surfaces and the final planned step", (
   const result = evaluate(program);
   assert.deepEqual(result.entrance, { times: [0, 115, 230], duration: 505, surfaces: 1 });
   assert.equal(result.tree.props.children[1].entranceSurface, 0);
-  assert.deepEqual(evaluate('root = Text("普通文字")').entrance, { times: [0], duration: 80, surfaces: 0 });
+  assert.deepEqual(evaluate('root = Text("普通文字")').entrance, { times: [0], duration: 140, surfaces: 0 });
 });
 
 test("search reads card options and HTML text without indexing the rendering source", () => {

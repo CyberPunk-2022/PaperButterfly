@@ -17,10 +17,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -171,9 +173,13 @@ private fun Item(item: Any?, enabled: Boolean, change: (String, Any?) -> Unit) {
 private fun Node(node: JSONObject, enabled: Boolean, change: (String, Any?) -> Unit) {
     val step = node.entrance("entranceStep")
     val surface = node.getJSONObject("props").has("surfaceGroup")
-    if (step != null && !surface && !node.optBoolean("entranceTyping"))
-        Box(Modifier.openUIReveal(step), propagateMinConstraints = true) { NodeContent(node, enabled, change) }
-    else NodeContent(node, enabled, change)
+    val name = node.getString("name")
+    if (step != null && !surface && name != "Chart" && name != "ListItem" && !node.has("entranceTextBatches")) {
+        val reveal = if (name == "Title" || name == "Caption" || name == "Label")
+            Modifier.openUIReveal(step, style = OpenUIRevealStyle.Fade, duration = 150)
+            else Modifier.openUIReveal(step)
+        Box(reveal, propagateMinConstraints = true) { NodeContent(node, enabled, change) }
+    } else NodeContent(node, enabled, change)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -444,10 +450,7 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                 "sm" -> t.titleSmall
                 else -> t.titleLarge
             }.copy(fontWeight = FontWeight.Bold)
-            OpenUITypingText(
-                text, node.entrance("entranceStep").takeIf { node.optBoolean("entranceTyping") },
-                style, color, markdown = false,
-            )
+            Text(text, style = style, color = color)
         }
         "Caption",
         "Label" ->
@@ -496,12 +499,13 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                 else -> p.optInt("maxLines", Int.MAX_VALUE).coerceAtLeast(1)
             }
             if (parts == null)
-                OpenUITypingText(
+                OpenUIProse(
                     text,
-                    node.entrance("entranceStep").takeIf { node.optBoolean("entranceTyping") },
+                    node.entrance("entranceStep").takeIf { node.has("entranceTextBatches") },
                     style,
                     color = color,
                     maxLines = maxLines,
+                    batches = node.optInt("entranceTextBatches", 1),
                 )
             else
                 InlineFlow(maxLines) {
@@ -551,8 +555,10 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
             Column {
                 val items = p.optJSONArray("items").items()
                 items.forEachIndexed { i, item ->
-                    val step = node.optJSONArray("entranceRows")?.optInt(i)
-                    Row(Modifier.openUIReveal(step), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val step = node.optJSONArray("entranceRows")?.optInt(i, -1)?.takeIf { it >= 0 }
+                    val structured = (item as? JSONObject)?.optString("name") == "ListItem"
+                    Row(Modifier.openUIReveal(step.takeUnless { structured }, style = OpenUIRevealStyle.Fade, duration = 150),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val meta = (item as? JSONObject)?.optJSONObject("props")
                         val marker = meta?.optString("marker").orEmpty()
                         if (
@@ -560,7 +566,8 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                                 p.optString("marker") != "none" ||
                                 p.optBoolean("timeline")
                         )
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Column(Modifier.openUIReveal(step.takeIf { structured }, style = OpenUIRevealStyle.Fade, duration = 150),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
                                 if (!meta?.optString("markerGlyph").isNullOrEmpty())
                                     Glyph(meta!!.getString("markerGlyph"), 16, colors.primary)
                                 else
@@ -580,14 +587,15 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
             }
         "ListItem" ->
             Column {
-                MarkdownInlineText(p.optString("title"), style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                if (p.has("description")) MarkdownInlineText(p.getString("description"), style = t.bodyMedium)
+                MarkdownInlineText(p.optString("title"), style = t.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.openUIReveal(node.entrance("entranceStep"), style = OpenUIRevealStyle.Fade, duration = 150))
+                if (p.has("description")) MarkdownInlineText(p.getString("description"), style = t.bodyMedium,
+                    modifier = Modifier.openUIReveal(node.entrance("entranceDetail"), style = OpenUIRevealStyle.Fade, duration = 150))
                 content()
             }
         "Table" -> {
             val columns = p.getJSONArray("columns").items()
             val rows = p.getJSONArray("rows").items().filterIsInstance<JSONArray>()
-            val offsets = node.optJSONArray("entranceTextOffsets")
             val count = maxOf(columns.size, rows.maxOfOrNull { it.length() } ?: 0, 1)
             val spacing = 12.dp
             val minColumnWidth = with(LocalDensity.current) { 88.sp.toDp() }
@@ -604,31 +612,23 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                     Modifier.width(viewport).horizontalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(horizontalArrangement = rowSpacing) {
-                        columns.forEachIndexed { i, label ->
+                    Row(Modifier.openUIReveal(header, style = OpenUIRevealStyle.Fade, duration = 150),
+                        horizontalArrangement = rowSpacing) {
+                        columns.forEach { label ->
                             Box(Modifier.width(width)) {
-                                if (offsets == null) {
-                                    Text(label.toString(), Modifier.openUIReveal(header), style = t.labelLarge)
-                                } else {
-                                    OpenUITypingText(label.toString(), header, t.labelLarge,
-                                        offset = offsets.getJSONArray(0).getInt(i), markdown = false)
-                                }
+                                Text(label.toString(), style = t.labelLarge)
                             }
                         }
                     }
                     rows.forEachIndexed { index, row ->
                         val step = node.optJSONArray("entranceRows")?.optInt(index, -1)?.takeIf { it >= 0 }
-                        Row(horizontalArrangement = rowSpacing) {
+                        Row(Modifier.openUIReveal(step, style = OpenUIRevealStyle.Fade, duration = 150),
+                            horizontalArrangement = rowSpacing) {
                             for (i in 0 until row.length()) {
                                 val cell = row.get(i)
                                 Box(Modifier.width(width), contentAlignment =
                                     if (cell is Number) Alignment.TopEnd else Alignment.TopStart) {
-                                    if (offsets == null) {
-                                        Box(Modifier.openUIReveal(step)) { Item(cell, enabled, change) }
-                                    } else {
-                                        OpenUITypingText(cell.toString(), step, LocalTextStyle.current,
-                                            offset = offsets.getJSONArray(index + 1).getInt(i), markdown = cell is String)
-                                    }
+                                    Item(cell, enabled, change)
                                 }
                             }
                         }
@@ -648,7 +648,7 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                 color,
                 Modifier.semantics { contentDescription = p.optString("name") },
             )
-        "Chart" -> DataChart(p)
+        "Chart" -> if (p.optString("presentation") == "ranking") RankingChart(node, p) else DataChart(node, p)
         "Checkbox" ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
@@ -799,7 +799,62 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
 }
 
 @Composable
-private fun DataChart(p: JSONObject) {
+private fun RankingChart(node: JSONObject, p: JSONObject) {
+    val rows = p.getJSONArray("data").items().filterIsInstance<JSONObject>()
+    val keys = p.getJSONArray("series").items().map { it.toString() }
+    val category = p.getString("x")
+    val maximum = rows.maxOf { row -> keys.maxOf(row::getDouble) }
+    val colors = MaterialTheme.colorScheme
+    val palette = chartColors(colors.surface.luminance() < 0.5f)
+    val elapsed = LocalOpenUIEntrance.current
+    val times = LocalOpenUIEntranceTimes.current
+    val rowSteps = node.optJSONArray("entranceRows")
+    val valueWidth = with(LocalDensity.current) { 54.sp.toDp() }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (keys.size > 1) {
+            Row(
+                Modifier.openUIReveal(node.entrance("entranceStep"), style = OpenUIRevealStyle.Fade, duration = 150),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                keys.forEachIndexed { index, key ->
+                    Text("● $key", color = palette[index], style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+        rows.forEachIndexed { index, row ->
+            val step = rowSteps?.optInt(index, -1)?.takeIf { it >= 0 }
+            val start = step?.let(times::getOrNull)
+            Column(
+                Modifier.openUIReveal(step, style = OpenUIRevealStyle.Row, duration = 150),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(row.getString(category), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                keys.forEachIndexed { series, key ->
+                    val value = row.getDouble(key)
+                    val label = number(value)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.weight(1f).height(7.dp)) {
+                            val t = if (elapsed == null || start == null) 1f
+                                else ((elapsed.value - start - 40) / 210f).coerceIn(0f, 1f)
+                            val growth = 1f - (1f - t) * (1f - t)
+                            val width = if (maximum > 0) size.width * (value / maximum).toFloat() * growth else 0f
+                            drawRoundRect(palette[series], size = Size(width, size.height),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
+                        }
+                        Text(label, Modifier.width(valueWidth).semantics {
+                            if (keys.size > 1) contentDescription = "$key $label"
+                        }, style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum",
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End),
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataChart(node: JSONObject, p: JSONObject) {
     val rows = p.getJSONArray("data").items().filterIsInstance<JSONObject>()
     val keys = p.getJSONArray("series").items().map { it.toString() }
     val x = p.getString("x")
@@ -829,6 +884,13 @@ private fun DataChart(p: JSONObject) {
     val firstX = if (scatter) rows.minOf { it.getDouble(x) } else 0.0
     val lastX = if (scatter) rows.maxOf { it.getDouble(x) } else 0.0
     val shownKeys = if (radial) keys.take(1) else keys
+    val plotStep = node.entrance("entranceStep")
+    val timing = node.optJSONObject("entranceChart")
+    val plotDuration = timing?.optInt("plotDuration", 320) ?: 320
+    val rowDuration = timing?.optInt("rowDuration", 180) ?: 180
+    val rowSteps = node.optJSONArray("entranceRows")
+    val plotStart = plotStep?.let { LocalOpenUIEntranceTimes.current.getOrNull(it) }
+    val elapsed = LocalOpenUIEntrance.current
     fun label(row: JSONObject, key: String): String {
         val value = row.getDouble(key)
         return if (radial && p.optString("format") == "percent")
@@ -836,139 +898,155 @@ private fun DataChart(p: JSONObject) {
         else number(value)
     }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (!radial) Text(number(maxY), style = MaterialTheme.typography.labelSmall)
-        Canvas(
-            Modifier.fillMaxWidth()
-                .height(
-                    if (radial) 180.dp else p.optDouble("height", 180.0).coerceIn(64.0, 600.0).dp
-                )
-                .semantics {
-                    contentDescription =
-                        rows.joinToString("；") { r ->
-                            r.optString(x) +
-                                " " +
-                                shownKeys.joinToString { k -> k + " " + label(r, k) }
-                        }
-                }
+        Column(
+            Modifier.openUIReveal(plotStep, style = OpenUIRevealStyle.Fade, duration = 100),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (radial) {
-                val diameter = min(size.width, size.height) - 4.dp.toPx()
-                val stroke = diameter * .21f
-                val ring = type == "donut"
-                val diameterForArc = if (ring) diameter - stroke else diameter
-                val topLeft =
-                    Offset((size.width - diameterForArc) / 2, (size.height - diameterForArc) / 2)
-                val bounds = Size(diameterForArc, diameterForArc)
-                var start = -90f
-                if (total == 0.0)
-                    drawCircle(
-                        ink.copy(alpha = .25f),
-                        diameter * .4f,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+            if (!radial) Text(number(maxY), style = MaterialTheme.typography.labelSmall)
+            Canvas(
+                Modifier.fillMaxWidth()
+                    .height(
+                        if (radial) 180.dp else p.optDouble("height", 180.0).coerceIn(64.0, 600.0).dp
                     )
-                else
-                    rows.forEachIndexed { i, r ->
-                        val sweep = (max(0.0, r.getDouble(keys.first())) / total * 360).toFloat()
-                        if (sweep > 0)
-                            drawArc(
-                                palette[i % palette.size],
-                                start,
-                                sweep,
-                                !ring,
-                                topLeft,
-                                bounds,
-                                style =
-                                    if (ring) androidx.compose.ui.graphics.drawscope.Stroke(stroke)
-                                    else androidx.compose.ui.graphics.drawscope.Fill,
-                            )
-                        start += sweep
+                    .semantics {
+                        contentDescription =
+                            rows.joinToString("；") { r ->
+                                r.optString(x) +
+                                    " " +
+                                    shownKeys.joinToString { k -> k + " " + label(r, k) }
+                            }
                     }
-            } else {
-                val pad = 4.dp.toPx()
-                fun y(value: Double) =
-                    pad +
-                        (size.height - 2 * pad) *
-                            (1 - (value - minY) / ((maxY - minY).takeIf { it > 0 } ?: 1.0))
-                                .toFloat()
-                val slot = size.width / rows.size
-                fun px(i: Int): Float =
-                    if (!scatter) (i + .5f) * slot
-                    else if (lastX == firstX) size.width / 2
+            ) {
+                if (radial) {
+                    val diameter = min(size.width, size.height) - 4.dp.toPx()
+                    val stroke = diameter * .21f
+                    val ring = type == "donut"
+                    val diameterForArc = if (ring) diameter - stroke else diameter
+                    val topLeft =
+                        Offset((size.width - diameterForArc) / 2, (size.height - diameterForArc) / 2)
+                    val bounds = Size(diameterForArc, diameterForArc)
+                    var start = -90f
+                    if (total == 0.0)
+                        drawCircle(
+                            ink.copy(alpha = .25f),
+                            diameter * .4f,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+                        )
                     else
-                        pad +
-                            (size.width - 2 * pad) *
-                                ((rows[i].getDouble(x) - firstX) / (lastX - firstX)).toFloat()
-                drawLine(ink, Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1.dp.toPx())
-                val positive = DoubleArray(rows.size)
-                val negative = DoubleArray(rows.size)
-                keys.forEachIndexed { k, key ->
-                    val base = ArrayList<Offset>()
-                    val points = ArrayList<Offset>()
-                    rows.forEachIndexed { i, r ->
-                        val v = r.getDouble(key)
-                        val cumulative = if (v >= 0) positive else negative
-                        val low = if (stacked) cumulative[i] else 0.0
-                        if (stacked) cumulative[i] += v
-                        base += Offset(px(i), y(low))
-                        points += Offset(px(i), y(low + v))
-                    }
-                    val tone = palette[k % palette.size]
-                    when (type) {
-                        "scatter" -> points.forEach { drawCircle(tone, 3.dp.toPx(), it) }
-                        "bar" ->
-                            points.forEachIndexed { i, v ->
-                                val width = slot * .76f / (if (stacked) 1 else keys.size)
-                                val left = i * slot + slot * .12f + (if (stacked) 0f else k * width)
-                                drawRect(
-                                    tone,
-                                    Offset(left, min(base[i].y, v.y)),
-                                    Size(width, abs(v.y - base[i].y)),
+                        rows.forEachIndexed { i, r ->
+                            val sweep = (max(0.0, r.getDouble(keys.first())) / total * 360).toFloat()
+                            if (sweep > 0)
+                                drawArc(
+                                    palette[i % palette.size],
+                                    start,
+                                    sweep,
+                                    !ring,
+                                    topLeft,
+                                    bounds,
+                                    style =
+                                        if (ring) androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+                                        else androidx.compose.ui.graphics.drawscope.Fill,
                                 )
+                            start += sweep
+                        }
+                } else {
+                    val progress = if (elapsed == null || plotStart == null) 1f else {
+                        val axisLead = 48
+                        ((elapsed.value - plotStart - axisLead) / (plotDuration - axisLead)).coerceIn(0f, 1f)
+                    }
+                    val pad = 4.dp.toPx()
+                    fun y(value: Double) =
+                        pad +
+                            (size.height - 2 * pad) *
+                                (1 - (value - minY) / ((maxY - minY).takeIf { it > 0 } ?: 1.0))
+                                    .toFloat()
+                    val slot = size.width / rows.size
+                    fun px(i: Int): Float =
+                        if (!scatter) (i + .5f) * slot
+                        else if (lastX == firstX) size.width / 2
+                        else
+                            pad +
+                                (size.width - 2 * pad) *
+                                    ((rows[i].getDouble(x) - firstX) / (lastX - firstX)).toFloat()
+                    val zero = y(0.0)
+                    drawLine(ink, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
+                    val positive = DoubleArray(rows.size)
+                    val negative = DoubleArray(rows.size)
+                    keys.forEachIndexed { k, key ->
+                        val base = ArrayList<Offset>()
+                        val points = ArrayList<Offset>()
+                        rows.forEachIndexed { i, r ->
+                            val v = r.getDouble(key)
+                            val cumulative = if (v >= 0) positive else negative
+                            val low = if (stacked) cumulative[i] else 0.0
+                            if (stacked) cumulative[i] += v
+                            base += Offset(px(i), y(low))
+                            points += Offset(px(i), y(low + v))
+                        }
+                        val tone = palette[k % palette.size]
+                        when (type) {
+                            "scatter" -> points.forEach { drawCircle(tone, 3.dp.toPx(), it) }
+                            "bar" ->
+                                points.forEachIndexed { i, v ->
+                                    val width = slot * .76f / (if (stacked) 1 else keys.size)
+                                    val left = i * slot + slot * .12f + (if (stacked) 0f else k * width)
+                                    val delay = 0.22f * i / max(1, rows.lastIndex)
+                                    val portion = ((progress - delay) / (1f - delay)).coerceIn(0f, 1f)
+                                    val growth = 1f - (1f - portion) * (1f - portion)
+                                    val from = zero + (base[i].y - zero) * growth
+                                    val to = zero + (v.y - zero) * growth
+                                    drawRect(tone, Offset(left, min(from, to)), Size(width, abs(to - from)))
+                                }
+                            else -> clipRect(right = size.width * progress) {
+                                if (type == "area") {
+                                    val path =
+                                        Path().apply {
+                                            moveTo(base.first().x, base.first().y)
+                                            points.forEach { lineTo(it.x, it.y) }
+                                            base.asReversed().forEach { lineTo(it.x, it.y) }
+                                            close()
+                                        }
+                                    drawPath(path, tone.copy(alpha = if (stacked) .4f else .16f))
+                                }
+                                points.zipWithNext().forEach { (a, b) ->
+                                    drawLine(tone, a, b, 2.dp.toPx())
+                                }
+                                if (points.size == 1) drawCircle(tone, 3.dp.toPx(), points.first())
                             }
-                        else -> {
-                            if (type == "area") {
-                                val path =
-                                    Path().apply {
-                                        moveTo(base.first().x, base.first().y)
-                                        points.forEach { lineTo(it.x, it.y) }
-                                        base.asReversed().forEach { lineTo(it.x, it.y) }
-                                        close()
-                                    }
-                                drawPath(path, tone.copy(alpha = if (stacked) .4f else .16f))
-                            }
-                            points.zipWithNext().forEach { (a, b) ->
-                                drawLine(tone, a, b, 2.dp.toPx())
-                            }
-                            if (points.size == 1) drawCircle(tone, 3.dp.toPx(), points.first())
                         }
                     }
                 }
             }
-        }
-        if (!radial) {
-            Row {
-                Text(
-                    if (scatter) number(firstX) else rows.first().optString(x),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                if (rows.size > 1)
+            if (!radial) {
+                Row {
                     Text(
-                        if (scatter) number(lastX) else rows.last().optString(x),
+                        if (scatter) number(firstX) else rows.first().optString(x),
+                        Modifier.weight(1f),
                         style = MaterialTheme.typography.labelSmall,
                     )
-            }
-            keys.forEachIndexed { i, k ->
-                Text(
-                    "● " + k,
-                    color = palette[i % palette.size],
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                    if (rows.size > 1)
+                        Text(
+                            if (scatter) number(lastX) else rows.last().optString(x),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                }
+                keys.forEachIndexed { i, k ->
+                    Text(
+                        "● " + k,
+                        color = palette[i % palette.size],
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
         if (rows.size <= 6 || radial)
             rows.forEachIndexed { i, row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val step = rowSteps?.optInt(i, -1)?.takeIf { it >= 0 }
+                Row(
+                    Modifier.fillMaxWidth().testTag("openui.chart.detail")
+                        .openUIReveal(step, style = OpenUIRevealStyle.Row, duration = rowDuration),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (radial)
                         Text(
                             "●",

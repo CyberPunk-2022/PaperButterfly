@@ -9,6 +9,7 @@ import {
   mainNames,
   chessNames,
   coachNames,
+  addMobileChartLayout,
 } from "./catalog.mjs";
 const out = resolve(process.argv[2]);
 await mkdir(out, { recursive: true });
@@ -44,6 +45,7 @@ const spec = {
     functions: merge("functions"),
   },
 };
+addMobileChartLayout(spec);
 const iconDir = new URL("../../node_modules/lucide-static/", import.meta.url);
 const icons = JSON.parse(await readFile(new URL("font/info.json", iconDir)));
 const glyphs = Object.fromEntries(

@@ -830,7 +830,7 @@ final class ChatTurnExecutionTests: XCTestCase {
         else { XCTFail("卡片入场后应出现末尾正文") }
     }
 
-    func testBufferedMarkdownRevealsByCharacterWithoutExposingFollowingCard() throws {
+    func testBufferedMarkdownExposesOnlyTheRequestedPrefixAndKeepsFollowingCardHidden() throws {
         let first = GenerativeReplyBlock.Surface(surfaceId: "one", messageID: UUID(),
             catalogVersion: GenerativeUICatalog.version, program: "root = Text(\"第一张\")")
         let second = GenerativeReplyBlock.Surface(surfaceId: "two", messageID: UUID(),
@@ -845,6 +845,16 @@ final class ChatTurnExecutionTests: XCTestCase {
         XCTAssertEqual(middle.blocks.last?.payload?.markdown, "👩‍👧接")
         XCTAssertEqual(reply.revealingMarkdown(after: "two", characters: 2)?.blocks.last?.payload?.markdown, "最后")
         XCTAssertEqual(reply.blocks.last?.payload?.markdown, "最后的正文")
+    }
+
+    func testReplyPacingEndsAtReadingBoundaries() {
+        let english = Array("Monthly prices continued to fall.")
+        let englishEnd = ReplyTextPacing.end(in: english, after: 0, target: 12)
+        XCTAssertEqual(String(english.prefix(englishEnd)), "Monthly ")
+        let chinese = Array("👩‍👧黄金走低，随后公布当月价格。")
+        let chineseEnd = ReplyTextPacing.end(in: chinese, after: 0, target: 12)
+        XCTAssertEqual(String(chinese.prefix(chineseEnd)), "👩‍👧黄金走低，")
+        XCTAssertEqual(ReplyTextPacing.end(in: chinese, after: chineseEnd, target: 50), chinese.count)
     }
 
     func testGenerativeDraftInvalidationCancellationAndUnsafeProgramFallback() async throws {

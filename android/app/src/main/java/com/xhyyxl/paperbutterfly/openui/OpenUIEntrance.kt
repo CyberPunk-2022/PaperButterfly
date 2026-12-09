@@ -22,7 +22,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -34,11 +33,13 @@ import kotlin.math.roundToInt
 
 internal const val OPEN_UI_POP_MS = 390
 internal const val OPEN_UI_GROWTH_MS = 160
-private const val OPEN_UI_CHARACTER_MS = 20
+internal const val REPLY_TEXT_INTERVAL_MS = 75L
 internal val LocalOpenUIEntrance = staticCompositionLocalOf<State<Float>?> { null }
 internal val LocalOpenUIEntranceTimes = staticCompositionLocalOf<List<Int>> { emptyList() }
 internal val LocalOpenUISurfaceMeasured = staticCompositionLocalOf<((Int) -> Unit)?> { null }
 internal val LocalOpenUIStageLayout = staticCompositionLocalOf<OpenUIStageLayout?> { null }
+
+internal enum class OpenUIRevealStyle { Pop, Fade, Row }
 
 internal class OpenUIStageLayout {
     var card: LayoutCoordinates? = null
@@ -70,22 +71,36 @@ internal class OpenUIStageLayout {
 }
 
 @Composable
-internal fun Modifier.openUIReveal(step: Int?, tracksBounds: Boolean = true): Modifier {
+internal fun Modifier.openUIReveal(
+    step: Int?,
+    tracksBounds: Boolean = true,
+    style: OpenUIRevealStyle = OpenUIRevealStyle.Pop,
+    duration: Int = OPEN_UI_POP_MS,
+): Modifier {
     val elapsed = LocalOpenUIEntrance.current ?: return this
     if (step == null) return this
     val start = LocalOpenUIEntranceTimes.current.getOrElse(step) { 0 }
     val revealed by remember(elapsed, start) { derivedStateOf { elapsed.value > start } }
     val layer = graphicsLayer {
-        val t = ((elapsed.value - start) / OPEN_UI_POP_MS).coerceIn(0f, 1f)
-        alpha = smooth(t / 0.34f)
-        translationY = 8.dp.toPx() * (1f - smooth(t / 0.62f))
-        scaleX = when {
-            t < 0.46f -> 0.88f + 0.175f * smooth(t / 0.46f)
-            t < 0.75f -> 1.055f - 0.065f * smooth((t - 0.46f) / 0.29f)
-            else -> 0.99f + 0.01f * smooth((t - 0.75f) / 0.25f)
+        val t = ((elapsed.value - start) / duration).coerceIn(0f, 1f)
+        when (style) {
+            OpenUIRevealStyle.Pop -> {
+                alpha = smooth(t / 0.34f)
+                translationY = 8.dp.toPx() * (1f - smooth(t / 0.62f))
+                scaleX = when {
+                    t < 0.46f -> 0.88f + 0.175f * smooth(t / 0.46f)
+                    t < 0.75f -> 1.055f - 0.065f * smooth((t - 0.46f) / 0.29f)
+                    else -> 0.99f + 0.01f * smooth((t - 0.75f) / 0.25f)
+                }
+                scaleY = scaleX
+                transformOrigin = TransformOrigin.Center
+            }
+            OpenUIRevealStyle.Fade -> alpha = t
+            OpenUIRevealStyle.Row -> {
+                alpha = 1f - (1f - t) * (1f - t)
+                translationY = 5.dp.toPx() * (1f - alpha)
+            }
         }
-        scaleY = scaleX
-        transformOrigin = TransformOrigin.Center
     }
     val bounds = if (tracksBounds) trackOpenUIBounds(step) else this
     return bounds.then(layer).then(if (revealed) Modifier else Modifier.clearAndSetSemantics {})
@@ -111,47 +126,80 @@ private fun Modifier.trackOpenUIBounds(step: Int): Modifier {
     return onGloballyPositioned { layout.elements[id] = step to it }
 }
 
+internal fun replyCharacterEnds(text: String): List<Int> {
+    val iterator = BreakIterator.getCharacterInstance()
+    iterator.setText(text)
+    return generateSequence { iterator.next().takeUnless { it == BreakIterator.DONE } }.toList()
+}
+
+internal fun replyTextEnd(text: String, ends: List<Int>, start: Int, target: Int): Int {
+    val limit = target.coerceAtLeast(start + 1).coerceAtMost(ends.size)
+    if (start >= limit || limit == ends.size) return limit
+    fun characterAt(index: Int) = text[ends.getOrElse(index - 1) { 0 }]
+    val pause = (minOf(start + 4, limit) until limit).firstOrNull { characterAt(it) in "，。！？；、,.!?;\n" }
+    if (pause != null) return pause + 1
+    fun inWord(c: Char) = c.code < 128 && (c.isLetterOrDigit() || c == '\'')
+    if (inWord(characterAt(limit - 1)) && inWord(characterAt(limit))) {
+        val space = (maxOf(start + 1, limit - 6) until limit).lastOrNull { characterAt(it).isWhitespace() }
+        if (space != null) return space + 1
+    }
+    return limit
+}
+
 @Composable
-internal fun OpenUITypingText(
+internal fun OpenUIProse(
     text: String,
     step: Int?,
     style: TextStyle,
     color: Color = MaterialTheme.colorScheme.onSurface,
     maxLines: Int = Int.MAX_VALUE,
-    offset: Int = 0,
-    markdown: Boolean = true,
+    batches: Int = 1,
 ) {
     val elapsed = LocalOpenUIEntrance.current
     val start = step?.let { LocalOpenUIEntranceTimes.current.getOrNull(it) }
     val codeBackground = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     if (elapsed != null && step != null && start != null) {
-        val annotated = remember(text, markdown, codeBackground) {
-            if (markdown) buildMarkdownAnnotatedString(text, codeBackground) else AnnotatedString(text)
+        val annotated = remember(text, codeBackground) {
+            buildMarkdownAnnotatedString(text, codeBackground)
         }
         val ends = remember(annotated.text) {
-            val iterator = BreakIterator.getCharacterInstance()
-            iterator.setText(annotated.text)
-            generateSequence { iterator.next().takeUnless { it == BreakIterator.DONE } }.toList()
+            replyCharacterEnds(annotated.text)
         }
-        val visible by remember(elapsed, start, offset, ends) {
-            derivedStateOf { ((elapsed.value - start) / OPEN_UI_CHARACTER_MS).toInt().minus(offset).coerceIn(0, ends.size) }
+        val boundaries = remember(annotated.text, ends, batches) {
+            List(batches + 1) { batch ->
+                when (batch) {
+                    0 -> 0
+                    batches -> annotated.length
+                    else -> {
+                        val target = ends.size * batch / batches
+                        val index = replyTextEnd(annotated.text, ends, maxOf(0, target - 7), target)
+                        ends.getOrElse(index - 1) { 0 }
+                    }
+                }
+            }
         }
-        if (visible < ends.size) {
-            val end = ends.getOrNull(visible - 1) ?: 0
+        val age = elapsed.value - start
+        val batch = ((age / REPLY_TEXT_INTERVAL_MS).toInt() + 1).coerceIn(1, batches)
+        val opacity = if (age < 0) 0f else ((age - (batch - 1) * REPLY_TEXT_INTERVAL_MS) / 70f).coerceIn(0f, 1f)
+        val end = boundaries[batch]
+        if (end < annotated.length || opacity < 1f) {
             val masked = buildAnnotatedString {
                 append(annotated)
+                if (opacity < 1f) addStyle(
+                    SpanStyle(color = color.copy(alpha = color.alpha * opacity), background = Color.Transparent),
+                    minOf(boundaries[batch - 1], end), end,
+                )
                 addStyle(SpanStyle(color = Color.Transparent, background = Color.Transparent), end, annotated.length)
             }
             Text(masked, color = color, style = style, maxLines = maxLines,
                 modifier = Modifier.trackOpenUIBounds(step).clearAndSetSemantics {
-                    if (end > 0) this.text = annotated.subSequence(0, end)
+                    if (age >= 0 && end > 0) this.text = annotated.subSequence(0, end)
                 })
             return
         }
     }
     val modifier = if (elapsed != null && step != null) Modifier.trackOpenUIBounds(step) else Modifier
-    if (markdown) MarkdownInlineText(text, style, modifier, color, maxLines)
-    else Text(text, color = color, style = style, maxLines = maxLines, modifier = modifier)
+    MarkdownInlineText(text, style, modifier, color, maxLines)
 }
 
 private fun smooth(value: Float): Float {

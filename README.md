@@ -1,67 +1,69 @@
 <p align="center">
-  <img src="Tools/PaperButterflyIcon.svg" width="96" height="96" alt="纸蝴蝶应用图标">
+  <img src="Tools/PaperButterflyIcon.svg" width="96" height="96" alt="PaperButterfly app icon">
 </p>
 
-# 纸蝴蝶 · PaperButterfly
+# PaperButterfly
 
-**接自己的模型 API。在普通聊天里操作图表和表单，也能创建有专属设定和模型的角色。**
+**Bring your own model API. Get interactive charts and forms in regular chats, or create characters with their own stories and models.**
 
-[下载 Android APK](https://github.com/CyberPunk-2022/PaperButterfly/releases/latest) · [iOS 从源码构建](#从源码构建) · [English](README.en.md)
+[Download Android APK](https://github.com/CyberPunk-2022/PaperButterfly/releases/latest) · [Build for iOS](#build-from-source) · [简体中文](README.zh-CN.md)
 
-- **生成式界面**：普通聊天可以把回答变成图表和表单。表单提交后，填写的值回到对话，模型可以接着回答。这项功能可在设置中开启。
-- **自定义角色**：给角色写设定、故事背景和开场白，也能为它单独选模型。角色聊天使用 Markdown。
-- **自带 API**：可接 OpenAI 或 Anthropic 格式的服务，无需部署纸蝴蝶服务端。可用模型、内容规则和费用由接入的服务决定。
+- **Generative UI:** Turn replies into interactive charts and forms in regular chats. Submit a form to send its values back to the conversation. Enable this feature in Settings.
+- **Custom characters:** Set a persona, story background, opening line, and model for each character. Character chats use Markdown.
+- **Bring your own API:** Connect a service that uses the OpenAI or Anthropic API format. No PaperButterfly server to deploy. Model access, content rules, and pricing depend on your provider.
 
 <p align="center">
-  <img src="docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp" width="760" alt="纸蝴蝶在 iOS 和 Android 对话中展示带趋势图、标签与表格的分析回答">
+  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_EN_2026-12-09.gif" width="704" alt="Two full-screen iPhone recordings, with coffee sales and a horizontal ranking on the left and gold price research, chart, and sources on the right">
 </p>
 
-iOS 和 Android 上的生成式分析示例。
+Both full-screen iPhone recordings show English prompts and live replies. The coffee demo makes a sales trend and a horizontal ranking from sample figures. The gold demo shows the model's web research, then the chart, monthly prices, and sources. It covers June to November 2026 in US dollars per troy ounce. [World Bank September report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [December report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
 
-## 快速开始
+[Watch the coffee dashboard on its own](docs/reviews/evidence/OPENUI_COFFEE_FESTIVAL_DEMO_EN_2026-12-09.gif) · [Watch the gold chart on its own](docs/reviews/evidence/OPENUI_GOLD_PRICE_DEMO_EN_2026-12-09.gif)
 
-Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) 或 [GitCode 项目发行版](https://gitcode.com/CyberPunk-2022/PaperButterfly) 下载签名 APK。iOS 用户可以[从源码构建](#从源码构建)并安装到设备。iOS 需要 iOS 18 或更新版本，Android 需要 Android 8.0（API 26）或更新版本。
+## Quick start
 
-1. 打开 **设置 → 添加服务商**，选一个预设或使用自定义 Base URL，填写服务商提供的 API Key。
-2. 点 **测试连接并获取模型**，从列表选择聊天模型。服务商未开放模型列表时，可以手动填入模型 ID。
-3. 返回 **对话**，点 **新对话**。一个服务商可保存多个模型，普通会话也可以切换主模型。
+Download the signed Android APK from [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) or the [GitCode project](https://gitcode.com/CyberPunk-2022/PaperButterfly). For iOS, [build from source](#build-from-source) and install the app on a device. The minimum versions are iOS 18 and Android 8.0 (API 26). The app interface currently uses Simplified Chinese. The steps below include the labels to look for.
 
-自定义 Base URL 可选择 OpenAI Chat Completions 或 Anthropic Messages 格式，请按服务商要求选择。内置预设包括 DeepSeek、火山方舟、智谱 GLM、阿里云百炼、百度智能云千帆、OpenAI 和 Anthropic。预设提供接入地址，实际可用模型和调用权限取决于服务商及其账号。自定义地址可用于手机能访问的兼容服务，包括局域网中的服务。[服务商与模型设置](docs/features/F_01_provider-model-settings.md)
+1. Open **Settings → Add provider** (**设置 → 添加服务商**). Choose a preset or enter a custom Base URL, then supply the API key issued by your provider.
+2. Tap **Test connection and fetch models** (**测试连接并获取模型**) and select a chat model. If your provider does not expose a model list, enter the model ID manually.
+3. Go to **Chats** (**对话**) and start a conversation. You can save multiple models under one provider and switch the primary model in a regular chat.
 
-日常聊天配置一个聊天模型即可。使用搜索、看图和创作功能时，可以在设置里继续添加所需服务。
+For custom Base URLs, choose OpenAI Chat Completions or Anthropic Messages to match your provider. Presets are available for DeepSeek, Volcengine Ark, Zhipu GLM, Alibaba Cloud Model Studio (Bailian), Baidu AI Cloud Qianfan, OpenAI, and Anthropic. Presets supply endpoint details. The models and features available depend on your provider and account. Custom endpoints can point to compatible services on your local network if your phone can reach them. [Provider and model settings](docs/features/F_01_provider-model-settings.md)
 
-| 想做什么 | 从哪里开始 |
+One chat model is enough to get started. You can configure additional services as needed.
+
+| What you want to do | Where to start |
 | --- | --- |
-| 和自定义角色聊天 | 打开底栏 **角色**，点右上角 **新增角色**，填写设定和开场白，选择角色的对话模型。 |
-| 查资料、搜图片 | 网页查证可使用已适配的模型原生搜索。在 **设置 → 多步查证** 填入博查 API Key 可使用博查网页搜索和搜图。 |
-| 就一张照片提问 | 在 **模型管理** 标记支持图片的模型。主模型只接收文字时，可在对话里选择视觉辅助模型。 |
-| 生成图片或视频 | 在 **设置 → 创作模型** 分别配置生图和视频的接口、模型及凭证。 |
-| 让回答带图表和控件 | 打开 **设置 → 实验功能 → 生成式界面**，在普通对话中提出比较、分析或练习题。 |
+| Chat with a custom character | Open **Characters** (**角色**) in the bottom bar and tap **Add character** (**新增角色**) in the top right. Set the persona and opening line, then pick a chat model. |
+| Research the web or find images | Use a supported model's native search for web research. Enter a Bocha API key in **Settings → Multi-step research** (**设置 → 多步查证**) to use Bocha web and image search. |
+| Ask about a photo | Mark an image-capable model in **Model management** (**模型管理**). If your primary model takes text inputs, select a vision assistant in the conversation. |
+| Generate images or video | Configure separate endpoints, models, and credentials in **Settings → Media generation models** (**设置 → 创作模型**). |
+| Get interactive answers | Turn on **Settings → Experimental features → Generative UI** (**设置 → 实验功能 → 生成式界面**) and ask for a comparison, analysis, or exercise in a regular chat. |
 
-**第一次试生成式界面：** 开启 **设置 → 实验功能 → 生成式界面**，在普通对话发一句：「不用联网。用柱状图比较甲店 44 元、乙店 23 元，再用一句话说相差多少。」
+**Try a chart:** Enable **Settings → Experimental features → Generative UI** (**设置 → 实验功能 → 生成式界面**) and send this in a regular chat: “Without using the web, compare Store A at 44 yuan and Store B at 23 yuan in a bar chart. Then tell me the difference in one sentence.”
 
-## 主要功能
+## Features
 
-| 能力 | 在纸蝴蝶里可以做什么 |
+| Capability | What you can do |
 | --- | --- |
-| **对话与历史** | 流式阅读回复，停止或重试生成，复制内容，把对话回溯到较早的消息。会话与消息保存在设备上。 [会话](docs/features/F_03_conversations-rewind.md) · [流式回复与上下文](docs/features/F_04_streaming-context.md) |
-| **自定义角色** | 为角色设置头像、聊天背景和专用模型，在聊天右上角继续编辑。长按角色已完成的回复可改写，删除角色时会一并清理其本地聊天。 [角色对话](docs/features/F_14_character-chat.md) |
-| **搜索与来源** | 搜网页、阅读指定链接并追问原文。回复可展示引用与检索详情。搜图结果按界面顺序保存，可以接着问「第六张有什么特点」。 [网页查证](docs/features/F_05_web-research.md) · [图片图库](docs/features/F_06_image-gallery.md) |
-| **视觉与创作** | 拍照或选图后提问，生成图片、指定参考图或生成视频。已保存厂商任务 ID 的视频可在重开会话后继续查询。 [视觉理解](docs/features/F_07_visual-input.md) · [图片生成](docs/features/F_08_image-generation.md) · [视频生成](docs/features/F_09_video-generation.md) |
-| **互动回答** | 阅读 Markdown、代码与表格，按需开启 OpenUI 图表、表单和互动棋盘。在对话中练习中国象棋局面、逐着复盘和悔棋。 [生成式界面](docs/features/F_10_message-cards.md) · [中国象棋](docs/features/F_12_xiangqi.md) |
-| **配置迁移** | 在 iOS 与 Android 之间导入或导出 API 配置，包括服务商、模型和可选的工具配置。 [配置导入与导出](docs/features/F_02_config-transfer.md) |
+| **Chat and history** | Read streaming replies, stop or retry generation, copy content, and rewind a conversation to an earlier message. Chats and messages are stored on the device. [Conversations](docs/features/F_03_conversations-rewind.md) · [Streaming and context](docs/features/F_04_streaming-context.md) |
+| **Custom characters** | Give each character a portrait, chat background, and its own model. Open the editor from the top right of the chat. Long-press a completed reply to edit it, or delete a character and its local chat history from the editor. [Character chats](docs/features/F_14_character-chat.md) |
+| **Search and sources** | Search the web, read a linked page, and ask follow-up questions about a source. Replies can show citations and search details. Image results retain their display order so a follow-up like “What stands out about the sixth image?” can refer to the right result. [Web research](docs/features/F_05_web-research.md) · [Image gallery](docs/features/F_06_image-gallery.md) |
+| **Vision and media generation** | Ask about a photo or attachment, generate an image with an optional reference, or generate a video. Reopen a conversation to check a video job whose provider task ID was saved. [Vision](docs/features/F_07_visual-input.md) · [Image generation](docs/features/F_08_image-generation.md) · [Video generation](docs/features/F_09_video-generation.md) |
+| **Interactive answers** | Read Markdown, code, and tables, and enable OpenUI charts, forms, and interactive boards when useful. Practice Xiangqi positions, review moves one at a time, and undo moves in chat. [Generative UI](docs/features/F_10_message-cards.md) · [Xiangqi](docs/features/F_12_xiangqi.md) |
+| **Configuration transfer** | Import or export API configuration between iOS and Android, including providers, models, and optional tool settings. [Configuration transfer](docs/features/F_02_config-transfer.md) |
 
-更多画面见[互动象棋](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp)和[双端启动页](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp)。具体能力的测试、设备和真实服务覆盖见[验证记录](docs/features/VALIDATION.md)。
+The [validation log](docs/features/VALIDATION.md) records test, device, and live-service coverage for individual features. See also [generative analysis on both platforms](docs/reviews/evidence/OPENUI_UPSTREAM_GOLD_2026-12-03.webp), [interactive Xiangqi](docs/reviews/evidence/XIANGQI_DOUBLE_ROOK_IPHONE_2026-12-03.webp), and [launch screens on both platforms](docs/reviews/evidence/LAUNCH_SCREEN_2026-12-04.webp).
 
-## 数据与服务
+## Data and services
 
-- **本机存储。** 会话、消息和角色档案保存在 iOS 的 SwiftData 或 Android 的 Room 中，持久化附件存放在应用私有目录。API Key 存在 iOS 钥匙串或由 Android Keystore 保护的加密存储中。
-- **直连服务。** 本轮需要的文本、图片、链接或生成参数会发给配置的服务，使用范围取决于具体功能。角色设定、故事背景、开场白及选填的行为准则和发展大纲随角色请求发给其对话模型。使用额度、费用和数据处理遵循服务商的规则。再次引用历史网图时，能否读取也取决于原始来源。
-- **配置导出。** 导出仅迁移 API 配置，可能包含明文密钥。请按凭证管理导出内容。 [配置传输范围](docs/features/F_02_config-transfer.md)
+- **On-device storage.** Conversations, messages, and character profiles use SwiftData on iOS and Room on Android. Persisted attachments live in app-private storage. API keys use the iOS Keychain or encrypted storage protected by the Android Keystore.
+- **Direct service connections.** The app sends the text, images, links, or generation parameters needed for a request to the configured services. Character chats send the persona, story background, opening line, and any behavior guidelines or story outline to the selected chat model. Quotas, charges, and data handling are governed by the provider. Referencing a previously found web image can require access to its original source.
+- **Configuration export.** Exports transfer API settings only and may include plaintext keys. Treat exported settings as credentials. [Configuration scope](docs/features/F_02_config-transfer.md)
 
-## 从源码构建
+## Build from source
 
-iOS 和 Android 都用 Node.js 生成随 App 打包的共享 OpenUI 资源。安装 **Node.js 20.19.4 或更新版本**后，在项目根目录安装依赖。
+Both apps use Node.js to generate shared OpenUI assets during the build. Install **Node.js 20.19.4 or later** and run this once at the repository root.
 
 ```bash
 OPENUI_TELEMETRY_DISABLED=1 npm ci
@@ -69,14 +71,14 @@ OPENUI_TELEMETRY_DISABLED=1 npm ci
 
 ### iOS
 
-在 macOS 上准备支持 Swift 6 的完整 Xcode、目标设备或模拟器所需的 iOS 平台，以及 XcodeGen。在项目根目录执行以下命令，然后在 Xcode 中选中 `PaperButterfly` scheme 和目标设备，运行 App。
+On macOS, install full Xcode with Swift 6 support, an iOS platform that matches your target device or simulator, and XcodeGen. Run these commands at the repository root. Select the `PaperButterfly` scheme and a target device in Xcode, then run the app.
 
 ```bash
 xcodegen generate
 open PaperButterfly.xcodeproj
 ```
 
-在命令行构建已安装的 iPhone 17 模拟器目标，也可以换成 Xcode 中已有的设备名称。
+To build from the command line for an installed iPhone 17 simulator, run the command below. You can substitute a simulator available in your Xcode installation.
 
 ```bash
 xcodebuild -project PaperButterfly.xcodeproj \
@@ -85,22 +87,22 @@ xcodebuild -project PaperButterfly.xcodeproj \
   build
 ```
 
-真机和归档使用 Apple Developer Team。可以在本机的 `Configs/LocalSigning.xcconfig` 中填写 `DEVELOPMENT_TEAM = <Team ID>`，以便重新生成工程时读取。归档时在 Xcode 中选中通用 iOS 设备，使用 **Product → Archive**。若命令行当前指向 Command Line Tools，可为构建命令设置 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`。
+Select an Apple Developer team for device builds and archives. You can set `DEVELOPMENT_TEAM = <Team ID>` in the local `Configs/LocalSigning.xcconfig` so project regeneration picks up your team. To archive in Xcode, select a generic iOS device and choose **Product → Archive**. If your command-line tools are selected instead of full Xcode, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` for the command.
 
 ### Android
 
-准备 **JDK 17 或更新版本**，并在 Android SDK Manager 安装 SDK Platform 36、Build Tools 36.0.0、NDK 27.1.12297006 和 CMake 3.22.1。项目的 Gradle Wrapper 固定为 8.14.3。可以用 Android Studio 打开 `android/`，也可以在仓库根目录运行下面的命令。
+Install **JDK 17 or later**. In Android SDK Manager, install SDK Platform 36, Build Tools 36.0.0, NDK 27.1.12297006, and CMake 3.22.1. The project uses the Gradle 8.14.3 Wrapper. Open `android/` in Android Studio or run the following from the repository root.
 
 ```bash
 cd android
 ./gradlew :app:assembleDebug
 ```
 
-调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`。连接启用 USB 调试的设备或启动模拟器后，可以在 `android/` 下运行 `./gradlew :app:installDebug`。
+The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. Connect a device with USB debugging enabled or start an emulator, then run `./gradlew :app:installDebug` from `android/` to install it.
 
-### 测试
+### Tests
 
-在项目根目录运行与本次改动相关的检查。
+Run the checks relevant to your change from the repository root.
 
 ```bash
 npm run typecheck
@@ -109,44 +111,44 @@ swift test --package-path Packages/PaperButterflyCore
 ./android/gradlew -p android :app:testDebugUnitTest
 ```
 
-iOS 应用测试可从 Xcode 的 **Product → Test** 运行。涉及模型、工具调用或历史恢复的改动，请在 PR 中说明单测、构建、设备和真实服务各自覆盖了哪些路径。[设备与真实服务验证](docs/features/VALIDATION.md) · [项目协作说明](AGENTS.md)
+Run iOS app tests in Xcode with **Product → Test**. For changes involving models, tool calls, or history restoration, record which paths you covered with unit tests, builds, device checks, and live services. [Device and live-service validation](docs/features/VALIDATION.md) · [Project collaboration notes](AGENTS.md)
 
-## 架构与目录
+## Architecture and repository layout
 
-一次典型的创作对话可以从「搜六张建筑照片」开始。App 把当时显示的图库顺序写入会话。用户下一轮问「第六张的屋顶有什么特点」时，App 按保存的顺序找到对应图像并调用视觉模型。继续说「只用这张做视频」时，创作步骤可以引用同一素材，并在厂商返回任务 ID 后保存查询凭据。[端内 Agent 与素材生命周期](docs/MOBILE_AGENT_DESIGN.md)
+A conversation might start with “Find six photos of this building.” The phone saves the image results in the order shown. If you then ask about the roof in the sixth photo, the app resolves the selection and sends that image to the vision model. A request to make a video from the same image can reuse that selection. The phone saves the provider's task ID so it can check the job again later. [On-device agent and media lifecycle](docs/MOBILE_AGENT_DESIGN.md)
 
-| 目录 | 职责 |
+| Directory | What lives there |
 | --- | --- |
-| [`PaperButterfly/`](PaperButterfly/) | SwiftUI iOS 客户端，包含聊天、设置、持久化和原生卡片。 |
-| [`android/`](android/) | Kotlin 和 Jetpack Compose Android 客户端。 |
-| [`Packages/PaperButterflyCore/`](Packages/PaperButterflyCore/) | Swift 领域模型、Provider 接口与独立测试。 |
-| [`GenerativeUI/`](GenerativeUI/) | 两端共用的 OpenUI 目录、JavaScriptCore 求值和历史文本解码。 |
-| [`contracts/`](contracts/) | 供两端使用的协议、样例和 OpenUI 组件规格。 |
-| [`docs/features/`](docs/features/) | 按功能维护的行为契约、代码入口、验收与遗留项。 |
+| [`PaperButterfly/`](PaperButterfly/) | The SwiftUI iOS client, including chat, settings, persistence, and native cards. |
+| [`android/`](android/) | The Kotlin and Jetpack Compose Android client. |
+| [`Packages/PaperButterflyCore/`](Packages/PaperButterflyCore/) | Swift domain models, provider interfaces, and standalone tests. |
+| [`GenerativeUI/`](GenerativeUI/) | Shared OpenUI catalogs, JavaScriptCore evaluation, and history-to-text decoding. |
+| [`contracts/`](contracts/) | Shared protocols, examples, and OpenUI component specifications. |
+| [`docs/features/`](docs/features/) | Feature behavior, implementation entry points, validation, and open items. |
 
-应用图标的矢量源文件为 [`Tools/PaperButterflyIcon.svg`](Tools/PaperButterflyIcon.svg)。在 macOS 上运行 `swift Tools/generate_app_icon.swift` 可重新生成 iOS 图标位图。
+The app icon source is [`Tools/PaperButterflyIcon.svg`](Tools/PaperButterflyIcon.svg). On macOS, run `swift Tools/generate_app_icon.swift` to regenerate the iOS icon bitmaps.
 
-## 发布计划
+## Release plans
 
-Android 在 **GitHub Releases 和 GitCode Releases** 分发同一份签名 APK 和更新说明。App 已接入两仓的更新检查和下载。用户也可以打开「设置 → 应用版本 → 检查更新」，在 Android 系统界面确认安装。 [Android 更新与发版附件](docs/features/F_15_android-app-updates.md)
+Android releases use **GitHub Releases and GitCode Releases**, with the same signed APK and release notes on both platforms. The app checks both repositories and can download a newer APK for confirmation in the Android installer. To check manually, open **Settings → App version → Check for updates** (**设置 → 应用版本 → 检查更新**). [Android updates and release assets](docs/features/F_15_android-app-updates.md)
 
-GitHub Actions 在 PR 和主分支推送时检查 iOS、Android 和 OpenUI。正式标签会构建待签名的 Android APK，维护者在发布 Mac 上签名，再发布到双仓。[CI 与双仓发布步骤](docs/RELEASING.md)
+GitHub Actions checks iOS, Android, and OpenUI on pull requests and pushes to the main branch. A stable tag builds an unsigned APK for the maintainer to sign on the release Mac and deliver to both repositories. [CI and release guide (Chinese)](docs/RELEASING.md)
 
-产品开发优先处理长对话的上下文、搜索图片到继续创作时的素材复用，以及断网或重启后的任务状态。[产品与开发计划](docs/PRODUCT_PLAN.md)
+Product priorities include context handling in long conversations, reusing images between search and creation, and recovering task state after a network interruption or restart. [Product and development plan](docs/PRODUCT_PLAN.md)
 
-## 参与社区
+## Community and contributions
 
-欢迎用中文或英文提交 Issue 和 PR。一个能复现的问题、一个实际使用场景，或一项小的改进，都是参与项目的起点。
+Issues and pull requests are welcome in Chinese or English. A reproducible bug, a real mobile workflow, or a small improvement is a good place to start.
 
-| 你想参与什么 | 怎样贡献 |
+| Ways to contribute | How to get started |
 | --- | --- |
-| **反馈问题** | 在仓库 Issue 中写明 App 版本、iOS 或 Android 版本、设备、复现步骤、预期和实际结果。模型相关问题附上服务商、模型 ID 和经过脱敏的错误。 |
-| **提出功能建议** | 描述你在手机上想完成的任务、现有路径卡在哪里，以及怎样的结果算解决。建议从一个具体对话或操作开始。 |
-| **适配模型、工具或卡片** | 给出接口格式、可复用样例和适用范围。改动共享行为时核对双端入口，并用对应的功能档案记录实现和证据。 |
-| **贡献文档、翻译或无障碍改进** | 欢迎补充不同系统和设备上的构建步骤、配置示例、读屏体验及可复现的验证结果。 |
+| **Report a bug** | Open an issue with the app version, OS version, device, steps to reproduce, and expected and actual behavior. For a model issue, include the provider, model ID, and a redacted error. |
+| **Propose a feature** | Describe what you want to accomplish on your phone, where the current workflow gets stuck, and what a successful outcome looks like. A concrete conversation or action is a good starting point. |
+| **Add a model, tool, or card** | Share the interface format, a reusable example, and the supported use cases. When changing shared behavior, check both clients and record the implementation and validation in the feature record. |
+| **Improve docs, translations, or accessibility** | Build notes from another device or OS, setup examples, screen reader feedback, and reproducible validation results are welcome. |
 
-较大的行为变更可以先开 Issue 对齐场景。提交 PR 或合并请求时，请说明改动、影响平台和验证结果。上传日志或截图前，移除 API Key、私有服务地址和个人会话内容。[贡献与验收约定](AGENTS.md) · [特性档案模板](docs/features/TEMPLATE.md)
+For larger behavior changes, start an issue to agree on the use case. In a pull request or merge request, describe the change, affected platforms, and validation. Remove API keys, private service addresses, and personal conversations from logs and screenshots before sharing. [Collaboration and validation notes](AGENTS.md) · [Feature record template](docs/features/TEMPLATE.md)
 
-## 许可证
+## License
 
-纸蝴蝶的原创代码采用 [MIT 许可证](LICENSE)。第三方代码和资源适用各自的许可。[OpenUI 上游许可](contracts/openui/upstream/LICENSE) · [服务商图标许可](docs/third-party/lobe-icons-LICENSE.txt)
+PaperButterfly's original code is available under the [MIT License](LICENSE). Bundled third-party code and assets are covered by their respective licenses. [Upstream OpenUI license](contracts/openui/upstream/LICENSE) · [Provider icon license](docs/third-party/lobe-icons-LICENSE.txt)

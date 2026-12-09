@@ -2,7 +2,6 @@ package com.xhyyxl.paperbutterfly.ui.chat
 
 import android.animation.ValueAnimator
 import android.content.pm.PackageManager
-import android.icu.text.BreakIterator
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
@@ -149,6 +148,9 @@ import com.xhyyxl.paperbutterfly.domain.asChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.imageAttachments
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.ChatImageGallery
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
+import com.xhyyxl.paperbutterfly.openui.REPLY_TEXT_INTERVAL_MS
+import com.xhyyxl.paperbutterfly.openui.replyCharacterEnds
+import com.xhyyxl.paperbutterfly.openui.replyTextEnd
 import com.xhyyxl.paperbutterfly.data.entity.CharacterProfileEntity
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterAvatar
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterEditor
@@ -245,15 +247,12 @@ fun ChatScreen(
         replayAfter?.let(::trailingProse)
     }
     val replayText = replaySource?.text.orEmpty()
-    val characterEnds = remember(replayText) {
-        val iterator = BreakIterator.getCharacterInstance()
-        iterator.setText(replayText)
-        generateSequence { iterator.next().takeUnless { it == BreakIterator.DONE } }.toList()
-    }
+    val characterEnds = remember(replayText) { replyCharacterEnds(replayText) }
     val playingReplay = replaySource != null
     val activePlayback = replayAfter != null &&
         (replaySource?.waiting != true || proseVisible < characterEnds.size)
-    val latestCharacterCount by rememberUpdatedState(characterEnds.size)
+    val latestCharacterEnds by rememberUpdatedState(characterEnds)
+    val latestReplayText by rememberUpdatedState(replayText)
     val waitingForText by rememberUpdatedState(replaySource?.waiting == true)
     val replayCard = replayAfter
     val activeDisplayBlocks = if (replaySource == null || replayCard == null) activeBlocks else {
@@ -292,12 +291,14 @@ fun ChatScreen(
     }
     LaunchedEffect(replayAfter, activePlayback) {
         while (activePlayback) {
-            if (proseVisible >= latestCharacterCount) {
+            if (proseVisible >= latestCharacterEnds.size) {
                 if (!waitingForText) replayAfter = null
                 break
             }
-            delay(20)
-            withFrameNanos { proseVisible++ }
+            delay(REPLY_TEXT_INTERVAL_MS)
+            withFrameNanos {
+                proseVisible = replyTextEnd(latestReplayText, latestCharacterEnds, proseVisible, proseVisible + 12)
+            }
         }
     }
     LaunchedEffect(lastSentAssistantId) {
@@ -501,6 +502,8 @@ fun ChatScreen(
                                 liveDetails = liveResponse?.takeIf { it.messageId == message.id }?.details,
                                 liveStatus = statusMessage.takeIf { liveResponse?.messageId == message.id },
                                 preparedBlocks = if (message.id == currentAssistant?.id) activeDisplayBlocks else null,
+                                batchLiveProse = message.id == currentAssistant?.id && !presentationSkipped &&
+                                    allowsCardMarkup && OpenUIRuntime.enabled(application) && ValueAnimator.areAnimatorsEnabled(),
                                 pendingCard = pendingCard.takeIf { message.id == currentAssistant?.id },
                                 isRevealingText = playingReplay && message.id == currentAssistant?.id,
                                 visibleSourceCount = revealedSources.takeIf { animateSourcePreview && message.id == currentAssistant?.id },
@@ -508,7 +511,7 @@ fun ChatScreen(
                                 onCardPresented = { card ->
                                     if (!presentationSkipped && message.id == currentAssistant?.id && card !in presentedCards) {
                                         val prose = trailingProse(card)
-                                        if (prose != null && (prose.text.isNotEmpty() || prose.waiting)) {
+                                        if (ValueAnimator.areAnimatorsEnabled() && prose != null && (prose.text.isNotEmpty() || prose.waiting)) {
                                             proseVisible = 0
                                             replayAfter = card
                                         }
@@ -776,6 +779,7 @@ private fun MessageBubble(
     liveDetails: ChatResponseDetails?,
     liveStatus: String?,
     preparedBlocks: List<MarkdownBlock>?,
+    batchLiveProse: Boolean,
     pendingCard: Pair<Int, String>?,
     isRevealingText: Boolean,
     visibleSourceCount: Int?,
@@ -792,13 +796,29 @@ private fun MessageBubble(
     val attachments = remember(message.imageAttachmentsJson) { message.imageAttachments }
     val storedDetails = remember(message.responseDetailsJson) { message.responseDetailsJson.asChatResponseDetails() }
     val details = liveDetails ?: storedDetails
+    val containsCard = preparedBlocks?.any { it is MarkdownBlock.OpenUI } ?: remember(message.text, allowsCardMarkup) {
+        allowsCardMarkup && "openui-lang" in message.text &&
+            MarkdownBlockParser.parse(message.text, widgetsEnabled = true).any { it is MarkdownBlock.OpenUI }
+    }
+    val richReply = !isUser && character == null && (details?.usedWebSearch == true || containsCard)
+    val pacesLead = batchLiveProse && !isUser && message.status == MessageEntity.STATUS_STREAMING &&
+        !containsCard && !isRevealingText
+    var displayedLead by remember(message.id) { mutableStateOf("") }
+    val latestLead by rememberUpdatedState(message.text)
+    LaunchedEffect(pacesLead, message.status) {
+        while (pacesLead) {
+            delay(REPLY_TEXT_INTERVAL_MS)
+            if (displayedLead != latestLead) displayedLead = latestLead
+        }
+        if (message.status == MessageEntity.STATUS_PENDING) displayedLead = ""
+    }
     val canRewrite = character != null && canRewind && message.canRewriteCharacterReply
     var showReplyActions by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(
             start = if (isUser) 48.dp else 0.dp,
-            end = if (isUser) 0.dp else if (character == null) 48.dp else 12.dp
+            end = if (isUser || richReply) 0.dp else if (character == null) 48.dp else 12.dp
         ),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.spacedBy(8.dp)
     ) {
@@ -821,23 +841,25 @@ private fun MessageBubble(
                         true
                     }
                 }
-            } else Modifier,
+            } else if (richReply) Modifier.fillMaxWidth() else Modifier,
             shape = RoundedCornerShape(16.dp),
             color = if (character?.background != null) {
                 (if (isUser) colors.secondaryContainer else colors.surfaceContainerHigh).copy(alpha = 0.94f)
-            } else if (isUser) colors.primary.copy(alpha = 0.16f) else colors.outline.copy(alpha = 0.12f),
+            } else if (isUser) colors.primary.copy(alpha = 0.16f)
+            else if (richReply) Color.Transparent else colors.outline.copy(alpha = 0.12f),
             contentColor = colors.onSurface
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(12.dp)
+                modifier = Modifier.padding(if (richReply) 4.dp else 12.dp)
             ) {
                 if (attachments.isNotEmpty()) {
                     MessageImageGrid(attachments = attachments)
                 }
 
                 if (details != null) {
-                    MessageActivityTimeline(details, liveStatus)
+                    MessageActivityTimeline(details, liveStatus,
+                        showLivePreview = message.text.isEmpty() && liveStatus != null && details.usedWebSearch)
                     details.media.forEach { result ->
                         key(result.id) { CreatedMediaCard(result, message.conversationId, message.id) }
                     }
@@ -854,14 +876,14 @@ private fun MessageBubble(
 
                 when {
                     message.text.isNotEmpty() -> MarkdownMessageText(
-                        markdown = message.text,
+                        markdown = if (pacesLead) displayedLead else message.text,
                         widgetsEnabled = allowsCardMarkup && message.role == MessageEntity.ROLE_ASSISTANT,
                         isStreaming = isRevealingText || message.status == MessageEntity.STATUS_PENDING ||
                             message.status == MessageEntity.STATUS_STREAMING,
                         images = images,
                         comparesImages = comparesImages,
                         onCardSend = onCardSend,
-                        preparedBlocks = preparedBlocks,
+                        preparedBlocks = preparedBlocks.takeUnless { pacesLead },
                         pendingCard = pendingCard,
                         followPendingCard = followPendingCard,
                         onCardPresented = onCardPresented,
@@ -965,9 +987,19 @@ private fun CharacterReplyDialog(initialText: String, onDismiss: () -> Unit, onS
 }
 
 @Composable
-private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: String?) {
+private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: String?, showLivePreview: Boolean) {
     val colors = MaterialTheme.colorScheme
     val activities = details.visibleActivities
+    val staged = showLivePreview && ValueAnimator.areAnimatorsEnabled()
+    var revealedIds by remember { mutableStateOf(emptySet<String>()) }
+    val visible = if (showLivePreview) activities.filter { !staged || it.id in revealedIds }.takeLast(3) else activities
+    LaunchedEffect(staged, activities.map { it.id }) {
+        if (staged) for (activity in activities) {
+            if (activity.id in revealedIds) continue
+            delay(125)
+            revealedIds = revealedIds + activity.id
+        }
+    }
     if (activities.isNotEmpty() || details.usedWebSearch) {
         val timelineColor = colors.onSurfaceVariant.copy(alpha = 0.22f)
         ActivityDisclosure(
@@ -975,7 +1007,8 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
             subtitle = liveStatus ?: details.activitySummary ?: "搜索汇总".takeIf { details.usedWebSearch },
             icon = Icons.AutoMirrored.Filled.List,
             emphasis = colors.onSurfaceVariant,
-            isActive = liveStatus != null
+            isActive = liveStatus != null,
+            openByDefault = showLivePreview,
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -984,8 +1017,17 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
                     drawLine(timelineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
                 }.padding(start = 12.dp)
             ) {
-                for (activity in activities) {
-                    key(activity.id) { MessageActivityRow(activity) }
+                for (activity in visible) {
+                    key(activity.id) {
+                        if (staged) {
+                            var entered by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) { withFrameNanos { entered = true } }
+                            AnimatedVisibility(entered, enter = fadeIn(tween(180)) +
+                                expandVertically(tween(160), expandFrom = Alignment.Top)) {
+                                MessageActivityRow(activity)
+                            }
+                        } else MessageActivityRow(activity)
+                    }
                 }
                 if (activities.isEmpty() && details.usedWebSearch) {
                     Text("搜索汇总", style = MaterialTheme.typography.labelMedium)
@@ -1069,15 +1111,17 @@ private fun ActivityDisclosure(
     icon: ImageVector? = null,
     emphasis: Color = MaterialTheme.colorScheme.onSurface,
     isActive: Boolean = false,
+    openByDefault: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expansionOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val expanded = expansionOverride ?: openByDefault
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
-                .clickable(role = Role.Button) { expanded = !expanded }
+                .clickable(role = Role.Button) { expansionOverride = !expanded }
                 .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
                 .padding(vertical = 2.dp)
                 .heightIn(min = 44.dp)

@@ -14,6 +14,7 @@ const preamble = [
 ].join("\n");
 
 const analysisRule = "询问近期走势或波动时先查证。不要跨口径计算涨跌幅。数据不足时不添加带假设行情的计算器或行情预测。用三至五个简洁区块完成主要回答。同一指标、单位、口径下有至少两个已核实的日期和数值时，按时间顺序用折线图标出指标与单位。只掌握定性证据时，简短交代限制一次，用组件讲清机制和核验方法。区分本轮已核实的原因与一般机制，不能为画图编造行情或来源。";
+const layoutRule = "分析回复可以先在围栏外用一句话给结论，再紧接相关的图或表。短排行可用 Chart(\"bar\", data, categoryKey, valueKeys, presentation: \"ranking\")。时间趋势用折线。图下已有明细时，避免在新表格里重复同样的数据。只在帮助理解时加标签或卡片边框，把来源放在相关结论附近。";
 const profileRule = '已确认身份的人物可用 Title(姓名)、Text(简介)、Table(["人物资料","内容"],行)，有依据时列别名。';
 const nativeLimits = "Only named assignments and catalog components belong in the fence. For repeated cards use named blocks or one @Each. Never define helper functions, JavaScript functions or custom components. Each fenced program must fit in 8192 UTF-8 bytes. Use Title for xl/2xl figures; Text sizes stop at lg. Use at most one @Each per program; use literal rows for fixed data. Keep the page concise, check balanced parentheses and brackets, and keep charts to 64 rows and 4 series. Use only HTTP(S) for @OpenUrl.";
 const xiangqiRule = [
@@ -99,7 +100,7 @@ export function mobilePrompt(library, group, domain) {
     },
     promptOptions: {
       preamble, bindings: true, examples,
-      additionalRules: [...rules.map((r) => mobileRule(r, allowed)).filter(Boolean), analysisRule, profileRule, nativeLimits],
+      additionalRules: [...rules.map((r) => mobileRule(r, allowed)).filter(Boolean), analysisRule, layoutRule, profileRule, nativeLimits],
     },
   });
   // The web host progressively mounts nodes. Native chat reveals a validated, closed fence.

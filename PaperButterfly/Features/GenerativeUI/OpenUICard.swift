@@ -90,7 +90,7 @@ struct OpenUICard: View {
 
   private func playEntrance(times: [Int], start: ContinuousClock.Instant, duration: Int) async {
     let clock = ContinuousClock()
-    let tick = OpenUIEntranceTiming.character
+    let tick = OpenUIEntranceTiming.frame
     var nextStage = entranceStage + 1
     while !Task.isCancelled {
       let delta = start.duration(to: clock.now).components
@@ -144,16 +144,43 @@ extension EnvironmentValues {
 }
 
 extension View {
-  @ViewBuilder func openUIReveal(_ step: Int?, ready: Bool = true, tracksBounds: Bool = true) -> some View {
-    if let step { modifier(OpenUIReveal(step: step, ready: ready, tracksBounds: tracksBounds)) }
+  @ViewBuilder func openUIReveal(_ step: Int?, ready: Bool = true, tracksBounds: Bool = true,
+                                style: OpenUIRevealStyle = .pop, duration: Int = 390) -> some View {
+    if let step {
+      modifier(OpenUIReveal(step: step, ready: ready, tracksBounds: tracksBounds, style: style, duration: duration))
+    }
     else { self }
   }
 }
 
+enum OpenUIRevealStyle {
+  case pop, fade, row
+}
+
 private enum OpenUIEntranceTiming {
-  static let duration = 390
-  static let character = 20
+  static let frame = 20
   static let growth = 160
+}
+
+enum ReplyTextPacing {
+  static let interval = 75
+
+  static func end(in characters: [Character], after start: Int, target: Int) -> Int {
+    let limit = min(characters.count, max(start + 1, target))
+    guard start < limit, limit < characters.count else { return limit }
+    let stops = "，。！？；、,.!?;\n"
+    if let pause = (min(start + 4, limit)..<limit).first(where: { stops.contains(characters[$0]) }) {
+      return pause + 1
+    }
+    func inWord(_ character: Character) -> Bool {
+      character.isASCII && (character.isLetter || character.isNumber || character == "'")
+    }
+    if inWord(characters[limit - 1]), inWord(characters[limit]),
+       let space = (max(start + 1, limit - 6)..<limit).last(where: { characters[$0].isWhitespace }) {
+      return space + 1
+    }
+    return limit
+  }
 }
 
 struct OpenUIEntranceBounds: PreferenceKey {
@@ -178,6 +205,8 @@ private struct OpenUIReveal: ViewModifier {
   let step: Int
   let ready: Bool
   let tracksBounds: Bool
+  let style: OpenUIRevealStyle
+  let duration: Int
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openUIAnimateEntrance) private var animate
   @Environment(\.openUIEntranceElapsed) private var elapsed
@@ -187,13 +216,30 @@ private struct OpenUIReveal: ViewModifier {
     let animating = animate && !reduceMotion
     let start = times.indices.contains(step) ? times[step] : 0
     let progress = animating
-      ? (ready ? min(1, max(0, Double(elapsed - start) / Double(OpenUIEntranceTiming.duration))) : 0)
+      ? (ready ? min(1, max(0, Double(elapsed - start) / Double(duration))) : 0)
       : 1
     content
       .modifier(OpenUITrackBounds(step: step, enabled: tracksBounds))
-      .modifier(OpenUIPop(progress: progress))
+      .modifier(OpenUIEntranceEffect(style: style, progress: progress))
       .allowsHitTesting(progress >= 1)
       .accessibilityHidden(progress == 0)
+  }
+}
+
+private struct OpenUIEntranceEffect: ViewModifier {
+  let style: OpenUIRevealStyle
+  let progress: Double
+
+  func body(content: Content) -> some View {
+    switch style {
+    case .pop:
+      content.modifier(OpenUIPop(progress: progress))
+    case .fade:
+      content.opacity(progress)
+    case .row:
+      let eased = 1 - pow(1 - progress, 2)
+      content.opacity(eased).offset(y: 5 * (1 - eased))
+    }
   }
 }
 
@@ -219,10 +265,10 @@ private struct OpenUITrackBounds: ViewModifier {
   }
 }
 
-private struct OpenUITypingText: View {
+private struct OpenUIProse: View {
   let text: AttributedString
   let step: Int?
-  var offset = 0
+  let batches: Int
   @Environment(\.openUIAnimateEntrance) private var animate
   @Environment(\.openUIEntranceElapsed) private var elapsed
   @Environment(\.openUIEntranceTimes) private var times
@@ -230,22 +276,37 @@ private struct OpenUITypingText: View {
 
   var body: some View {
     if animate, !reduceMotion, let step, times.indices.contains(step) {
-      let count = text.characters.count
-      let tick = OpenUIEntranceTiming.character
-      let shown = min(count, max(0, (elapsed - times[step]) / tick - offset))
-      Text(masked(after: shown))
+      let characters = Array(text.characters)
+      let age = elapsed - times[step]
+      let interval = ReplyTextPacing.interval
+      let batch = max(0, min(batches, age / interval + 1))
+      let previous = boundary(batch - 1, characters)
+      let shown = boundary(batch, characters)
+      let opacity = age < 0 ? 0 : min(1, Double(age - (batch - 1) * interval) / 70)
+      Text(masked(previous: previous, shown: shown, opacity: opacity))
         .accessibilityLabel(String(text.characters.prefix(shown)))
-        .accessibilityHidden(shown == 0)
+        .accessibilityHidden(age < 0 || shown == 0)
         .modifier(OpenUITrackBounds(step: step))
     } else {
       Text(text)
     }
   }
 
-  private func masked(after count: Int) -> AttributedString {
-    if count == text.characters.count { return text }
-    let end = text.characters.index(text.startIndex, offsetBy: count)
+  private func boundary(_ batch: Int, _ characters: [Character]) -> Int {
+    if batch <= 0 { return 0 }
+    if batch >= batches { return characters.count }
+    let target = characters.count * batch / batches
+    return ReplyTextPacing.end(in: characters, after: max(0, target - 7), target: target)
+  }
+
+  private func masked(previous: Int, shown: Int, opacity: Double) -> AttributedString {
+    let start = text.characters.index(text.startIndex, offsetBy: min(previous, shown))
+    let end = text.characters.index(text.startIndex, offsetBy: shown)
     var displayed = text
+    if opacity < 1 {
+      displayed[start..<end].foregroundColor = Color.primary.opacity(opacity)
+      displayed[start..<end].backgroundColor = Color.clear
+    }
     displayed[end...].foregroundColor = Color.clear
     displayed[end...].backgroundColor = Color.clear
     return displayed
@@ -378,10 +439,11 @@ private struct OpenUINode: View {
       ?? AttributedString(string)
   }
   private var textBody: some View {
-    OpenUITypingText(text: inlineAttributes(str("text")),
-                    step: typing ? node["entranceStep"] as? Int : nil)
+    OpenUIProse(text: inlineAttributes(str("text")),
+                step: batches == nil ? nil : node["entranceStep"] as? Int,
+                batches: batches ?? 1)
   }
-  private var typing: Bool { node["entranceTyping"] as? Bool == true }
+  private var batches: Int? { node["entranceTextBatches"] as? Int }
   private var options: [(String, String)] {
     (p["options"] as? [Any] ?? []).compactMap { v in
       if let s = v as? String { return (s, s) }
@@ -415,7 +477,10 @@ private struct OpenUINode: View {
     }
   }
   var body: some View {
-    content.openUIReveal(p["surfaceGroup"] == nil && !typing ? node["entranceStep"] as? Int : nil)
+    let fade = ["Title", "Caption", "Label"].contains(name)
+    content.openUIReveal(name != "Chart" && name != "ListItem" && p["surfaceGroup"] == nil && batches == nil
+                         ? node["entranceStep"] as? Int : nil,
+                         style: fade ? .fade : .pop, duration: fade ? 150 : 390)
   }
 
   private func rowStep(_ index: Int) -> Int? {
@@ -615,7 +680,9 @@ private struct OpenUINode: View {
       let list = p["items"] as? [Any] ?? []
       VStack(alignment: .leading, spacing: 0) {
         ForEach(list.indices, id: \.self) { i in
-          let lp = (list[i] as? [String: Any])?["props"] as? [String: Any]
+          let item = list[i] as? [String: Any]
+          let lp = item?["props"] as? [String: Any]
+          let structured = item?["name"] as? String == "ListItem"
           HStack(alignment: .top, spacing: 8) {
             if str("marker") != "none" || lp?["marker"] != nil || p["timeline"] as? Bool == true {
               VStack(spacing: 2) {
@@ -630,21 +697,26 @@ private struct OpenUINode: View {
                   Rectangle().fill(.secondary.opacity(0.5)).frame(width: 1).frame(minHeight: 12)
                 }
               }.foregroundStyle(.secondary)
+                .openUIReveal(structured ? rowStep(i) : nil, style: .fade, duration: 150)
             }
             child(list[i]).padding(.bottom, 6)
-          }.fixedSize(horizontal: false, vertical: true).openUIReveal(rowStep(i))
+          }.fixedSize(horizontal: false, vertical: true)
+            .openUIReveal(structured ? nil : rowStep(i), style: .fade, duration: 150)
         }
       }
     case "ListItem":
       VStack(alignment: .leading, spacing: 4) {
         inline(str("title")).font(.headline)
-        if !str("description").isEmpty { inline(str("description")).font(.subheadline) }
+          .openUIReveal(node["entranceStep"] as? Int, style: .fade, duration: 150)
+        if !str("description").isEmpty {
+          inline(str("description")).font(.subheadline)
+            .openUIReveal(node["entranceDetail"] as? Int, style: .fade, duration: 150)
+        }
         items(children)
       }
     case "Table":
       let cols = p["columns"] as? [String] ?? []
       let rows = p["rows"] as? [[Any]] ?? []
-      let offsets = node["entranceTextOffsets"] as? [[Int]]
       let count = CGFloat(max(1, max(cols.count, rows.map(\.count).max() ?? 0)))
       let spacing: CGFloat = 12
       let columnWidth = { (available: CGFloat, _: Axis) in
@@ -655,30 +727,18 @@ private struct OpenUINode: View {
           let header = node["entranceHeader"] as? Int
           GridRow {
             ForEach(cols.indices, id: \.self) { i in
-              Group {
-                if let offsets {
-                  OpenUITypingText(text: AttributedString(cols[i]), step: header, offset: offsets[0][i]).bold()
-                } else {
-                  Text(cols[i]).bold().openUIReveal(header)
-                }
-              }
+              Text(cols[i]).bold()
+              .openUIReveal(header, style: .fade, duration: 150)
               .fixedSize(horizontal: false, vertical: true)
               .containerRelativeFrame(.horizontal, alignment: .topLeading, columnWidth)
             }
           }
-          Divider().gridCellUnsizedAxes(.horizontal).openUIReveal(header)
+          Divider().gridCellUnsizedAxes(.horizontal).openUIReveal(header, style: .fade, duration: 150)
           ForEach(rows.indices, id: \.self) { i in
             GridRow {
               ForEach(rows[i].indices, id: \.self) { j in
                 let cell = rows[i][j]
-                Group {
-                  if let offsets {
-                    let string = (cell as? String) ?? (cell as? NSNumber)?.stringValue ?? ""
-                    OpenUITypingText(text: inlineAttributes(string), step: rowStep(i), offset: offsets[i + 1][j])
-                  } else {
-                    child(cell).openUIReveal(rowStep(i))
-                  }
-                }
+                child(cell).openUIReveal(rowStep(i), style: .fade, duration: 150)
                 .monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 .containerRelativeFrame(.horizontal, alignment: cell is NSNumber ? .topTrailing : .topLeading, columnWidth)
               }
@@ -686,7 +746,12 @@ private struct OpenUINode: View {
           }
         }.font(.subheadline)
       }
-    case "Chart": OpenUIChart(props: p)
+    case "Chart" where str("presentation") == "ranking":
+      OpenUIRanking(props: p, legendStep: node["entranceStep"] as? Int,
+                    rowSteps: node["entranceRows"] as? [Int] ?? [])
+    case "Chart": OpenUIChart(props: p, plotStep: node["entranceStep"] as? Int,
+                             rowSteps: node["entranceRows"] as? [Int] ?? [],
+                             timing: node["entranceChart"] as? [String: Int] ?? [:])
     case "Icon":
       Text(verbatim: str("glyph")).font(
         .custom("lucide", size: ["sm": 14, "md": 18, "lg": 24, "xl": 32][str("size", "md")] ?? 18)
@@ -816,8 +881,83 @@ extension View {
   }
 }
 
-private struct OpenUIChart: View {
+private struct OpenUIRanking: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.openUIAnimateEntrance) private var animate
+  @Environment(\.openUIEntranceElapsed) private var elapsed
+  @Environment(\.openUIEntranceTimes) private var times
   let props: [String: Any]
+  let legendStep: Int?
+  let rowSteps: [Int]
+  @ScaledMetric(relativeTo: .footnote) private var valueWidth: CGFloat = 54
+  private let tones: [Color] = [.blue, .orange, .teal, .purple]
+
+  var body: some View {
+    let rows = props["data"] as? [[String: Any]] ?? []
+    let keys = props["series"] as? [String] ?? []
+    let categoryKey = props["x"] as? String ?? ""
+    let maximum = rows.flatMap { row in keys.compactMap { row[$0] as? Double } }.max() ?? 0
+    VStack(alignment: .leading, spacing: 10) {
+      if keys.count > 1 {
+        OpenUIFlow(gap: 8, align: "center", justify: "start") {
+          ForEach(keys.indices, id: \.self) { index in
+            Label(keys[index], systemImage: "circle.fill").foregroundStyle(tones[index % tones.count])
+              .font(.caption)
+          }
+        }.openUIReveal(legendStep, style: .fade, duration: 150)
+      }
+      ForEach(rows.indices, id: \.self) { index in
+        let step = rowSteps.indices.contains(index) ? rowSteps[index] : nil
+        let row = rows[index]
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: String(describing: row[categoryKey] ?? index))
+            .font(.subheadline.weight(.medium))
+          ForEach(keys.indices, id: \.self) { series in
+            let key = keys[series]
+            let value = row[key] as? Double ?? 0
+            HStack(spacing: 8) {
+              GeometryReader { geometry in
+                Capsule().fill(tones[series % tones.count])
+                  .frame(width: maximum > 0 ? geometry.size.width * value / maximum * progress(step) : 0)
+              }
+              .frame(height: 7).accessibilityHidden(true)
+              Text(value.formatted(.number.precision(.fractionLength(0...2))))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                .frame(width: valueWidth, alignment: .trailing)
+                .opacity(min(1, progress(step) * 1.6))
+                .accessibilityLabel(keys.count > 1 ? "\(key) \(value.formatted())" : value.formatted())
+            }.font(.footnote)
+          }
+        }
+        .openUIReveal(step, style: .row, duration: 150)
+      }
+    }
+  }
+
+  private func progress(_ step: Int?) -> Double {
+    guard animate, !reduceMotion, let step, times.indices.contains(step) else { return 1 }
+    let t = max(0, min(1, Double(elapsed - times[step] - 40) / 210))
+    return 1 - (1 - t) * (1 - t)
+  }
+}
+
+private struct OpenUIChart: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.openUIAnimateEntrance) private var animate
+  @Environment(\.openUIEntranceElapsed) private var elapsed
+  @Environment(\.openUIEntranceTimes) private var times
+  let props: [String: Any]
+  let plotStep: Int?
+  let rowSteps: [Int]
+  let timing: [String: Int]
+
+  private var plotProgress: Double {
+    guard animate, !reduceMotion, let plotStep, times.indices.contains(plotStep) else { return 1 }
+    let duration = timing["plotDuration"] ?? 320
+    let axisLead = 48
+    return min(1, max(0, Double(elapsed - times[plotStep] - axisLead) / Double(duration - axisLead)))
+  }
+
   var body: some View {
     let rows = props["data"] as? [[String: Any]] ?? []
     let keys = props["series"] as? [String] ?? []
@@ -827,8 +967,15 @@ private struct OpenUIChart: View {
     let radial = type == "pie" || type == "donut"
     let primaryKey = keys.first ?? ""
     let total = rows.reduce(0.0) { $0 + max(0, $1[primaryKey] as? Double ?? 0) }
+    let progress = plotProgress
+    let sweep = type == "line" || type == "area"
     VStack(alignment: .leading, spacing: 6) {
       Chart {
+        if type == "bar", progress < 1 {
+          let limits = barLimits(rows, keys: keys, stacked: stacked)
+          RuleMark(y: .value("数值", limits.low)).foregroundStyle(Color.clear).accessibilityHidden(true)
+          RuleMark(y: .value("数值", limits.high)).foregroundStyle(Color.clear).accessibilityHidden(true)
+        }
         ForEach(rows.indices, id: \.self) { i in
           ForEach(keys, id: \.self) { k in
             let category = String(describing: rows[i][x] ?? i)
@@ -845,18 +992,19 @@ private struct OpenUIChart: View {
               PointMark(x: .value("X", axis), y: .value("Y", value)).foregroundStyle(
                 by: .value("系列", k))
             } else if type == "bar" && stacked {
-              BarMark(x: .value("类别", category), y: .value("数值", value), stacking: .standard)
+              BarMark(x: .value("类别", category),
+                      y: .value("数值", value * barGrowth(progress, index: i, count: rows.count)), stacking: .standard)
                 .foregroundStyle(by: .value("系列", k))
             } else if type == "bar" {
-              BarMark(x: .value("类别", category), y: .value("数值", value)).foregroundStyle(
-                by: .value("系列", k)
-              ).position(by: .value("系列", k))
+              BarMark(x: .value("类别", category),
+                      y: .value("数值", value * barGrowth(progress, index: i, count: rows.count)))
+                .foregroundStyle(by: .value("系列", k)).position(by: .value("系列", k))
             } else {
               if rows.count == 1 {
                 PointMark(x: .value("类别", category), y: .value("数值", value))
                   .foregroundStyle(by: .value("系列", k))
               }
-              if props["type"] as? String == "area" {
+              if type == "area" {
                 AreaMark(
                   x: .value("类别", category), y: .value("数值", value),
                   stacking: stacked ? .standard : .unstacked
@@ -870,8 +1018,20 @@ private struct OpenUIChart: View {
             }
           }
         }
-      }.chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }.frame(
-        height: radial ? 180 : min(600, max(64, props["height"] as? Double ?? 180)))
+      }
+      .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
+      .chartPlotStyle { plot in
+        if sweep && progress < 1 {
+          plot.mask(alignment: .leading) {
+            GeometryReader { geometry in
+              Rectangle().frame(width: geometry.size.width * progress)
+            }
+          }
+        } else { plot }
+      }
+      .frame(height: radial ? 180 : min(600, max(64, props["height"] as? Double ?? 180)))
+      .accessibilityHidden(progress < 1 && (sweep || type == "bar"))
+      .openUIReveal(plotStep, style: .fade, duration: 100)
       if rows.count <= 6 || radial {
         ForEach(rows.indices, id: \.self) { i in
           let values = (radial ? [primaryKey] : keys).map { key in
@@ -888,9 +1048,28 @@ private struct OpenUIChart: View {
             Text(verbatim: String(describing: rows[i][x] ?? i))
             Spacer()
             Text(verbatim: values).monospacedDigit()
-          }.font(.footnote)
+          }
+          .font(.footnote)
+          .openUIReveal(rowSteps.indices.contains(i) ? rowSteps[i] : nil,
+                        style: .row, duration: timing["rowDuration"] ?? 180)
         }
       }
+    }
+  }
+
+  private func barGrowth(_ progress: Double, index: Int, count: Int) -> Double {
+    let delay = 0.22 * Double(index) / Double(max(1, count - 1))
+    let portion = min(1, max(0, (progress - delay) / (1 - delay)))
+    return 1 - pow(1 - portion, 2)
+  }
+
+  private func barLimits(_ rows: [[String: Any]], keys: [String], stacked: Bool) -> (low: Double, high: Double) {
+    rows.reduce(into: (low: 0.0, high: 0.0)) { limits, row in
+      let values = keys.map { row[$0] as? Double ?? 0 }
+      let low = stacked ? values.reduce(0) { $0 + min(0, $1) } : values.min() ?? 0
+      let high = stacked ? values.reduce(0) { $0 + max(0, $1) } : values.max() ?? 0
+      limits.low = min(limits.low, low)
+      limits.high = max(limits.high, high)
     }
   }
 }

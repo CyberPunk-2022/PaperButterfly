@@ -1,21 +1,28 @@
 package com.xhyyxl.paperbutterfly
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -43,6 +50,7 @@ import com.xhyyxl.paperbutterfly.domain.ChatWidget
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
 import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
+import com.xhyyxl.paperbutterfly.openui.OpenUICard
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import com.xhyyxl.paperbutterfly.ui.chat.ChatScreen
@@ -71,10 +79,52 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 class OpenUIChatTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun chartsRevealOneDetailRowAtATimeAndHistoryAppearsImmediately() {
+        val coffee = """Chart("bar", [{label:"拿铁",value:120},{label:"美式",value:86},{label:"冷萃",value:72},{label:"手冲",value:40}], "label", ["value"], "number", false, 76)"""
+        val gold = """Chart("line", [{label:"6月",value:4228},{label:"7月",value:4073},{label:"8月",value:4411},{label:"9月",value:4319},{label:"10月",value:4105},{label:"11月",value:3821}], "label", ["value"], "number", false, 76)"""
+        val program = "root = Col([$coffee,$gold])"
+        val details = listOf("120", "86", "72", "40", "4,228", "4,073", "4,411", "4,319", "4,105", "3,821")
+        val firstVisible = mutableMapOf<String, Int>()
+        val history = mutableStateOf(false)
+        var presented = false
+        fun detail(value: String) = hasText(value) and hasAnyAncestor(hasTestTag("openui.chart.detail"))
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.setContent {
+                key(history.value) {
+                    OpenUICard(program, interactive = true, animateEntrance = !history.value,
+                        onPresented = { presented = true })
+                }
+            }
+            repeat(150) { frame ->
+                ui.mainClock.advanceTimeByFrame()
+                details.filterNot(firstVisible::containsKey).forEach { value ->
+                    if (ui.onAllNodes(detail(value)).fetchSemanticsNodes().isNotEmpty()) firstVisible[value] = frame
+                }
+            }
+            val frames = details.map { requireNotNull(firstVisible[it]) { "Missing detail row $it" } }
+            assertTrue("Each chart value needs its own ordered entrance: $frames", frames.zipWithNext().all { (a, b) -> a < b })
+            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { directory ->
+                val output = File(directory, "openui-chart-detail-rows.png")
+                output.parentFile?.mkdirs()
+                output.outputStream().use { stream ->
+                    ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream)
+                }
+            }
+            ui.runOnIdle { assertTrue(presented); history.value = true }
+            ui.mainClock.advanceTimeByFrame()
+            details.forEach { value -> assertTrue(ui.onAllNodes(detail(value)).fetchSemanticsNodes().isNotEmpty()) }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
 
     @Test
     fun cardRepairKeepsTheTailBehindTheCardAndWritesTheReplacementToRoom() = runBlocking {
@@ -344,8 +394,8 @@ class OpenUIChatTest {
             val paragraph = "第${step}项 " + "跟随逐批显示的卡片。".repeat(11)
             """Card([Text("$paragraph","lg")])"""
         }
-        val middle = "铅笔写出卡间正文。"
-        val tail = "风筝写出最后正文。"
+        val middle = "铅笔继续写完卡间正文，随后显示下一张卡片。"
+        val tail = "风筝写完了这段正文，然后显示回复引用的来源。"
         val fixture = "前文\n\n${ChatWidget.OPENUI_FENCE}\n$first\n```\n\n$middle\n\n" +
             "${ChatWidget.OPENUI_FENCE}\nroot = Text(\"第二张卡片\")\n```\n\n$tail"
         val sources = (1..4).map { index ->
@@ -436,8 +486,12 @@ class OpenUIChatTest {
             }
             val orderedFrames = sections.map { sectionFrames.getValue(it) }
             assertTrue("Each section needs its own entrance: $orderedFrames", orderedFrames.zipWithNext().all { (a, b) -> a < b })
-            assertEquals(middle.indices.map { middle.take(it + 1) }, middlePrefixes.toList())
-            assertEquals(tail.indices.map { tail.take(it + 1) }, tailPrefixes.toList())
+            for ((text, prefixes) in listOf(middle to middlePrefixes, tail to tailPrefixes)) {
+                assertEquals(text, prefixes.last())
+                assertTrue(prefixes.size in 2..5)
+                assertTrue(prefixes.first().length > 1)
+                assertTrue(prefixes.zipWithNext().all { (first, next) -> next.startsWith(first) })
+            }
             assertTrue("Card stages should move the viewport: $cardPositions", cardPositions.size >= 3)
             assertEquals(previewOrder.indices.map { previewOrder.take(it + 1) }, sourceStages.toList())
             sendButton.assertExists()
@@ -462,10 +516,15 @@ class OpenUIChatTest {
     }
 
     @Test
-    fun standaloneTitleAndTableTypeTheirVisibleTextInReadingOrder() {
-        val program = """root = Col([Card([Badge("前置组件")]), Title("升学表现"), Text("情况说明"), Table(["口径", "结果"], [["首行", "710分"], ["次行", "测试"]]), Badge("后续组件")])"""
-        val expected = listOf("升学表现", "情况说明", "口径", "结果", "首行", "710分", "次行", "测试")
+    fun titlesAndDataAppearInCompleteGroups() {
+        val prose = "情况说明先读结论，稍后展示详细数据。"
+        val program = """root = Col([Card([Badge("前置组件")]), Title("升学表现"), Text("$prose"), Table(["口径", "结果"], [["首行", "710分"], ["次行", "测试"]]), List([ListItem("条目标题","条目详情")]), Chart("bar", [{name:"拿铁", cups:120},{name:"美式",cups:86}], "name", ["cups"], presentation: "ranking"), Badge("后续组件")])"""
+        val groups = listOf(listOf("升学表现"), listOf(prose), listOf("口径", "结果"),
+            listOf("首行", "710分"), listOf("次行", "测试"), listOf("条目标题"), listOf("条目详情"),
+            listOf("拿铁", "120"), listOf("美式", "86"))
+        val expected = groups.flatten()
         val prefixes = expected.associateWith { linkedSetOf<String>() }
+        val firstFrame = mutableMapOf<String, Int>()
         var presented = false
         ui.mainClock.autoAdvance = false
         try {
@@ -475,22 +534,28 @@ class OpenUIChatTest {
                     onPresented = { presented = true },
                 )
             }
-            repeat(120) {
+            repeat(140) { frame ->
                 ui.mainClock.advanceTimeByFrame()
-                for ((index, label) in expected.withIndex()) {
+                for (label in expected) {
                     val texts = ui.onAllNodes(hasText(label.take(1), substring = true)).fetchSemanticsNodes()
                         .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
                         .map { it.text }
                         .filter { label.startsWith(it) }
                     if (texts.isNotEmpty()) {
-                        if (index > 0) assertTrue(expected[index - 1] in prefixes.getValue(expected[index - 1]))
                         prefixes.getValue(label).addAll(texts)
+                        if (label in texts) firstFrame.putIfAbsent(label, frame)
                     }
                 }
             }
             for (label in expected) {
-                assertEquals(label.indices.map { label.take(it + 1) }, prefixes.getValue(label).toList())
+                if (label == prose) {
+                    val seen = prefixes.getValue(label)
+                    assertEquals(prose, seen.last())
+                    assertTrue(seen.size > 1 && seen.first().length > 1)
+                } else assertEquals(listOf(label), prefixes.getValue(label).toList())
             }
+            val frames = groups.map { group -> group.map(firstFrame::getValue).distinct().single() }
+            assertTrue(frames.zipWithNext().all { (first, next) -> first < next })
             ui.onNodeWithText("后续组件").assertIsDisplayed()
             ui.runOnIdle { assertTrue(presented) }
         } finally {

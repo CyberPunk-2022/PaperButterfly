@@ -71,6 +71,12 @@ export const coachNames = [
   "Arena",
 ];
 export const names = [...mainNames, ...chessNames, ...coachNames, "XiangqiBoard"];
+
+export function addMobileChartLayout(spec) {
+  spec.schema.$defs.Chart.properties.presentation = { type: "string", enum: ["ranking"] };
+  spec.components.Chart.signature = spec.components.Chart.signature.replace(/\)$/, ', presentation?: "ranking")');
+  spec.components.Chart.description += " For a short comparison of nonnegative values, pass presentation: \"ranking\" to put labels, horizontal bars and values together.";
+}
 export const bindings = {
   DatePicker: "value",
   Timer: "seconds",

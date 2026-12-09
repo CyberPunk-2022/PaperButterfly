@@ -224,14 +224,12 @@ function planEntrance(root) {
   let nextTime = 0;
   let duration = 0;
   let surfaces = 0;
-  const step = (characters = null) => {
+  const step = (length = 390, advance = 115) => {
     const index = times.push(nextTime) - 1;
-    const length = characters == null ? 390 : characters * 20;
     duration = Math.max(duration, nextTime + length);
-    nextTime += characters == null ? 115 : Math.max(115, length + 20);
+    nextTime += advance;
     return index;
   };
-  const count = (text) => Array.from(String(text)).length;
   const visit = (node, inVisualGroup = false) => {
     const { name, props } = node;
     if (name === "Spacer") return;
@@ -247,31 +245,42 @@ function planEntrance(root) {
         node.entranceDecoration = Math.min(first, Math.max(0, times.length - 1));
         duration = Math.max(duration, (times[node.entranceDecoration] ?? 0) + 390);
       }
-    } else if (!inVisualGroup && (name === "Title" || name === "Text") && typeof props.text === "string") {
-      node.entranceTyping = true;
-      node.entranceStep = step(count(props.text));
-    } else if (name === "Table" && props.rows.every((row) =>
-      row.every((cell) => typeof cell === "string" || typeof cell === "number"))) {
-      const steps = [];
-      node.entranceTextOffsets = [props.columns, ...props.rows].map((row) => {
-        let characters = 0;
-        const offsets = row.map((cell) => {
-          const offset = characters;
-          characters += count(cell);
-          return offset;
-        });
-        steps.push(step(characters));
-        return offsets;
+    } else if (name === "Title" || name === "Caption" || name === "Label") {
+      node.entranceStep = step(150);
+    } else if (!inVisualGroup && name === "Text" && typeof props.text === "string") {
+      const batches = Math.min(20, Math.max(1, Math.ceil(Array.from(props.text).length / 10)));
+      const length = (batches - 1) * 75 + 140;
+      node.entranceTextBatches = batches;
+      node.entranceStep = step(length, length);
+    } else if (name === "Table") {
+      node.entranceHeader = step(150);
+      node.entranceRows = props.rows.map(() => step(150, 90));
+    } else if (name === "Chart") {
+      if (props.presentation === "ranking") {
+        if (props.series.length > 1) node.entranceStep = step(150);
+        node.entranceRows = props.data.map(() => step(250, 110));
+        return;
+      }
+      const plotDuration = 320;
+      const rowDuration = 180;
+      const hasDetails = props.data.length <= 6 || props.type === "pie" || props.type === "donut";
+      node.entranceStep = step(plotDuration, plotDuration);
+      node.entranceChart = { plotDuration, rowDuration };
+      if (hasDetails) {
+        const spacing = Math.max(24, Math.min(85, Math.floor(850 / Math.max(1, props.data.length - 1))));
+        node.entranceRows = props.data.map((_, index) =>
+          step(rowDuration, index === props.data.length - 1 ? rowDuration : spacing));
+      }
+    } else if (name === "List") {
+      node.entranceRows = props.items.map((item) => {
+        if (item?.name !== "ListItem") return step(150, 90);
+        visit(item, inVisualGroup);
+        return item.entranceStep;
       });
-      [node.entranceHeader, ...node.entranceRows] = steps;
-    } else if (name === "List" || name === "Table") {
-      const rows = name === "List" ? props.items : props.rows;
-      if (name === "Table") node.entranceHeader = step();
-      let current;
-      node.entranceRows = rows.map((_, i) => {
-        if (i % 3 === 0) current = step();
-        return current;
-      });
+    } else if (name === "ListItem") {
+      node.entranceStep = step(150);
+      if (props.description) node.entranceDetail = step(150, 90);
+      props.children?.forEach((child) => visit(child, inVisualGroup));
     } else {
       node.entranceStep = step();
       if (props.surfaceGroup) node.entranceSurface = surfaces++;
@@ -617,6 +626,11 @@ export function run(input) {
                 props.series.every((k) => Number.isFinite(r[k])),
             ),
         );
+      }
+      if (name === "Chart" && props.presentation === "ranking" &&
+          (props.type !== "bar" || props.stacked || props.data.length > 12 ||
+           props.data.some((r) => props.series.some((k) => r[k] < 0)))) {
+        delete props.presentation;
       }
       if (props.type === "scatter" && name === "Chart")
         requireValue(

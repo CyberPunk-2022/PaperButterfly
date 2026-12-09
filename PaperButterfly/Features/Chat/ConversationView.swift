@@ -409,6 +409,8 @@ private struct MessageList<Footer: View>: View {
                             ? liveResponseDetails ?? message.responseDetails
                             : message.responseDetails,
                         generativeReply: displayedReply(for: message),
+                        batchLiveProse: generativeUIEnabled && message.id == liveResponseMessageID &&
+                            !presentationSkipped && !reduceMotion,
                         pendingCardID: message.id == messages.last?.id ? pendingCardID : nil,
                         isRevealingText: message.id == messages.last?.id && bufferedText != nil,
                         visibleSourceCount: sourceEntranceCount(for: message),
@@ -442,9 +444,10 @@ private struct MessageList<Footer: View>: View {
                         if !buffer.source.waiting { bufferedText = nil }
                         break
                     }
-                    try? await Task.sleep(for: .milliseconds(20))
-                    guard !Task.isCancelled, bufferedText?.cardID == id else { break }
-                    bufferedText?.visible += 1
+                    try? await Task.sleep(for: .milliseconds(ReplyTextPacing.interval))
+                    guard !Task.isCancelled, let latest = bufferedText, latest.cardID == id else { break }
+                    bufferedText?.visible = ReplyTextPacing.end(in: Array(latest.source.text),
+                                                              after: latest.visible, target: latest.visible + 12)
                 }
             }
             .task(id: sourcePlayback) {
@@ -607,7 +610,7 @@ private struct MessageList<Footer: View>: View {
     private func cardPresented(_ id: String) {
         guard !presentationSkipped, presentedCards.insert(id).inserted,
               let source = proseSource(after: id) else { return }
-        if !source.text.isEmpty || source.waiting {
+        if !reduceMotion && (!source.text.isEmpty || source.waiting) {
             bufferedText = BufferedCardText(cardID: id, source: source)
         }
     }
@@ -693,6 +696,7 @@ private struct MessageBubble: View {
     let character: CharacterProfileEntity?
     let responseDetails: ChatResponseDetails?
     let generativeReply: GenerativeReply?
+    let batchLiveProse: Bool
     let pendingCardID: String?
     let isRevealingText: Bool
     let visibleSourceCount: Int?
@@ -704,6 +708,16 @@ private struct MessageBubble: View {
     let onRewrite: (MessageEntity) -> Void
     let onResumeVideo: (MessageEntity) -> Void
     @State private var didCopy = false
+    @State private var displayedLead = ""
+
+    private var richReply: Bool {
+        message.role == .assistant && character == nil && (responseDetails?.usedWebSearch == true ||
+            generativeReply?.blocks.contains { $0.payload?.surface != nil } == true)
+    }
+
+    private var pacesLead: Bool {
+        batchLiveProse && message.role == .assistant && message.status == .streaming && generativeReply == nil
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -720,7 +734,8 @@ private struct MessageBubble: View {
                 }
 
                 if let responseDetails {
-                    MessageActivityTimeline(details: responseDetails, liveStatus: liveStatus)
+                    MessageActivityTimeline(details: responseDetails, liveStatus: liveStatus,
+                                            showLivePreview: message.text.isEmpty && liveStatus != nil && responseDetails.usedWebSearch)
                     ForEach(responseDetails.media) { result in
                         if let url = ImageAttachmentStore.availableMediaURL(result, conversationID: message.conversationID, messageID: message.id) {
                             CreatedMediaView(kind: result.kind, url: url)
@@ -746,7 +761,7 @@ private struct MessageBubble: View {
                         .fontWeight(.semibold)
                 } else if !message.text.isEmpty {
                     MarkdownMessageText(
-                        markdown: message.text,
+                        markdown: pacesLead ? displayedLead : message.text,
                         widgetsEnabled: allowsCardMarkup && message.role == .assistant,
                         isStreaming: isRevealingText || message.status == .pending || message.status == .streaming,
                         generativeReply: generativeReply,
@@ -809,11 +824,12 @@ private struct MessageBubble: View {
                     }
                 }
             }
-            .padding(12)
+            .padding(richReply ? 4 : 12)
+            .frame(maxWidth: richReply ? .infinity : nil, alignment: .leading)
             .background(
                 message.role == .user
                     ? Color.accentColor.opacity(0.16)
-                    : Color.secondary.opacity(0.12),
+                    : (richReply ? Color.clear : Color.secondary.opacity(0.12)),
                 in: RoundedRectangle(cornerRadius: 16)
             )
             .background {
@@ -827,9 +843,19 @@ private struct MessageBubble: View {
                 }
             }
 
-            if message.role != .user {
+            if message.role != .user && !richReply {
                 Spacer(minLength: character == nil ? 48 : 12)
             }
+        }
+        .task(id: pacesLead) {
+            guard pacesLead else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(ReplyTextPacing.interval))
+                if !Task.isCancelled && displayedLead != message.text { displayedLead = message.text }
+            }
+        }
+        .onChange(of: message.status) { _, status in
+            if status == .pending { displayedLead = "" }
         }
     }
 
@@ -919,8 +945,10 @@ private struct MessageDisclosure<Content: View>: View {
     let icon: String?
     let accent: Color
     let isActive: Bool
+    let openByDefault: Bool
     let content: () -> Content
-    @State private var isExpanded = false
+    @State private var expansionOverride: Bool?
+    private var isExpanded: Bool { expansionOverride ?? openByDefault }
 
     init(
         _ title: String,
@@ -928,6 +956,7 @@ private struct MessageDisclosure<Content: View>: View {
         icon: String? = nil,
         accent: Color = .primary,
         isActive: Bool = false,
+        openByDefault: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
@@ -935,13 +964,14 @@ private struct MessageDisclosure<Content: View>: View {
         self.icon = icon
         self.accent = accent
         self.isActive = isActive
+        self.openByDefault = openByDefault
         self.content = content
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
-                isExpanded.toggle()
+                expansionOverride = !isExpanded
             } label: {
                 HStack(spacing: 8) {
                     if isActive {
@@ -985,20 +1015,28 @@ private struct MessageDisclosure<Content: View>: View {
 private struct MessageActivityTimeline: View {
     let details: ChatResponseDetails
     let liveStatus: String?
+    let showLivePreview: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealedIDs: Set<String> = []
+
+    private var staged: Bool { showLivePreview && !reduceMotion }
 
     var body: some View {
         let activities = details.visibleActivities
+        let visible = showLivePreview ? Array(activities.filter { !staged || revealedIDs.contains($0.id) }.suffix(3)) : activities
         if !activities.isEmpty || details.usedWebSearch {
             MessageDisclosure(
                 "执行过程",
                 subtitle: liveStatus ?? details.activitySummary ?? (details.usedWebSearch ? "搜索汇总" : nil),
                 icon: "list.bullet",
                 accent: .secondary,
-                isActive: liveStatus != nil
+                isActive: liveStatus != nil,
+                openByDefault: showLivePreview
             ) {
                 VStack(alignment: .leading, spacing: 2) {
-                    ForEach(activities) { activity in
+                    ForEach(visible) { activity in
                         MessageActivityRow(activity: activity)
+                            .transition(.opacity.combined(with: .offset(y: 5)))
                     }
                     if activities.isEmpty {
                         if details.usedWebSearch {
@@ -1018,6 +1056,14 @@ private struct MessageActivityTimeline: View {
                 }
             }
             .font(.footnote)
+            .task(id: staged ? activities.map(\.id) : []) {
+                guard staged else { return }
+                for id in activities.map(\.id) where !revealedIDs.contains(id) {
+                    try? await Task.sleep(for: .milliseconds(125))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeOut(duration: 0.18)) { _ = revealedIDs.insert(id) }
+                }
+            }
         } else if let liveStatus {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
