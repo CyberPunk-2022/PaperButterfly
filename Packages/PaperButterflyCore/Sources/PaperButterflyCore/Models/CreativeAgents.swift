@@ -175,12 +175,14 @@ public struct ImageReferencePlanner {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
     }
 
-    private static let instructions = """
+    private static var instructions: String {
+        AppLocalization.prompt("creation.referencePlanner", chinese: """
     你是 纸蝴蝶主 Agent 的生图参考图规划器。把任务拆成画面描述和可选参考图计划。保留用户指定的主体、动作、风格、场景及构图。
     如果用户要画可识别的既有角色（例如哆啦A梦、多啦A梦、Doraemon 这类已有影视、动漫、漫画或游戏角色），必须在 subjects 中用名字、常见中英文别名及官方造型搜索词标记它，并先以网上的参考图确定外观。即使主 Agent 的说明已省略名字，也从用户原始要求识别。原创角色不要加入 subjects。aliases 优先填写可核对的原文全名或常用外文全名，避免泛称。
     对于已知角色，只在 name、aliases 和 query 中写名字。prompt 改用“参考图中的角色”等称呼，写明保留的造型特征和要修改的动作或场景。既有产品、公开景点等可在 reference_query 给出一条短查询，其余情况填 null。
     只输出 JSON，格式为 {"prompt":"画面描述","subjects":[{"name":"角色名","aliases":["常见别名"],"query":"角色名 官方 造型"}],"reference_query":null}。没有既有角色时 subjects 必须是空数组。无需解释。
-    """
+    """)
+    }
 
 }
 
@@ -202,10 +204,12 @@ public struct ImageCreationAgent {
         return try await client.image(prompt: prompt, references: task.references, format: format, transparent: task.transparent)
     }
 
-    private static let instructions = """
+    private static var instructions: String {
+        AppLocalization.prompt("creation.image", chinese: """
     你是 纸蝴蝶生图子 Agent。把主 Agent 的画面要求整理成最终生图提示词。用户原本的主体、动作、构图、场景和风格都要保留。
     有参考图时用“参考图 1 中的角色”等指代，描述要保留的画面特征以及用户要求修改的部分。不要输出角色专名、素材标题、地址或解释。仅输出最终画面描述。
-    """
+    """)
+    }
 }
 
 @MainActor
@@ -237,9 +241,11 @@ public struct VideoCreationAgent {
         return try await client.submitVideo(prompt: prompt, references: references, ratio: ratio, duration: duration, generateAudio: !silent)
     }
 
-    private static let instructions = """
+    private static var instructions: String {
+        AppLocalization.prompt("creation.video", chinese: """
     你是 纸蝴蝶视频子 Agent。根据用户的目标和画面素材写简明的生成提示词。明确动作顺序、镜头运动、环境和用户要求的声音，保留明确指定的限制。使用图、视频或音频参考时，按输入顺序指明用法。已有参考画面的主体用“参考图中的主体”指代。只输出可交给视频模型的镜头描述，不要输出链接、分析或解释。
-    """
+    """)
+    }
 }
 
 private enum CreativeAgentText {

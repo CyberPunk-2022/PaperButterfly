@@ -84,14 +84,31 @@ for (const [i, suffix, group] of [
     ["-no-search", ["SearchImage"]],
     ["-offline", ["SearchImage", "Image", "Map", "MapMarker", "YouTube"]],
   ]) {
-    await writeFile(
-      join(out, "openui" + suffix + profile + "-prompt.txt"),
-      mobilePrompt(
-        { ...specs[i], components: spec.components },
-        group.filter((n) => !hidden.includes(n)),
-        suffix.slice(1),
-      ),
-    );
+    for (const language of ["zh-Hans", "en"]) {
+      const locale = language === "en" ? "-en" : "";
+      await writeFile(
+        join(out, "openui" + suffix + profile + locale + "-prompt.txt"),
+        mobilePrompt(
+          { ...specs[i], components: spec.components },
+          group.filter((n) => !hidden.includes(n)),
+          suffix.slice(1),
+          language,
+        ),
+      );
+    }
+  }
+}
+if (process.argv.includes("--ios")) {
+  const catalog = JSON.parse(await readFile(new URL(
+    "../../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Resources/app-localization.json",
+    import.meta.url,
+  )));
+  for (const language of ["zh-Hans", "en"]) {
+    const directory = join(out, language + ".lproj");
+    await mkdir(directory, { recursive: true });
+    const entries = Object.entries(catalog.strings).map(([source, translation]) =>
+      JSON.stringify(source) + " = " + JSON.stringify(language === "en" ? translation : source) + ";");
+    await writeFile(join(directory, "Localizable.strings"), entries.join("\n") + "\n");
   }
 }
 await build({

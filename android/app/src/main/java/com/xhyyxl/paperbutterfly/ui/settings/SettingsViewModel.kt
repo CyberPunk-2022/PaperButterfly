@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -119,7 +120,7 @@ class SettingsViewModel internal constructor(
         if (remove) {
             apiKeyStore.removeApiKey(credentialId)
         } else {
-            val endpoint = requireNotNull(settings.endpoint) { "Base URL 必须是有效的 HTTPS 地址。" }
+            val endpoint = requireNotNull(settings.endpoint) { appText("Base URL 必须是有效的 HTTPS 地址。") }
             if (!apiKey.isNullOrBlank()) {
                 apiKeyStore.setApiKey(credentialId, mediaPreferences.credential(apiKey.trim(), endpoint))
             } else if (apiKey != null || mediaPreferences.settings(kind).endpoint != endpoint) {
@@ -135,7 +136,7 @@ class SettingsViewModel internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _errorMessage.value = "无法读取博查 API Key。"
+            _errorMessage.value = appText("无法读取博查 API Key。")
             false
         }
     }
@@ -148,7 +149,7 @@ class SettingsViewModel internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            _errorMessage.value = "无法保存博查 API Key。"
+            _errorMessage.value = appText("无法保存博查 API Key。")
             false
         }
     }
@@ -206,7 +207,7 @@ class SettingsViewModel internal constructor(
                 )
                 ApiConfigTransfer.serialize(payload)
             }.onSuccess(onResult)
-                .onFailure { _errorMessage.value = "导出失败：${it.message}" }
+                .onFailure { _errorMessage.value = appText("导出失败：${it.message}", "Export failed: ${it.message}") }
         }
     }
 
@@ -235,7 +236,7 @@ class SettingsViewModel internal constructor(
         val payload = try {
             ApiConfigTransfer.validateAndParse(clipboardText.orEmpty())
         } catch (e: ApiConfigException) {
-            onError(e.message ?: "配置校验失败。")
+            onError(e.message ?: appText("配置校验失败。"))
             return
         }
 
@@ -336,10 +337,10 @@ class SettingsViewModel internal constructor(
                 val parts = mutableListOf<String>()
                 if (preview.payload.providers.isNotEmpty()) parts.add("${preview.payload.providers.size} 个服务商、${preview.modelCount} 个聊天模型")
                 preview.payload.mediaModels.entries().forEach { (kind, _) -> parts.add(ApiConfigTransfer.mediaLabel(kind)) }
-                if (preview.payload.bocha != null) parts.add("博查 API Key")
+                if (preview.payload.bocha != null) parts.add(appText("博查 API Key"))
                 onDone("已导入${parts.joinToString("、")}。")
             }.onFailure {
-                _errorMessage.value = "导入失败：${it.message}"
+                _errorMessage.value = appText("导入失败：${it.message}", "Import failed: ${it.message}")
             }
         }
     }

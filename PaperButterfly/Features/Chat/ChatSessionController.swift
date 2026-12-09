@@ -210,7 +210,7 @@ final class ChatSessionController: ObservableObject {
                     throw MediaGenerationClient.Failure("请先在设置中配置视频模型，再查询结果。")
                 }
                 try await waitForVideo(job, client: video, assistant: assistant)
-                assistant.text = "视频已生成。"
+                assistant.text = AppLocalization.text("视频已生成。")
             }
         }
         observe(handle, for: assistant)
@@ -372,7 +372,8 @@ final class ChatSessionController: ObservableObject {
                 try await waitForVideo(job, client: video, assistant: assistant)
             }
         }
-        return video == nil ? "图片已生成。" : image == nil ? "视频已生成。" : "图片和视频已生成。"
+        let completion = video == nil ? "图片已生成。" : image == nil ? "视频已生成。" : "图片和视频已生成。"
+        return AppLocalization.text(completion)
     }
 
     private func creationPrompt(_ plan: ChatCreationPlan, earlierMessages: [MessageEntity]) async throws -> String? {
@@ -381,17 +382,20 @@ final class ChatSessionController: ObservableObject {
         guard plan.usesConversationContext else { return request }
         let earlier = earlierMessages.filter {
             $0.status == .completed && ($0.role == .assistant || $0.role == .user) && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }.suffix(8).map { "\($0.role == .user ? "用户" : "助手") \($0.text.prefix(1_200))" }
-        let setting = conversation.systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }.suffix(8).map { "\(AppLocalization.text($0.role == .user ? "用户" : "助手")) \($0.text.prefix(1_200))" }
+        let setting = conversationPrompt()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !earlier.isEmpty || !setting.isEmpty else { return nil }
         statusText = "正在根据前文整理画面设定…"
-        let context = (setting.isEmpty ? [] : ["会话设定 \(setting.prefix(1_200))"]) + earlier
+        let settingLabel = AppLocalization.text("会话设定", "Conversation setting")
+        let context = (setting.isEmpty ? [] : ["\(settingLabel) \(setting.prefix(1_200))"]) + earlier
+        let contextLabel = AppLocalization.text("前文", "Earlier conversation")
+        let requestLabel = AppLocalization.text("当前创作请求", "Current creation request")
         let llm = try await container.makeProvider(configuration: provider.domainConfiguration())
         var promptModel = model.domainConfiguration()
         promptModel.defaultParameters.maximumOutputTokens = 512
         let promptRequest = ChatRequest(model: promptModel, messages: [
             ChatMessage(role: .system, content: [.text(ChatCreationPlan.contextInstructions)]),
-            ChatMessage(role: .user, content: [.text("前文\n\(context.joined(separator: "\n\n"))\n\n当前创作请求\n\(request)")])
+            ChatMessage(role: .user, content: [.text("\(contextLabel)\n\(context.joined(separator: "\n\n"))\n\n\(requestLabel)\n\(request)")])
         ])
         var description = ""
         for try await event in llm.stream(request: promptRequest) {
@@ -1041,6 +1045,16 @@ final class ChatSessionController: ObservableObject {
         generativeReplyAssembler = nil
     }
 
+    private func conversationPrompt() -> String? {
+        let stored = conversation.systemPrompt
+        guard AppLocalization.language == .english, let id = conversation.characterID,
+              let profile = try? modelContext.fetch(FetchDescriptor<CharacterProfileEntity>(
+                  predicate: #Predicate { $0.id == id }
+              )).first,
+              profile.systemPrompt == stored else { return stored }
+        return profile.systemPrompt(language: .english)
+    }
+
     func makeRequestMessages(
         history: [MessageEntity],
         currentUserMessage: MessageEntity
@@ -1052,10 +1066,12 @@ final class ChatSessionController: ObservableObject {
                   message.status == .completed, message.clientRequestID == nil else { return nil }
             return message
         }
-        let setting = conversation.systemPrompt
+        let setting = conversationPrompt()
         let roleVoice = conversation.characterID == nil ? nil :
-            "你就是你扮演的角色。括号内的动作、神态和心理描写使用第一人称或省略主语，避免第三人称指代，例如用「他」「她」或角色名指代自己。"
-        let systemPrompt = [setting, roleVoice, opening.map { "【角色已经说过的开场白】\n" + $0.text }]
+            AppLocalization.prompt("character.voice", chinese: "你就是你扮演的角色。括号内的动作、神态和心理描写使用第一人称或省略主语，避免第三人称指代，例如用「他」「她」或角色名指代自己。")
+        let systemPrompt = [setting, roleVoice, opening.map {
+            AppLocalization.text("【角色已经说过的开场白】\n", "[Opening line already spoken by the character]\n") + $0.text
+        }]
             .compactMap { $0 }
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .joined(separator: "\n\n")

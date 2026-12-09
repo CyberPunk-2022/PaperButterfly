@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -132,7 +133,7 @@ fun ConversationListScreen(
                 }
                 AppToolbarButton(
                     icon = NewConversationIcon,
-                    label = "新对话",
+                    label = appText("新对话"),
                     onClick = { uiState.defaultModel?.let { onNewConversation(it.id) } },
                     enabled = uiState.defaultModel != null,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)
@@ -150,13 +151,13 @@ fun ConversationListScreen(
                         uiState.isLoading -> CircularProgressIndicator(Modifier.size(26.dp))
                         !uiState.hasModels -> ChatEmptyState(
                             icon = ServerRackIcon,
-                            title = "尚未配置模型",
-                            description = "请先在设置中添加服务商和模型。"
+                            title = appText("尚未配置模型"),
+                            description = appText("请先在设置中添加服务商和模型。")
                         )
                         else -> ChatEmptyState(
                             icon = Icons.Outlined.ChatBubbleOutline,
-                            title = "还没有对话",
-                            description = "点击右上角按钮开始新对话。"
+                            title = appText("还没有对话"),
+                            description = appText("点击右上角按钮开始新对话。")
                         )
                     }
                 }
@@ -185,9 +186,9 @@ fun ConversationListScreen(
     uiState.errorMessage?.let { error ->
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
-            title = { Text("操作失败") },
+            title = { Text(appText("操作失败")) },
             text = { Text(error) },
-            confirmButton = { TextButton(onClick = viewModel::dismissError) { Text("好") } }
+            confirmButton = { TextButton(onClick = viewModel::dismissError) { Text(appText("好")) } }
         )
     }
 
@@ -262,7 +263,7 @@ private fun ConversationRow(
         if (offset > 0f) {
             Box(Modifier.matchParentSize()) {
                 SwipeAction(
-                    title = "改名",
+                    title = appText("改名"),
                     icon = Icons.Outlined.Edit,
                     background = MaterialTheme.colorScheme.primary,
                     foreground = MaterialTheme.colorScheme.onPrimary,
@@ -276,7 +277,7 @@ private fun ConversationRow(
         } else if (offset < 0f) {
             Box(Modifier.matchParentSize()) {
                 SwipeAction(
-                    title = "删除",
+                    title = appText("删除"),
                     icon = Icons.Outlined.DeleteOutline,
                     background = MaterialTheme.colorScheme.error,
                     foreground = MaterialTheme.colorScheme.onError,
@@ -295,18 +296,18 @@ private fun ConversationRow(
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .semantics {
                     customActions = listOf(
-                        CustomAccessibilityAction("修改标题") {
+                        CustomAccessibilityAction(appText("修改标题")) {
                             onRename()
                             true
                         },
-                        CustomAccessibilityAction("删除") {
+                        CustomAccessibilityAction(appText("删除")) {
                             onDelete()
                             true
                         }
                     )
                 }
                 .combinedClickable(
-                    onLongClickLabel = "修改标题",
+                    onLongClickLabel = appText("修改标题"),
                     onLongClick = { showsMenu = true },
                     onClick = {
                         if (offset == 0f) onClick()
@@ -323,7 +324,7 @@ private fun ConversationRow(
                     ConversationSearchRowText(searchResult, Modifier.weight(1f))
                 } else Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = conversation.title,
+                        text = if (conversation.title == "新对话") appText("新对话") else conversation.title,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -352,7 +353,7 @@ private fun ConversationRow(
 
         DropdownMenu(expanded = showsMenu, onDismissRequest = { showsMenu = false }) {
             DropdownMenuItem(
-                text = { Text("修改标题") },
+                text = { Text(appText("修改标题")) },
                 trailingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
                 onClick = {
                     showsMenu = false

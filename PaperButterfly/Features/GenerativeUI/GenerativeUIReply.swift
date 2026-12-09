@@ -37,10 +37,11 @@ enum GenerativeUICatalog {
     let group = runtime?.invokeMethod("catalogGroup", withArguments: [questions])?.toString() ?? ""
     let domain = ["chess", "coach", "xiangqi"].contains(group) ? "-" + group : ""
     let profile = !network ? "-offline" : searchImages ? "" : "-no-search"
-    if domain.isEmpty && profile.isEmpty { return cardPrompt }
+    let locale = AppLocalization.language == .english ? "-en" : ""
+    if domain.isEmpty && profile.isEmpty && locale.isEmpty { return cardPrompt }
     guard
       let url = Bundle.main.url(
-        forResource: "openui" + domain + profile + "-prompt", withExtension: "txt")
+        forResource: "openui" + domain + profile + locale + "-prompt", withExtension: "txt")
     else { return nil }
     return try? String(contentsOf: url, encoding: .utf8)
   }
@@ -96,7 +97,8 @@ enum GenerativeUICatalog {
   }
 
   static func repairInstructions(for program: String, prompt: String) -> (instructions: String, input: String)? {
-    guard let plan = evaluate(["cardRepair": ["program": program, "prompt": prompt]]),
+    guard let plan = evaluate(["cardRepair": ["program": program, "prompt": prompt,
+                                             "language": AppLocalization.language.rawValue]]),
           let instructions = plan["instructions"] as? String, let input = plan["input"] as? String
     else { return nil }
     return (instructions, input)

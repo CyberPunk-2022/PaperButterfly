@@ -340,7 +340,8 @@ struct DirectTurnExecutor: TurnExecutor {
     }
 
     static func localTask(_ operation: @escaping @MainActor () async throws -> Void) -> TurnHandle {
-        let task = Task { try await operation() }
+        let language = AppLanguage.selected
+        let task = Task { try await AppLocalization.$turnLanguage.withValue(language, operation: operation) }
         return TurnHandle(completion: task, cancel: { task.cancel() })
     }
 

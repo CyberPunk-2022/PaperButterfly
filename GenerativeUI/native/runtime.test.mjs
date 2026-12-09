@@ -19,6 +19,23 @@ runInNewContext(readFileSync(join(assets, "openui-runtime.js"), "utf8"), host);
 const evaluate = (program, changes = {}, repair = true) =>
   JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify({ program, changes, repair })));
 
+test("English prompt bundles and repair instructions match every mobile profile", () => {
+  for (const domain of ["", "-chess", "-coach", "-xiangqi"]) {
+    for (const profile of ["", "-offline", "-no-search"]) {
+      const prefix = "openui" + domain + profile;
+      const chinese = readFileSync(join(assets, prefix + "-prompt.txt"), "utf8");
+      const english = readFileSync(join(assets, prefix + "-en-prompt.txt"), "utf8");
+      assert.match(chinese, /生成式界面已开启/);
+      assert.match(english, /Generative UI is enabled/);
+      const plan = JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify({
+        cardRepair: { program: 'root = Text("Price", colour:"muted")', prompt: english, language: "en" },
+      })));
+      assert.match(plan.instructions, /Repair an OpenUI Lang card/);
+      assert.match(plan.instructions, /^Text\(text:/m);
+    }
+  }
+});
+
 test("requests one scoped repair for a rejected card and verifies the replacement", () => {
   const run = (request) => JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify(request)));
   const prompt = readFileSync(join(assets, "openui-offline-prompt.txt"), "utf8");

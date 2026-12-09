@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -137,12 +138,12 @@ internal fun ConversationSearchBar(search: ConversationSearchUi, background: Col
                 ) {
                     Icon(Icons.Default.Search, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(19.dp))
                     Box(Modifier.weight(1f).padding(start = 8.dp, end = 8.dp)) {
-                        if (search.text.isEmpty()) Text("搜索", color = colors.onSurfaceVariant)
+                        if (search.text.isEmpty()) Text(appText("搜索"), color = colors.onSurfaceVariant)
                         input()
                     }
                     if (search.text.isNotEmpty()) {
                         IconButton(onClick = { search.onTextChange("") }, modifier = Modifier.size(40.dp)) {
-                            Icon(Icons.Default.Close, "清除搜索", modifier = Modifier.size(17.dp))
+                            Icon(Icons.Default.Close, appText("清除搜索"), modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -151,16 +152,16 @@ internal fun ConversationSearchBar(search: ConversationSearchUi, background: Col
         if (focused) TextButton(onClick = {
             search.onTextChange("")
             focus.clearFocus()
-        }) { Text("取消") }
+        }) { Text(appText("取消")) }
     }
 }
 
 @Composable
 internal fun ConversationSearchFeedback(search: ConversationSearchUi, characters: Boolean = false) {
     when {
-        search.failed -> Text("搜索失败，请重试")
+        search.failed -> Text(appText("搜索失败，请重试"))
         search.results == null -> CircularProgressIndicator(Modifier.size(26.dp))
-        search.results.isEmpty() -> Text(if (characters) "没有找到相关角色" else "没有找到相关对话")
+        search.results.isEmpty() -> Text(if (characters) appText("没有找到相关角色") else appText("没有找到相关对话"))
     }
 }
 
@@ -202,11 +203,11 @@ internal fun ConversationSearchRowText(result: ConversationSearchResult, modifie
         }
         if (result.matchCount > 1) {
             Text(buildAnnotatedString {
-                append("共 ")
+                append(appText("共 ", ""))
                 withStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold)) {
                     append(result.matchCount.toString())
                 }
-                append(" 条相关聊天记录")
+                append(appText(" 条相关聊天记录", " matching messages"))
             }, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
     }
@@ -278,22 +279,22 @@ internal fun ConversationSearchMatchesScreen(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
             }
             Spacer(Modifier.fillMaxWidth().height(8.dp).background(colors.surfaceContainer))
-            Text("相关聊天记录", Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            Text(appText("相关聊天记录"), Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             val messages = matches
             if (failed || messages.isNullOrEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     when {
-                        failed -> Text("搜索失败，请重试")
+                        failed -> Text(appText("搜索失败，请重试"))
                         messages == null -> CircularProgressIndicator(Modifier.size(26.dp))
-                        else -> Text("没有找到相关聊天记录")
+                        else -> Text(appText("没有找到相关聊天记录"))
                     }
                 }
             } else {
                 LazyColumn {
                     items(messages, key = { it.id }) { message ->
-                        val sender = if (message.isUser) "我" else if (characters) title else "助手"
+                        val sender = if (message.isUser) appText("我") else if (characters) title else appText("助手")
                         MessageMatchRow(message, sender, if (message.isUser) null else avatar) {
                             onOpen(message.conversationId, message.id)
                         }
@@ -313,7 +314,7 @@ private fun MatchScopeBar(title: String, query: String, onBack: () -> Unit, onCa
         .padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(28.dp, 44.dp).clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBackIos, "返回", Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowBackIos, appText("返回"), Modifier.size(18.dp))
         }
         Row(Modifier.weight(1f).height(40.dp).background(colors.surface, RoundedCornerShape(10.dp))
             .testTag("chat.search.matches.scope").padding(horizontal = 10.dp),
@@ -325,7 +326,7 @@ private fun MatchScopeBar(title: String, query: String, onBack: () -> Unit, onCa
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(Modifier.height(44.dp).clickable(role = Role.Button, onClick = onCancel), contentAlignment = Alignment.Center) {
-            Text("取消", style = MaterialTheme.typography.bodyMedium, color = colors.primary)
+            Text(appText("取消"), style = MaterialTheme.typography.bodyMedium, color = colors.primary)
         }
     }
 }

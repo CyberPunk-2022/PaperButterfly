@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -61,7 +62,7 @@ internal class ModelEditViewModel(
         if (modelId != null) {
             viewModelScope.launch {
                 runCatching {
-                    requireNotNull(modelRepository.getModelById(modelId)) { "模型已删除。" }
+                    requireNotNull(modelRepository.getModelById(modelId)) { appText("模型已删除。") }
                 }.onSuccess { model ->
                     _uiState.value = ModelEditUiState(
                         providerId = model.providerId,
@@ -126,7 +127,7 @@ internal class ModelEditViewModel(
         _uiState.value = state.copy(isLoadingModels = true, errorMessage = null)
         viewModelScope.launch {
             val result = runCatching {
-                val provider = requireNotNull(providerRepository.getProviderById(state.providerId)) { "服务商已删除。" }
+                val provider = requireNotNull(providerRepository.getProviderById(state.providerId)) { appText("服务商已删除。") }
                 RemoteModelsFetcher(httpClient).fetch(
                     provider.baseUrl, apiKeyStore.getApiKey(provider.id).orEmpty(), provider.providerType
                 )
@@ -141,7 +142,7 @@ internal class ModelEditViewModel(
                         contextWindow = current.contextWindow.ifBlank { detectedWindow?.toString().orEmpty() }
                     )
                 },
-                onFailure = { current.copy(errorMessage = it.message ?: "获取模型列表失败。") }
+                onFailure = { current.copy(errorMessage = it.message ?: appText("获取模型列表失败。")) }
             )
         }
     }
@@ -154,9 +155,9 @@ internal class ModelEditViewModel(
         viewModelScope.launch {
             runCatching {
                 database.withTransaction {
-                    requireNotNull(providerRepository.getProviderById(state.providerId)) { "服务商已删除。" }
+                    requireNotNull(providerRepository.getProviderById(state.providerId)) { appText("服务商已删除。") }
                     val existingModel = modelId?.let {
-                        requireNotNull(modelRepository.getModelById(it)) { "模型已删除。" }
+                        requireNotNull(modelRepository.getModelById(it)) { appText("模型已删除。") }
                     }
                     val model = existingModel ?: ModelProfileEntity(
                         providerId = state.providerId,

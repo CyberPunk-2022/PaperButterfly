@@ -11,6 +11,7 @@ import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
 import com.xhyyxl.paperbutterfly.domain.ApiConfigManager
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -90,6 +91,7 @@ class PaperButterflyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLocalization.initialize(this)
         com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.initialize(this)
     }
 }

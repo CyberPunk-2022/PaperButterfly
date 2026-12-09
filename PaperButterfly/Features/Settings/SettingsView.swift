@@ -12,6 +12,7 @@ struct SettingsView: View {
     private var models: [ModelProfileEntity]
 
     @AppStorage(GenerativeUIPreferences.enabled) private var generativeUIEnabled = false
+    @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.chinese
     @State private var isPresentingEditor = false
     @State private var selectedProvider: ProviderProfileEntity?
     @State private var errorMessage: String?
@@ -24,6 +25,14 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("语言", selection: $language) {
+                        ForEach(AppLanguage.allCases) { option in
+                            Text(option.displayName).tag(option)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.language")
+                }
                 Section("服务商与模型") {
                     if providers.isEmpty {
                         ContentUnavailableView(
@@ -143,7 +152,7 @@ struct SettingsView: View {
             ) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text(errorMessage ?? transferNotice ?? "")
+                Text(AppLocalization.text(errorMessage ?? transferNotice ?? ""))
             }
         }
     }
@@ -186,7 +195,7 @@ struct SettingsView: View {
                 }
                 transferNotice = "配置已导入。"
             } catch {
-                errorMessage = "导入失败。\(error.localizedDescription)"
+                errorMessage = AppLocalization.text("导入失败。\(error.localizedDescription)", "Import failed. \(error.localizedDescription)")
             }
         }
     }
@@ -253,7 +262,7 @@ private struct ConfigImportSheet: View {
                             let provider = preview.payload.providers[index]
                             let name = provider.name.trimmingCharacters(in: .whitespacesAndNewlines)
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(preview.existingProviders.contains(name) ? "更新 \(name)" : "新增 \(name)")
+                                Text(preview.existingProviders.contains(name) ? AppLocalization.text("更新 \(name)", "Update \(name)") : AppLocalization.text("新增 \(name)", "Add \(name)"))
                                 Text(provider.baseUrl)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -312,7 +321,7 @@ private struct MediaModelEditor: View {
     @State private var saving = false
     @State private var error: String?
 
-    private var title: String { kind == .image ? "生图模型" : "视频模型" }
+    private var title: String { AppLocalization.text(kind == .image ? "生图模型" : "视频模型") }
     private var example: String { kind == .image ? MediaModelSettings.defaultImageModel : MediaModelSettings.defaultVideoModel }
 
     var body: some View {
@@ -335,7 +344,7 @@ private struct MediaModelEditor: View {
                 if hasKey {
                     Button("移除 API Key", role: .destructive) { save(removeKey: true) }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(AppLocalization.text(error)).foregroundStyle(.red) }
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -497,7 +506,7 @@ private struct ModelManagementView: View {
         ) {
             Button("好", role: .cancel) {}
         } message: {
-            Text(errorMessage ?? "未知错误")
+            Text(AppLocalization.text(errorMessage ?? "未知错误"))
         }
     }
 
@@ -655,7 +664,7 @@ private struct ModelEditorView: View {
             ) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text(errorMessage ?? "未知错误")
+                Text(AppLocalization.text(errorMessage ?? "未知错误"))
             }
         }
     }
@@ -682,12 +691,12 @@ private struct ModelEditorView: View {
     }
 
     private var contextHelp: String {
-        if !contextWindow.isEmpty && contextWindowTokens == nil { return "请输入正整数。" }
+        if !contextWindow.isEmpty && contextWindowTokens == nil { return AppLocalization.text("请输入正整数。") }
         let id = modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
         let known = selectedProvider.flatMap { URL(string: $0.baseURLString) }
             .flatMap { ModelContextWindow.knownTokens(baseURL: $0, modelID: id) }
         let fallback = known ?? ModelContextWindow.fallbackTokens
-        return "留空时使用 \(fallback.formatted()) tokens。获取模型列表后，可填入服务商公布的窗口。"
+        return AppLocalization.text("留空时使用 \(fallback.formatted()) tokens。获取模型列表后，可填入服务商公布的窗口。", "Leave blank to use \(fallback.formatted()) tokens. Fetch the model list to use the provider’s advertised context window.")
     }
 
     private func updateModelIdentifier(_ identifier: String) {

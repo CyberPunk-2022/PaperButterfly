@@ -402,9 +402,9 @@ struct ConversationSearchRow: View {
                     .lineLimit(2)
             }
             if result.matchCount > 1 {
-                (Text("共 ").foregroundStyle(.secondary)
+                (Text(AppLocalization.text("共 ", "")).foregroundStyle(.secondary)
                  + Text(result.matchCount.formatted()).bold().foregroundStyle(Color.accentColor)
-                 + Text(" 条相关聊天记录").foregroundStyle(.secondary))
+                 + Text(AppLocalization.text(" 条相关聊天记录", " matching messages")).foregroundStyle(.secondary))
                     .font(.caption)
             }
         }
@@ -540,7 +540,7 @@ struct ConversationSearchMatchesView: View {
     }
 
     private func matchRow(_ match: ConversationMessageMatch) -> some View {
-        let sender = match.isUser ? "我" : characters ? destination.title : "助手"
+        let sender = match.isUser ? AppLocalization.text("我") : characters ? destination.title : AppLocalization.text("助手")
         return Button {
             onOpen(match.conversationID, match.id)
         } label: {

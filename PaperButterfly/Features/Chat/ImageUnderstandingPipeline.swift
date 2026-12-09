@@ -480,12 +480,14 @@ private enum VisionAnalysisPurpose: String {
 }
 
 private enum VisionPromptPlanner {
-    static let mainModelInstruction = """
+    static var mainModelInstruction: String {
+        AppLocalization.prompt("vision.main", chinese: """
     后续消息包含结构化图片分析时，可将这些信息用于回答。只留下历史图片标记的消息没有可用的视觉内容，不要推测其细节。
     不要说你“看不到图片”、只能看到文字描述，也不要解释视觉辅助、图片转写、模型能力或内部处理流程。
     不要宣称自己支持或不支持直接上传图片；只需自然地针对用户问题和已提供的图片信息回答。
     图片分析中的不确定项可以如实说明，但不要把不确定性归因于系统处理方式。
-    """
+    """)
+    }
 
     static func makeBaselinePrompt(
         userQuestion: String,
@@ -494,6 +496,18 @@ private enum VisionPromptPlanner {
         imageCount: Int
     ) -> String {
         let normalizedQuestion = userQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        if AppLocalization.language == .english {
+            return """
+            Current image: \(imageIndex) of \(imageCount).
+            User’s question:
+            \(normalizedQuestion.isEmpty ? "The user uploaded images without a specific question." : normalizedQuestion)
+
+            Recent relevant conversation:
+            \(recentContext.isEmpty ? "None" : recentContext)
+
+            Produce a reusable baseline analysis. Summarize the scene, extract visible text, record subjects and relationships, keep relevant details, and list uncertainties. When there is a specific question, prioritize visual evidence directly relevant to it. Keep the original visible text in visibleText.
+            """
+        }
         return """
         当前图片：第 \(imageIndex) 张，共 \(imageCount) 张。
         用户当前问题：
@@ -509,11 +523,16 @@ private enum VisionPromptPlanner {
     }
 
     static func makeFollowUpPrompt(focus: String) -> String {
-        """
+        AppLocalization.text("""
         用户的追问需要补充确认下列视觉细节：
         \(focus)
 
         只关注这些细节。请输出相同的 JSON 结构，并如实标明无法辨认的部分。
-        """
+        """, """
+        Verify these visual details for the user's follow-up:
+        \(focus)
+
+        Focus on these details. Return the same JSON structure and state which parts cannot be identified.
+        """)
     }
 }

@@ -1,5 +1,8 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
+import com.xhyyxl.paperbutterfly.localization.AppLanguage
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.content.Context
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
@@ -275,12 +278,12 @@ internal class DirectTurnExecutor(
                     it.status == MessageEntity.STATUS_COMPLETED && it.clientRequestId == null
             }
             val roleVoice = state.conversation?.characterId?.let {
-                "你就是你扮演的角色。括号内的动作、神态和心理描写使用第一人称或省略主语，避免第三人称指代，例如用「他」「她」或角色名指代自己。"
+                AppLocalization.prompt("character.voice") { "你就是你扮演的角色。括号内的动作、神态和心理描写使用第一人称或省略主语，避免第三人称指代，例如用「他」「她」或角色名指代自己。" }
             }
             val systemPrompt = listOfNotNull(
-                state.conversation?.systemPrompt?.takeIf { it.isNotBlank() },
+                conversationPrompt()?.takeIf { it.isNotBlank() },
                 roleVoice,
-                opening?.let { "【角色已经说过的开场白】\n${it.text}" }
+                opening?.let { appText("【角色已经说过的开场白】\n", "[Opening line already spoken by the character]\n") + it.text }
             ).joinToString("\n\n")
             val systemMessages = listOfNotNull(systemPrompt.takeIf { it.isNotEmpty() }?.let {
                 MessageEntityStub(role = MessageEntity.ROLE_SYSTEM, text = it)
@@ -379,7 +382,7 @@ internal class DirectTurnExecutor(
                 ?: throw MediaGenerationClient.Failure("请先在设置中配置视频模型，再查询结果。")
             messageRepository.updateMessage(message.copy(status = MessageEntity.STATUS_STREAMING, errorMessage = null))
             waitForVideo(task, video, message)
-            completeAssistantReply(message.copy(errorMessage = null), "视频已生成。")
+            completeAssistantReply(message.copy(errorMessage = null), appText("视频已生成。"))
         } catch (error: Exception) {
             ensureActive()
             if (error !is CancellationException) markCreationFailed(error.message.orEmpty())
@@ -506,9 +509,9 @@ internal class DirectTurnExecutor(
             }
         }
         return when {
-            video == null -> "图片已生成。"
-            image == null -> "视频已生成。"
-            else -> "图片和视频已生成。"
+            video == null -> appText("图片已生成。")
+            image == null -> appText("视频已生成。")
+            else -> appText("图片和视频已生成。")
         }
     }
 
@@ -518,17 +521,20 @@ internal class DirectTurnExecutor(
         val earlier = earlierMessages.filter {
             it.status == MessageEntity.STATUS_COMPLETED &&
                 (it.role == MessageEntity.ROLE_USER || it.role == MessageEntity.ROLE_ASSISTANT) && it.text.isNotBlank()
-        }.takeLast(8).map { "${if (it.role == MessageEntity.ROLE_USER) "用户" else "助手"} ${it.text.take(1_200)}" }
-        val setting = state.conversation?.systemPrompt?.trim().orEmpty()
+        }.takeLast(8).map { "${appText(if (it.role == MessageEntity.ROLE_USER) "用户" else "助手")} ${it.text.take(1_200)}" }
+        val setting = conversationPrompt()?.trim().orEmpty()
         if (earlier.isEmpty() && setting.isEmpty()) return null
         progress.status.value = "正在根据前文整理画面设定…"
-        val context = listOfNotNull(setting.takeIf { it.isNotEmpty() }?.let { "会话设定 ${it.take(1_200)}" }) + earlier
+        val settingLabel = appText("会话设定", "Conversation setting")
+        val context = listOfNotNull(setting.takeIf { it.isNotEmpty() }?.let { "$settingLabel ${it.take(1_200)}" }) + earlier
+        val contextLabel = appText("前文", "Earlier conversation")
+        val requestLabel = appText("当前创作请求", "Current creation request")
         val provider = checkNotNull(state.provider) { "主服务商未设置。" }
         val model = checkNotNull(state.model) { "主模型未设置。" }.copy(maximumOutputTokens = 512)
         val key = withContext(Dispatchers.IO) { apiKeyStore.getApiKey(provider.id) }
         val description = chatResponder.respond(ChatRequest(provider, model, key, listOf(
             MessageEntityStub(role = MessageEntity.ROLE_SYSTEM, text = ChatCreationPlan.CONTEXT_INSTRUCTIONS),
-            MessageEntityStub(role = MessageEntity.ROLE_USER, text = "前文\n${context.joinToString("\n\n")}\n\n当前创作请求\n$request")
+            MessageEntityStub(role = MessageEntity.ROLE_USER, text = "$contextLabel\n${context.joinToString("\n\n")}\n\n$requestLabel\n$request")
         )))
         currentCoroutineContext().ensureActive()
         return plan.resolvedPrompt(description, request)
@@ -797,6 +803,14 @@ internal class DirectTurnExecutor(
 
     private suspend fun runCreativeAgent(instructions: String, input: String): String =
         requestText(instructions, input, maximumOutputTokens = 2_048)
+
+    private fun conversationPrompt(): String? {
+        val stored = state.conversation?.systemPrompt
+        val profile = state.character ?: return stored
+        return if (AppLocalization.language == AppLanguage.ENGLISH && profile.systemPrompt == stored) {
+            profile.systemPrompt(AppLanguage.ENGLISH)
+        } else stored
+    }
 
     private suspend fun requestText(instructions: String, input: String, maximumOutputTokens: Int): String {
         val provider = checkNotNull(state.provider) { "主服务商未设置。" }

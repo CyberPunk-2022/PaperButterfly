@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,7 +98,7 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
         return
     }
     EditorForm(
-        title = if (providerId == null) "添加服务商" else "编辑服务商",
+        title = if (providerId == null) appText("添加服务商") else appText("编辑服务商"),
         onCancel = onBack,
         onSave = { viewModel.save(onBack) },
         canSave = state.canSave,
@@ -108,7 +109,7 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
                 CircularProgressIndicator(Modifier.size(24.dp))
             }
         } else {
-            SettingsGroup("服务商") {
+            SettingsGroup(appText("服务商")) {
                 ProviderPresetLink(state.preset, enabled = !state.isSaving) { pickingPreset = true }
                 SettingsDivider()
                 SettingsInput(
@@ -119,7 +120,7 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
                 if (state.preset == ProviderPreset.CUSTOM || state.apiFormat == ChatAPIFormat.ANTHROPIC) {
                     SettingsDivider()
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text("API 格式")
+                        Text(appText("API 格式"))
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                             ChatAPIFormat.entries.forEachIndexed { index, format ->
                                 SegmentedButton(
@@ -133,22 +134,22 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
                     }
                 }
                 SettingsDivider()
-                SettingsInput(state.name, viewModel::onNameChange, "服务商名称", enabled = !state.isSaving)
+                SettingsInput(state.name, viewModel::onNameChange, appText("服务商名称"), enabled = !state.isSaving)
                 SettingsDivider()
                 SettingsInput(
                     state.apiKey, viewModel::onApiKeyChange,
-                    if (state.usesSavedKey) "留空则保留原 API Key" else "API Key（可选）",
+                    if (state.usesSavedKey) appText("留空则保留原 API Key") else appText("API Key（可选）"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation(),
                     enabled = !state.isSaving
                 )
                 if (state.originalBaseUrl != null && !state.usesSavedKey && parseProviderUrl(state.baseUrl) != null) {
-                    SettingsNote("服务地址已更换。请输入新地址的 API Key（如需）。")
+                    SettingsNote(appText("服务地址已更换。请输入新地址的 API Key（如需）。"))
                 }
             }
-            SettingsGroup("模型配置") {
+            SettingsGroup(appText("模型配置")) {
                 SettingsAction(
-                    label = if (state.isTesting) "正在获取模型…" else "测试连接并获取模型",
+                    label = if (state.isTesting) appText("正在获取模型…") else appText("测试连接并获取模型"),
                     enabled = state.canConnect && !state.isTesting && !state.isSaving,
                     onClick = viewModel::testConnectionAndFetchModels
                 ) {
@@ -158,7 +159,7 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
                 if (state.remoteModels.isNotEmpty()) {
                     SettingsDivider()
                     SettingsAction(
-                        label = "勾选模型（已选 ${state.remoteSelectionCount}）",
+                        label = appText("勾选模型（已选 ${state.remoteSelectionCount}）", "Select models (${state.remoteSelectionCount} selected)"),
                         enabled = !state.isSaving,
                         onClick = { pickingModels = true }
                     ) {
@@ -186,18 +187,18 @@ fun ProviderEditScreen(providerId: String?, onBack: () -> Unit) {
                 SettingsDivider()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        SettingsInput(state.manualModelId, viewModel::onManualModelIdChange, "手动输入模型 ID", enabled = !state.isSaving)
+                        SettingsInput(state.manualModelId, viewModel::onManualModelIdChange, appText("手动输入模型 ID"), enabled = !state.isSaving)
                     }
                     TextButton(
                         onClick = viewModel::addManualModel,
                         enabled = state.canAddManualModel && !state.isSaving,
                         modifier = Modifier.padding(end = 8.dp)
-                    ) { Text("添加") }
+                    ) { Text(appText("添加")) }
                 }
             }
         }
     }
-    SettingsError("配置失败", state.errorMessage, viewModel::dismissError)
+    SettingsError(appText("配置失败"), state.errorMessage, viewModel::dismissError)
 }
 
 @Composable
@@ -235,8 +236,8 @@ private fun ProviderPresetPage(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ProviderLogo(preset)
-                        Text(preset.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        if (selected == preset) Icon(Icons.Default.Check, "当前选项", tint = MaterialTheme.colorScheme.primary)
+                        Text(appText(preset.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        if (selected == preset) Icon(Icons.Default.Check, appText("当前选项"), tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -254,7 +255,7 @@ private fun ProviderEditorPage(
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             AppToolbarButton(
-                Icons.AutoMirrored.Filled.KeyboardArrowLeft, "返回", onClick = onBack,
+                Icons.AutoMirrored.Filled.KeyboardArrowLeft, appText("返回"), onClick = onBack,
                 modifier = Modifier.align(Alignment.CenterStart)
             )
         }
@@ -270,17 +271,17 @@ private fun DraftModelRow(draft: ProviderModelDraft, viewModel: ProviderEditView
         Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp))
     }
     if (expanded) {
-        SettingsNote("上下文窗口（tokens）")
+        SettingsNote(appText("上下文窗口（tokens）"))
         SettingsInput(
             draft.window,
             { viewModel.changeWindow(id, it) },
-            "自动",
+            appText("自动"),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             enabled = enabled
         )
-        if (!draft.hasValidWindow) SettingsNote("上下文窗口请输入正整数。")
-        SettingsToggle("支持图片理解", draft.supportsVision) { if (enabled) viewModel.changeVision(id, it) }
-        TextButton(onClick = { viewModel.removeDraft(id) }, enabled = enabled) { Text("移除") }
+        if (!draft.hasValidWindow) SettingsNote(appText("上下文窗口请输入正整数。"))
+        SettingsToggle(appText("支持图片理解"), draft.supportsVision) { if (enabled) viewModel.changeVision(id, it) }
+        TextButton(onClick = { viewModel.removeDraft(id) }, enabled = enabled) { Text(appText("移除")) }
     }
 }
 
@@ -294,9 +295,9 @@ private fun RemoteModelPicker(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = models.filter { it.id.contains(query, true) || it.displayName.contains(query, true) }
-    ProviderEditorPage("勾选模型", onClose) {
+    ProviderEditorPage(appText("勾选模型"), onClose) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            SettingsGroup { SettingsInput(query, { query = it }, "搜索模型") }
+            SettingsGroup { SettingsInput(query, { query = it }, appText("搜索模型")) }
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp)) {
             items(filtered, key = { it.id }) { model ->
@@ -314,7 +315,7 @@ private fun RemoteModelPicker(
                             Box(Modifier.weight(1f)) {
                                 ModelChoiceText(model.displayName, model.id, model.contextWindowTokens)
                             }
-                            if (saved) Text("已添加", style = MaterialTheme.typography.bodySmall)
+                            if (saved) Text(appText("已添加"), style = MaterialTheme.typography.bodySmall)
                             Checkbox(checked, onCheckedChange = null, enabled = !saved)
                         }
                         SettingsDivider()
@@ -331,7 +332,7 @@ private fun ModelChoiceText(name: String, id: String, window: Int?) {
         Text(name, style = MaterialTheme.typography.bodyLarge)
         if (id != name) Text(id, style = MaterialTheme.typography.bodySmall)
         if (window != null) {
-            Text("上下文 ${NumberFormat.getIntegerInstance().format(window)} tokens", style = MaterialTheme.typography.bodySmall)
+            Text(appText("上下文 ${NumberFormat.getIntegerInstance().format(window)} tokens", "Context: ${NumberFormat.getIntegerInstance().format(window)} tokens"), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

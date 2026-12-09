@@ -1,5 +1,7 @@
 package com.xhyyxl.paperbutterfly.ui.navigation
 
+import com.xhyyxl.paperbutterfly.localization.appText
+
 import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -195,7 +197,7 @@ private fun AppTabBar(
                         tint = foreground,
                         modifier = Modifier.size(24.dp)
                     )
-                    Text(tab.label, style = MaterialTheme.typography.labelSmall, color = foreground)
+                    Text(appText(tab.label), style = MaterialTheme.typography.labelSmall, color = foreground)
                 }
             }
         }

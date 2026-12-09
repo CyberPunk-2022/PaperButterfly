@@ -1,6 +1,7 @@
 package com.xhyyxl.paperbutterfly.domain
 
 import com.xhyyxl.paperbutterfly.domain.gateway.GalleryManifest
+import com.xhyyxl.paperbutterfly.localization.appText
 
 import java.net.URI
 import java.util.UUID
@@ -110,16 +111,16 @@ data class ChatResponseDetails(
             val finds = activities.count { it.kind == ActivityKind.FIND_IN_PAGE }
             val other = activities.count { it.kind == ActivityKind.WEB }
             return buildList {
-                if (activities.any { it.kind == ActivityKind.CONTEXT_TRIM }) add("已自动精简上下文")
-                if (activities.any { it.kind == ActivityKind.RESEARCH }) add("查证受限")
-                if (searches > 0) add("搜索 $searches 次")
-                if (reads > 0) add("阅读网页 $reads 次")
-                if (fetches > 0) add("读取网页 $fetches 次")
-                if (finds > 0) add("页内查找 $finds 次")
-                if (other > 0) add("联网操作 $other 次")
-                if (activities.any { it.kind == ActivityKind.IMAGE }) add("图片分析")
-                if (visibleActivities.any { it.kind == ActivityKind.CREATE_IMAGE }) add("生成图片")
-                if (activities.any { it.kind == ActivityKind.CREATE_VIDEO }) add("生成视频")
+                if (activities.any { it.kind == ActivityKind.CONTEXT_TRIM }) add(appText("已自动精简上下文"))
+                if (activities.any { it.kind == ActivityKind.RESEARCH }) add(appText("查证受限"))
+                if (searches > 0) add(appText("搜索 $searches 次", "Searches: $searches"))
+                if (reads > 0) add(appText("阅读网页 $reads 次", "Pages read: $reads"))
+                if (fetches > 0) add(appText("读取网页 $fetches 次", "Pages fetched: $fetches"))
+                if (finds > 0) add(appText("页内查找 $finds 次", "Page matches: $finds"))
+                if (other > 0) add(appText("联网操作 $other 次", "Web actions: $other"))
+                if (activities.any { it.kind == ActivityKind.IMAGE }) add(appText("图片分析"))
+                if (visibleActivities.any { it.kind == ActivityKind.CREATE_IMAGE }) add(appText("生成图片"))
+                if (activities.any { it.kind == ActivityKind.CREATE_VIDEO }) add(appText("生成视频"))
             }.joinToString(" · ").ifEmpty { null }
         }
 

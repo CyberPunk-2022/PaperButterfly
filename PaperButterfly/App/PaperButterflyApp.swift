@@ -1,9 +1,11 @@
 import SwiftUI
 import SwiftData
+import PaperButterflyCore
 
 @main
 struct PaperButterflyApp: App {
     @StateObject private var container = AppContainer()
+    @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.chinese
     private let modelContainer: ModelContainer
 
     init() {
@@ -30,6 +32,7 @@ struct PaperButterflyApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(container)
+                .environment(\.locale, language.locale)
         }
         .modelContainer(modelContainer)
     }

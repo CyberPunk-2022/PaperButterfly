@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.theme
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -60,7 +61,7 @@ internal fun AppEditorBar(
     title: String,
     onCancel: (() -> Unit)?,
     onConfirm: () -> Unit,
-    confirmLabel: String = "保存",
+    confirmLabel: String = appText("保存"),
     canConfirm: Boolean = true,
     canCancel: Boolean = true
 ) {
@@ -70,7 +71,7 @@ internal fun AppEditorBar(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)
     ) {
         Box(Modifier.weight(1f)) {
-            if (onCancel != null) EditorButton("取消", canCancel, onCancel)
+            if (onCancel != null) EditorButton(appText("取消"), canCancel, onCancel)
         }
         Text(
             text = title,

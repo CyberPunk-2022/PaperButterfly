@@ -1,5 +1,8 @@
 package com.xhyyxl.paperbutterfly.domain
 
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
+import com.xhyyxl.paperbutterfly.localization.AppLanguage
+import com.xhyyxl.paperbutterfly.localization.appText
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
@@ -344,12 +347,13 @@ class ImageUnderstandingPipeline(
         private val HISTORICAL_GROUP = Regex("上一组图|之前的图片|之前发的图片|上次发的图片|前面的图片")
         private val ALL_IMAGES = Regex("(?:全部|所有|这些|那些)(?:图片|照片|截图|图)|这几张|那几张")
 
-        private const val MAIN_MODEL_INSTRUCTION = """
+        private val MAIN_MODEL_INSTRUCTION: String
+            get() = AppLocalization.prompt("vision.main") { """
         对话中的图片分析来自用户上传的图片。请根据已有分析回答。历史附件标记只表示曾上传图片，只有标记时不要推断图片内容。
         不要说你“看不到图片”、只能看到文字描述，也不要解释视觉辅助、图片转写、模型能力或内部处理流程。
         不要宣称自己支持或不支持直接上传图片；只需自然地针对用户问题和已提供的图片信息回答。
         图片分析中的不确定项可以如实说明，但不要把不确定性归因于系统处理方式。
-        """
+        """ }
 
         private fun makeBaselinePrompt(
             userQuestion: String,
@@ -358,6 +362,18 @@ class ImageUnderstandingPipeline(
             imageCount: Int
         ): String {
             val normalizedQuestion = userQuestion.trim()
+            if (AppLocalization.language == AppLanguage.ENGLISH) {
+                return """
+                    Current image: $imageIndex of $imageCount.
+                    User’s question:
+                    ${normalizedQuestion.ifEmpty { "The user uploaded images without a specific question." }}
+
+                    Recent relevant conversation:
+                    ${recentContext.ifEmpty { "None" }}
+
+                    Produce a reusable baseline analysis. Summarize the scene, extract visible text, record subjects and relationships, keep relevant details, and list uncertainties. When there is a specific question, prioritize visual evidence directly relevant to it. Keep the original visible text in visibleText.
+                """.trimIndent()
+            }
             return """
             当前图片：第 $imageIndex 张，共 $imageCount 张。
             用户当前问题：
@@ -373,12 +389,17 @@ class ImageUnderstandingPipeline(
         }
 
         private fun makeFollowUpPrompt(focus: String): String {
-            return """
+            return appText("""
             用户的追问需要补充确认下列视觉细节：
             $focus
 
             只关注这些细节。请输出相同的 JSON 结构，并如实标明无法辨认的部分。
-            """.trimIndent()
+            """.trimIndent(), """
+                Verify these visual details for the user's follow-up:
+                $focus
+
+                Focus on these details. Return the same JSON structure and state which parts cannot be identified.
+            """.trimIndent())
         }
     }
 }

@@ -79,15 +79,19 @@ final class ImageAnalysisTool {
         return ImageAnalysisToolResponseParser.parse(response, requiresStructuredResponse: requiresStructuredResponse)
     }
 
-    private let systemInstruction = """
+    private var systemInstruction: String {
+        AppLocalization.prompt("vision.analyze", chinese: """
     你是视觉分析工具。请只依据图片中可确认的内容回答，不要编造图片外的事实。
     输出 JSON，不要使用 Markdown 代码块，字段必须为 summary、visibleText、relevantDetails、uncertainties。
-    """
+    """)
+    }
 
-    static let searchVerificationSystemInstruction = """
+    static var searchVerificationSystemInstruction: String {
+        AppLocalization.prompt("vision.verify", chinese: """
     你是图片相关性校验工具。请只依据图片中可确认的内容判断，不要编造图片外的事实。
     输出 JSON，不要使用 Markdown 代码块，字段必须为 summary（实际可见的画面描述）和 relevant（布尔值或 null）。
-    """
+    """)
+    }
 }
 
 private enum ImageAnalysisToolResponseParser {

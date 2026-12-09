@@ -1,5 +1,7 @@
 package com.xhyyxl.paperbutterfly.domain
 
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
+import com.xhyyxl.paperbutterfly.localization.appText
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
 import io.ktor.client.HttpClient
@@ -60,21 +62,22 @@ class VisionFollowUpPlanner(
     }
 
     private fun makePrompt(question: String, candidates: List<VisionAnalysisCandidate>): String {
+        val separator = appText("；", "; ")
         val imageList = candidates.joinToString("\n\n") { candidate ->
             """
-            图片 ID：${candidate.attachmentID}
-            已有概述：${candidate.analysis.summary}
-            已有文字：${candidate.analysis.visibleText.take(12).joinToString("；")}
-            已有细节：${candidate.analysis.relevantDetails.take(12).joinToString("；")}
-            不确定项：${candidate.analysis.uncertainties.take(6).joinToString("；")}
+            ${appText("图片 ID：", "Image ID: ")}${candidate.attachmentID}
+            ${appText("已有概述：", "Previous summary: ")}${candidate.analysis.summary}
+            ${appText("已有文字：", "Visible text: ")}${candidate.analysis.visibleText.take(12).joinToString(separator)}
+            ${appText("已有细节：", "Observed details: ")}${candidate.analysis.relevantDetails.take(12).joinToString(separator)}
+            ${appText("不确定项：", "Uncertainties: ")}${candidate.analysis.uncertainties.take(6).joinToString(separator)}
             """.trimIndent()
         }
 
         return """
-            用户追问：
+            ${appText("用户追问：", "User follow-up")}
             $question
 
-            可复用的图片分析：
+            ${appText("可复用的图片分析：", "Available image analyses")}
             $imageList
         """.trimIndent()
     }
@@ -115,7 +118,8 @@ class VisionFollowUpPlanner(
     }
 
     companion object {
-        private const val SYSTEM_INSTRUCTION = """
+        private val SYSTEM_INSTRUCTION: String
+            get() = AppLocalization.prompt("vision.followUp") { """
         你是图片追问的调度器，不直接回答用户。
         根据用户问题和已有图片分析，判断是否必须重新查看原图才能回答。
         仅当已有分析缺少用户明确需要的视觉细节时才调用工具；否则不调用工具。
@@ -123,6 +127,6 @@ class VisionFollowUpPlanner(
         只输出 JSON：
         {"tool":null}
         或 {"tool":"analyze_images","arguments":{"imageIDs":["UUID"],"prompt":"需要观察的具体细节"}}。
-        """
+        """ }
     }
 }

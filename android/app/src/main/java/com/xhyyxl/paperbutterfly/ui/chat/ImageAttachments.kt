@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,7 +51,7 @@ fun DraftImageStrip(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(attachment.data)
                         .build(),
-                    contentDescription = "待发送图片",
+                    contentDescription = appText("待发送图片"),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .padding(top = 6.dp, end = 6.dp)
@@ -68,7 +69,7 @@ fun DraftImageStrip(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "移除图片",
+                        contentDescription = appText("移除图片"),
                         tint = Color.White,
                         modifier = Modifier.padding(4.dp)
                     )
@@ -116,7 +117,7 @@ private fun MessageAttachmentThumbnail(
 ) {
     AsyncImage(
         model = ImageRequest.Builder(LocalContext.current).data(File(attachment.fileURL)).build(),
-        contentDescription = "消息图片",
+        contentDescription = appText("消息图片"),
         contentScale = ContentScale.Crop,
         modifier = modifier.size(size).clip(RoundedCornerShape(14.dp))
     )

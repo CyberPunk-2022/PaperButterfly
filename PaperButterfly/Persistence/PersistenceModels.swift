@@ -174,7 +174,27 @@ final class CharacterProfileEntity {
         createdAt = Date()
     }
 
-    var systemPrompt: String {
+    var systemPrompt: String { systemPrompt(language: .chinese) }
+
+    func systemPrompt(language: AppLanguage) -> String {
+        if language == .english {
+            var prompt = """
+            Continue a roleplay conversation as “\(name)”. Preserve the character’s voice, profile, and story continuity. Use ordinary text or Markdown.
+
+            Character profile
+            \(setting)
+
+            Opening scene
+            \(scene)
+            """
+            if let guidelines = behaviorGuidelines?.trimmingCharacters(in: .whitespacesAndNewlines), !guidelines.isEmpty {
+                prompt += "\n\nAI behavior guidelines\n\(guidelines)"
+            }
+            if let outline = storyOutline?.trimmingCharacters(in: .whitespacesAndNewlines), !outline.isEmpty {
+                prompt += "\n\nStory outline (advance gradually in response to the user's actions)\n\(outline)"
+            }
+            return prompt
+        }
         var prompt = """
         你正在与用户进行角色对话。以「\(name)」的身份继续对话，保持角色的语气、设定和故事连续性。使用普通文本或 Markdown。
 

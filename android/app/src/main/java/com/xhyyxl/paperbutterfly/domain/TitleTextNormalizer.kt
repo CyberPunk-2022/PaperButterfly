@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.domain
 
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
 /**
  * 会话自动标题的提示与输出归一化，与 iOS ChatSessionController.generateInitialTitle 对齐。
  *
@@ -11,10 +12,12 @@ object TitleTextNormalizer {
     /**
      * 与 iOS ChatSessionController 对应的系统提示，确保双端行为一致。
      */
-    const val SYSTEM_INSTRUCTION =
-        "根据用户的第一句话生成简洁的中文对话标题。\n" +
-            "只输出标题本身，不要引号、前缀、解释或 Markdown；长度不超过 18 个汉字或 30 个字符。\n" +
-            "不要说明你自身的能力限制，不要在回复中提及联网、实时数据或工具；直接根据问题主题给出标题。"
+    val SYSTEM_INSTRUCTION: String
+        get() = AppLocalization.prompt("title.system") {
+            "根据用户的第一句话生成简洁的中文对话标题。\n" +
+                "只输出标题本身，不要引号、前缀、解释或 Markdown；长度不超过 18 个汉字或 30 个字符。\n" +
+                "不要说明你自身的能力限制，不要在回复中提及联网、实时数据或工具；直接根据问题主题给出标题。"
+        }
 
     private val TITLE_PREFIXES = listOf("标题：", "标题:", "对话标题：", "对话标题:")
 

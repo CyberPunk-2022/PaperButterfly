@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.app.Activity
 import android.content.ClipData
 import android.content.ContentValues
@@ -83,11 +84,11 @@ internal fun GeneratedImageCard(media: CreatedMedia, conversationId: String, mes
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) { copyImage(context, image.file, destination) }
-                    Toast.makeText(context, "图片已保存。", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, appText("图片已保存。"), Toast.LENGTH_SHORT).show()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    Toast.makeText(context, "保存图片失败。", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, appText("保存图片失败。"), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -107,13 +108,13 @@ internal fun GeneratedImageCard(media: CreatedMedia, conversationId: String, mes
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = image.mimeType
                         putExtra(Intent.EXTRA_STREAM, shared)
-                        clipData = ClipData.newUri(context.contentResolver, "图片", shared)
+                        clipData = ClipData.newUri(context.contentResolver, appText("图片"), shared)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    context.startActivity(Intent.createChooser(intent, "分享图片"))
+                    context.startActivity(Intent.createChooser(intent, appText("分享图片")))
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     saveToGallery(context, image)
-                    Toast.makeText(context, "图片已保存到相册。", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, appText("图片已保存到相册。"), Toast.LENGTH_SHORT).show()
                 } else {
                     pendingExport = image
                     saveDocument.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -125,27 +126,27 @@ internal fun GeneratedImageCard(media: CreatedMedia, conversationId: String, mes
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                Toast.makeText(context, if (share) "分享图片失败。" else "保存图片失败。", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, if (share) appText("分享图片失败。") else appText("保存图片失败。"), Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     if (failed) {
-        Text("图片暂时无法打开")
+        Text(appText("图片暂时无法打开"))
         return
     }
     Box {
         AsyncImage(
             model = url,
-            contentDescription = "生成的图片",
+            contentDescription = appText("生成的图片"),
             modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).clip(RoundedCornerShape(12.dp))
-                .combinedClickable(role = Role.Button, onClickLabel = "查看大图", onLongClickLabel = "保存或分享图片",
+                .combinedClickable(role = Role.Button, onClickLabel = appText("查看大图"), onLongClickLabel = appText("保存或分享图片"),
                     onClick = { expanded = true }, onLongClick = { menu = true }),
             onError = { failed = true }
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("保存图片") }, onClick = { perform(share = false) })
-            DropdownMenuItem(text = { Text("分享图片") }, onClick = { perform(share = true) })
+            DropdownMenuItem(text = { Text(appText("保存图片")) }, onClick = { perform(share = false) })
+            DropdownMenuItem(text = { Text(appText("分享图片")) }, onClick = { perform(share = true) })
         }
     }
     if (expanded) GeneratedImagePreview(url, onDismiss = { expanded = false })
@@ -167,13 +168,13 @@ private fun GeneratedImagePreview(url: Uri, onDismiss: () -> Unit) {
         }
         Box(modifier = Modifier.fillMaxSize().clipToBounds().background(Color.Black)) {
             AsyncImage(
-                model = image, contentDescription = "大图预览", contentScale = ContentScale.Fit,
+                model = image, contentDescription = appText("大图预览"), contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().onSizeChanged { size = it }.transformable(transform)
                     .pointerInput(url) { detectTapGestures(onDoubleTap = { zoom = if (zoom > 1f) 1f else 2.5f; offset = Offset.Zero }) }
                     .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = offset.x; translationY = offset.y }
             )
             IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                Icon(Icons.Default.Close, "关闭大图", tint = Color.White)
+                Icon(Icons.Default.Close, appText("关闭大图"), tint = Color.White)
             }
         }
     }

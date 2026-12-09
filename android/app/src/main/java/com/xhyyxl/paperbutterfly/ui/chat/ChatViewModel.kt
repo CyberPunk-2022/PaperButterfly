@@ -1,5 +1,7 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -344,9 +346,10 @@ class ChatViewModel internal constructor(
 
     private fun launchTurn(characterId: String?, block: suspend () -> Unit) {
         _isSending.value = true
+        val language = AppLocalization.selection.value
         generationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                block()
+                AppLocalization.inTurn(language, block)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

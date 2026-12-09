@@ -13,10 +13,10 @@
 - **自带 API**：可接 OpenAI 或 Anthropic 格式的服务，无需部署纸蝴蝶服务端。可用模型、内容规则和费用由接入的服务决定。
 
 <p align="center">
-  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_2026-12-09.gif" width="704" alt="两段 iPhone 整屏实录，左侧展示咖啡销量趋势与横向排行，右侧展示黄金查证、月均价走势与来源">
+  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_2026-12-09.gif" width="704" alt="两段 iPhone 整屏实录，左侧展示咖啡销量，右侧展示黄金高低点彩色标签、月均价走势和来源">
 </p>
 
-两段都是 iPhone 整屏实录。左侧从示例销量生成趋势和横向排行。右侧由模型联网查询 2026 年 6–11 月黄金月均价（美元/金衡盎司），依次展示查证过程、走势图、各月价格和来源。[世界银行 9 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [12 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
+两段都是 iPhone 整屏实录。左侧从示例销量生成趋势和横向排行。右侧由模型联网查询 2026 年 6–11 月黄金月均价，用彩色标签展示区间高点、低点和涨跌幅，随后绘制走势、列出各月价格及来源。价格单位为美元/金衡盎司。[世界银行 9 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [12 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
 
 [单独观看咖啡销量](docs/reviews/evidence/OPENUI_COFFEE_FESTIVAL_DEMO_2026-12-09.gif) · [单独观看黄金走势](docs/reviews/evidence/OPENUI_GOLD_PRICE_DEMO_2026-12-09.gif)
 

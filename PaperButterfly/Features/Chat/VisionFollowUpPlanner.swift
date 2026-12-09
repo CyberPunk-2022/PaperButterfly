@@ -53,7 +53,8 @@ final class VisionFollowUpPlanner {
         }
     }
 
-    private let systemInstruction = """
+    private var systemInstruction: String {
+        AppLocalization.prompt("vision.followUp", chinese: """
     你是图片追问的调度器，不直接回答用户。
     根据用户问题和已有图片分析，判断是否必须重新查看原图才能回答。
     仅当已有分析缺少用户明确需要的视觉细节时才调用工具；否则不调用工具。
@@ -61,28 +62,30 @@ final class VisionFollowUpPlanner {
     只输出 JSON：
     {"tool":null}
     或 {"tool":"analyze_images","arguments":{"imageIDs":["UUID"],"prompt":"需要观察的具体细节"}}。
-    """
+    """)
+    }
 
     private func makePrompt(
         question: String,
         candidates: [VisionAnalysisCandidate]
     ) -> String {
+        let separator = AppLocalization.text("；", "; ")
         let imageList = candidates.map { candidate in
             """
-            图片 ID：\(candidate.attachmentID.uuidString)
-            已有概述：\(candidate.analysis.summary)
-            已有文字：\(candidate.analysis.visibleText.prefix(12).joined(separator: "；"))
-            已有细节：\(candidate.analysis.relevantDetails.prefix(12).joined(separator: "；"))
-            不确定项：\(candidate.analysis.uncertainties.prefix(6).joined(separator: "；"))
+            \(AppLocalization.text("图片 ID：", "Image ID: "))\(candidate.attachmentID.uuidString)
+            \(AppLocalization.text("已有概述：", "Previous summary: "))\(candidate.analysis.summary)
+            \(AppLocalization.text("已有文字：", "Visible text: "))\(candidate.analysis.visibleText.prefix(12).joined(separator: separator))
+            \(AppLocalization.text("已有细节：", "Observed details: "))\(candidate.analysis.relevantDetails.prefix(12).joined(separator: separator))
+            \(AppLocalization.text("不确定项：", "Uncertainties: "))\(candidate.analysis.uncertainties.prefix(6).joined(separator: separator))
             """
         }
         .joined(separator: "\n\n")
 
         return """
-        用户追问：
+        \(AppLocalization.text("用户追问：", "User follow-up"))
         \(question)
 
-        可复用的图片分析：
+        \(AppLocalization.text("可复用的图片分析：", "Available image analyses"))
         \(imageList)
         """
     }

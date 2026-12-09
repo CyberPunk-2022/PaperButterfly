@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.openui
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.graphics.Typeface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -128,7 +129,7 @@ internal fun CardAction(
                     try {
                         uri.openUri(step.getString("text"))
                     } catch (_: IllegalArgumentException) {
-                        feedback = "无法打开链接"
+                        feedback = appText("无法打开链接")
                     }
             }
     }

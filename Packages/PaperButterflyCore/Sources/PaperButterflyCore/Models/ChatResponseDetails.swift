@@ -151,16 +151,16 @@ public struct ChatResponseDetails: Codable, Sendable, Equatable {
         let images = activityTimeline.contains { $0.kind == .image }
         let trimmed = activityTimeline.contains { $0.kind == .contextTrim }
         let summary = [
-            trimmed ? "已自动精简上下文" : nil,
-            activityTimeline.contains { $0.kind == .research } ? "查证受限" : nil,
-            searches > 0 ? "搜索 \(searches) 次" : nil,
-            reads > 0 ? "阅读网页 \(reads) 次" : nil,
-            fetches > 0 ? "读取网页 \(fetches) 次" : nil,
-            finds > 0 ? "页内查找 \(finds) 次" : nil,
-            other > 0 ? "联网操作 \(other) 次" : nil,
-            visibleActivities.contains { $0.kind == .createImage } ? "生成图片" : nil,
-            activityTimeline.contains { $0.kind == .createVideo } ? "生成视频" : nil,
-            images ? "图片分析" : nil
+            trimmed ? AppLocalization.text("已自动精简上下文") : nil,
+            activityTimeline.contains { $0.kind == .research } ? AppLocalization.text("查证受限") : nil,
+            searches > 0 ? AppLocalization.text("搜索 \(searches) 次", "Searches: \(searches)") : nil,
+            reads > 0 ? AppLocalization.text("阅读网页 \(reads) 次", "Pages read: \(reads)") : nil,
+            fetches > 0 ? AppLocalization.text("读取网页 \(fetches) 次", "Pages fetched: \(fetches)") : nil,
+            finds > 0 ? AppLocalization.text("页内查找 \(finds) 次", "Page matches: \(finds)") : nil,
+            other > 0 ? AppLocalization.text("联网操作 \(other) 次", "Web actions: \(other)") : nil,
+            visibleActivities.contains { $0.kind == .createImage } ? AppLocalization.text("生成图片") : nil,
+            activityTimeline.contains { $0.kind == .createVideo } ? AppLocalization.text("生成视频") : nil,
+            images ? AppLocalization.text("图片分析") : nil
         ].compactMap { $0 }
         return summary.isEmpty ? nil : summary.joined(separator: " · ")
     }

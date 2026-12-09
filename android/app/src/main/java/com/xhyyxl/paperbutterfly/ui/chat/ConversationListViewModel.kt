@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -62,7 +63,7 @@ class ConversationListViewModel(
             runCatching {
                 conversationRepository.deleteConversation(conversation)
                 withContext(Dispatchers.IO) { ImageAttachmentStore.removeConversationFiles(appContext, conversation.id) }
-            }.onFailure { errorMessage.value = it.message ?: "删除对话失败" }
+            }.onFailure { errorMessage.value = it.message ?: appText("删除对话失败") }
         }
     }
 

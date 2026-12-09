@@ -9,6 +9,30 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLanguageSelectionChangesTheSystemTextOnTheWire() async throws {
+        for language in AppLanguage.allCases {
+            MockURLProtocol.requestHandler = { request in
+                let payload = try Self.requestJSON(request)
+                let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+                let system = try XCTUnwrap(messages.first { $0["role"] as? String == "system" })
+                let encoded = String(decoding: try JSONSerialization.data(withJSONObject: system), as: UTF8.self)
+                let user = try XCTUnwrap(messages.last { $0["role"] as? String == "user" })
+                let userText = String(decoding: try JSONSerialization.data(withJSONObject: user), as: UTF8.self)
+                XCTAssertTrue(encoded.contains(language == .english ? "The client supplies" : "由客户端提供"))
+                XCTAssertTrue(userText.contains(language == .english ? "[Device time]" : "【设备时间】"))
+                XCTAssertTrue(userText.contains("Keep this exact message."))
+                return try Self.response(to: request)
+            }
+            let events = try await AppLocalization.$turnLanguage.withValue(language) {
+                try await streamEvents(
+                    messages: [ChatMessage(role: .user, content: [.text("Keep this exact message.")])],
+                    turnContext: ChatTurnContext()
+                )
+            }
+            XCTAssertFalse(events.isEmpty)
+        }
+    }
+
     func testLowestReasoningIsEncodedForTheSelectedEndpointAndModel() async throws {
         let cases: [(host: String, model: String, format: ProviderType, wire: String)] = [
             ("example.com", "claude-opus-5-5", .anthropic, #"{"output_config":{"effort":"low"}}"#),

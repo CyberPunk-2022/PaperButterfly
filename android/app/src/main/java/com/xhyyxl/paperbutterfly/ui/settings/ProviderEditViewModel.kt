@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import com.xhyyxl.paperbutterfly.domain.ChatAPIFormat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -80,7 +81,7 @@ internal class ProviderEditViewModel(
         if (providerId != null) {
             viewModelScope.launch {
                 try {
-                    val provider = requireNotNull(providerRepository.getProviderById(providerId)) { "服务商已删除。" }
+                    val provider = requireNotNull(providerRepository.getProviderById(providerId)) { appText("服务商已删除。") }
                     _uiState.value = ProviderEditUiState(
                         name = provider.name,
                         baseUrl = provider.baseUrl,
@@ -199,9 +200,9 @@ internal class ProviderEditViewModel(
             val current = _uiState.value.copy(isTesting = false)
             _uiState.value = result.fold(
                 onSuccess = { models ->
-                    current.copy(remoteModels = models, infoMessage = "已获取 ${models.size} 个模型。")
+                    current.copy(remoteModels = models, infoMessage = appText("已获取 ${models.size} 个模型。", "Fetched ${models.size} models."))
                 },
-                onFailure = { current.copy(errorMessage = it.message ?: "连接测试失败。") }
+                onFailure = { current.copy(errorMessage = it.message ?: appText("连接测试失败。")) }
             )
         }
     }
@@ -217,7 +218,7 @@ internal class ProviderEditViewModel(
             try {
                 database.withTransaction {
                     val currentProvider = providerId?.let {
-                        requireNotNull(providerRepository.getProviderById(it)) { "服务商已删除。" }
+                        requireNotNull(providerRepository.getProviderById(it)) { appText("服务商已删除。") }
                     }
                     val name = state.name.trim()
                     val baseUrl = state.normalizedBaseUrl

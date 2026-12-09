@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.openui
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -541,7 +542,7 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                             )
                         }
                     ) {
-                        Text("复制代码")
+                        Text(appText("复制代码"))
                     }
                 }
                 Text(
@@ -719,7 +720,7 @@ private fun NodeContent(node: JSONObject, enabled: Boolean, change: (String, Any
                         OutlinedButton({ open = true }, enabled = enabled) {
                             Text(
                                 options.find { it.first == p.optString("value") }?.second
-                                    ?: p.optString("placeholder", "选择")
+                                    ?: p.optString("placeholder", appText("选择"))
                             )
                         }
                         DropdownMenu(open, { open = false }) {

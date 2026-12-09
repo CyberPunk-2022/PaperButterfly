@@ -1,3 +1,4 @@
+import PaperButterflyCore
 import SwiftUI
 import SwiftData
 
@@ -219,7 +220,7 @@ private struct ConversationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(conversation.title)
+            Text(conversation.title == "新对话" ? AppLocalization.text("新对话") : conversation.title)
                 .font(.headline)
                 .lineLimit(1)
             Text(ConversationRelativeTimeFormatter.string(from: conversation.updatedAt))
@@ -233,10 +234,22 @@ private struct ConversationRow: View {
 enum ConversationRelativeTimeFormatter {
     static func string(from date: Date, now: Date = Date()) -> String {
         let interval = max(0, now.timeIntervalSince(date))
+        if AppLocalization.language == .english, (60..<604_800).contains(interval) {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.locale = AppLanguage.english.locale
+            formatter.unitsStyle = .full
+            var elapsed = DateComponents()
+            switch interval {
+            case ..<3_600: elapsed.minute = -Int(interval / 60)
+            case ..<86_400: elapsed.hour = -Int(interval / 3_600)
+            default: elapsed.day = -Int(interval / 86_400)
+            }
+            return formatter.localizedString(from: elapsed)
+        }
 
         switch interval {
         case ..<60:
-            return "刚刚"
+            return AppLocalization.text("刚刚")
         case ..<3_600:
             return "\(Int(interval / 60)) 分钟前"
         case ..<86_400:
@@ -249,6 +262,7 @@ enum ConversationRelativeTimeFormatter {
                     .year()
                     .month(.twoDigits)
                     .day(.twoDigits)
+                    .locale(AppLocalization.language.locale)
             )
         }
     }

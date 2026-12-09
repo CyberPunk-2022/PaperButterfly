@@ -187,11 +187,13 @@ public struct APIConfigTransfer: Codable, Sendable, Equatable {
 
     public struct Failure: LocalizedError, Sendable {
         public let message: String
-        public var errorDescription: String? { message }
+        public var errorDescription: String? { AppLocalization.text(message) }
         public init(_ message: String) { self.message = message }
     }
 
-    public static func mediaLabel(_ kind: CreatedMedia.Kind) -> String { kind == .image ? "生图模型" : "视频模型" }
+    public static func mediaLabel(_ kind: CreatedMedia.Kind) -> String {
+        AppLocalization.text(kind == .image ? "生图模型" : "视频模型")
+    }
 
     public func clipboardText() throws -> String {
         try validate()
@@ -212,7 +214,7 @@ public struct APIConfigTransfer: Codable, Sendable, Equatable {
 
     private func validate() throws {
         guard format == Self.identifier else { throw Failure("不是有效的纸蝴蝶配置（format 标识不匹配）。") }
-        guard version <= Self.supportedVersion else { throw Failure("配置版本过新（v\(version)），请升级应用后再导入。") }
+        guard version <= Self.supportedVersion else { throw Failure(AppLocalization.text("配置版本过新（v\(version)），请升级应用后再导入。", "Config version v\(version) is newer than this app supports. Update the app and try again.")) }
         let media = mediaModels.entries
         guard version >= Self.chatOnlyVersion, version != Self.chatOnlyVersion || (media.isEmpty && bocha == nil) else {
             throw Failure("配置内容与版本不匹配。")
@@ -221,26 +223,26 @@ public struct APIConfigTransfer: Codable, Sendable, Equatable {
         guard !providers.isEmpty || !media.isEmpty || bocha != nil else { throw Failure("配置中没有服务商、创作模型或博查设置。") }
         for (kind, item) in media {
             let label = Self.mediaLabel(kind)
-            guard !item.settings.model.isEmpty else { throw Failure("\(label)缺少模型 ID。") }
-            guard item.settings.endpoint != nil else { throw Failure("\(label)的 Base URL 必须是有效的 HTTPS 地址。") }
+            guard !item.settings.model.isEmpty else { throw Failure(AppLocalization.text("\(label)缺少模型 ID。", "\(label) is missing a model ID.")) }
+            guard item.settings.endpoint != nil else { throw Failure(AppLocalization.text("\(label)的 Base URL 必须是有效的 HTTPS 地址。", "\(label) must have a valid HTTPS Base URL.")) }
             guard let format = item.imageFormat, kind != .video || format == .ark else {
-                throw Failure("\(label)的接口格式不受支持。")
+                throw Failure(AppLocalization.text("\(label)的接口格式不受支持。", "The API format for \(label) is not supported."))
             }
         }
         for (index, provider) in providers.enumerated() {
             let name = provider.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !name.isEmpty else { throw Failure("第 \(index + 1) 个服务商缺少名称。") }
-            guard provider.type != nil else { throw Failure("服务商「\(name)」的类型不受支持。") }
+            guard !name.isEmpty else { throw Failure(AppLocalization.text("第 \(index + 1) 个服务商缺少名称。", "Provider \(index + 1) has no name.")) }
+            guard provider.type != nil else { throw Failure(AppLocalization.text("服务商「\(name)」的类型不受支持。", "The provider type for \(name) is not supported.")) }
             let url = URLComponents(string: provider.baseUrl.trimmingCharacters(in: .whitespacesAndNewlines))
             guard let scheme = url?.scheme?.lowercased(), ["http", "https"].contains(scheme), url?.host?.isEmpty == false else {
-                throw Failure("服务商「\(name)」的 Base URL 无效（需为 HTTP 或 HTTPS 地址）。")
+                throw Failure(AppLocalization.text("服务商「\(name)」的 Base URL 无效（需为 HTTP 或 HTTPS 地址）。", "The Base URL for \(name) must use HTTP or HTTPS."))
             }
             for (modelIndex, model) in provider.models.enumerated() {
                 guard !model.modelIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw Failure("服务商「\(name)」的第 \(modelIndex + 1) 个模型缺少模型 ID。")
+                    throw Failure(AppLocalization.text("服务商「\(name)」的第 \(modelIndex + 1) 个模型缺少模型 ID。", "Model \(modelIndex + 1) for \(name) has no model ID."))
                 }
                 if let window = model.contextWindowTokens, window <= 0 || window > Int32.max {
-                    throw Failure("模型「\(model.modelIdentifier)」的上下文窗口必须是正整数。")
+                    throw Failure(AppLocalization.text("模型「\(model.modelIdentifier)」的上下文窗口必须是正整数。", "The context window for \(model.modelIdentifier) must be a positive integer."))
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.characters
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -104,7 +105,7 @@ internal fun CharacterChatsScreen(
         scope.launch(Dispatchers.Main.immediate) {
             try {
                 val model = checkNotNull(availableModels.firstOrNull { it.isDefault } ?: availableModels.firstOrNull()) {
-                    "请在设置中配置可用的聊天模型。"
+                    appText("请在设置中配置可用的聊天模型。")
                 }
                 val ids = availableModels.map { it.id }.toSet()
                 if (character.modelProfileId != null && character.modelProfileId !in ids) {
@@ -118,7 +119,7 @@ internal fun CharacterChatsScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "无法打开角色对话。"
+                error = failure.message ?: appText("无法打开角色对话。")
             } finally {
                 opening = false
             }
@@ -132,10 +133,10 @@ internal fun CharacterChatsScreen(
         ) {
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
                 if (rows.isNotEmpty() && listState.firstVisibleItemIndex > 0) {
-                    Text("角色", style = MaterialTheme.typography.titleMedium)
+                    Text(appText("角色"), style = MaterialTheme.typography.titleMedium)
                 }
                 AppToolbarButton(
-                    Icons.Default.Add, "新增角色", onClick = { showEditor = true },
+                    Icons.Default.Add, appText("新增角色"), onClick = { showEditor = true },
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)
                 )
             }
@@ -143,8 +144,8 @@ internal fun CharacterChatsScreen(
                 conversationSearchHeader(search, empty = rows.isEmpty(), title = { CharacterListTitle() }) {
                     if (search.query.isNotEmpty()) ConversationSearchFeedback(search, characters = true)
                     else ChatEmptyState(
-                        Icons.Outlined.AccountCircle, "还没有角色",
-                        "点击右上角创建角色，设定故事从哪里开始。"
+                        Icons.Outlined.AccountCircle, appText("还没有角色"),
+                        appText("点击右上角创建角色，设定故事从哪里开始。")
                     )
                 }
                 itemsIndexed(rows, key = { _, character -> character.id }) { index, character ->
@@ -154,7 +155,7 @@ internal fun CharacterChatsScreen(
                             modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp)
                                 .combinedClickable(
                                     enabled = !opening,
-                                    onLongClickLabel = "角色操作",
+                                    onLongClickLabel = appText("角色操作"),
                                     onLongClick = { menuCharacterId = character.id },
                                     onClick = { open(character, result) }
                                 )
@@ -189,7 +190,7 @@ internal fun CharacterChatsScreen(
                             onDismissRequest = { menuCharacterId = null }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("编辑角色") },
+                                text = { Text(appText("编辑角色")) },
                                 onClick = {
                                     menuCharacterId = null
                                     editingCharacter = character
@@ -223,7 +224,7 @@ internal fun CharacterChatsScreen(
 @Composable
 private fun CharacterListTitle() {
     Text(
-        "角色",
+        appText("角色"),
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).semantics { heading() },
         style = MaterialTheme.typography.headlineLarge
     )
@@ -264,7 +265,7 @@ internal fun CharacterEditor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    error = "无法读取所选头像。"
+                    error = appText("无法读取所选头像。")
                 } finally {
                     busy = false
                 }
@@ -282,7 +283,7 @@ internal fun CharacterEditor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    error = "无法读取所选聊天背景。"
+                    error = appText("无法读取所选聊天背景。")
                 } finally {
                     busy = false
                 }
@@ -312,7 +313,7 @@ internal fun CharacterEditor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "无法保存角色。"
+                error = failure.message ?: appText("无法保存角色。")
             } finally {
                 busy = false
             }
@@ -322,52 +323,52 @@ internal fun CharacterEditor(
     val colors = MaterialTheme.colorScheme
     AppEditorSheet(onDismiss = onDismiss, canDismiss = !busy) {
         EditorForm(
-            title = if (character == null) "新增角色" else "编辑角色",
+            title = if (character == null) appText("新增角色") else appText("编辑角色"),
             onCancel = onDismiss,
             onSave = { save() },
             canSave = canSave,
             canCancel = !busy
         ) {
-            SettingsGroup("角色") {
+            SettingsGroup(appText("角色")) {
                 SettingsInput(
-                    name, { name = it }, "角色名", enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = "角色名" }
+                    name, { name = it }, appText("角色名"), enabled = !busy,
+                    modifier = Modifier.semantics { contentDescription = appText("角色名") }
                 )
                 SettingsDivider()
-                CharacterTextField("角色设定", setting, { setting = it }, 114.sp, enabled = !busy)
+                CharacterTextField(appText("角色设定"), setting, { setting = it }, 114.sp, enabled = !busy)
             }
-            SettingsGroup("开场") {
-                CharacterTextField("角色开场白", greeting, { greeting = it }, 68.sp, enabled = !busy)
+            SettingsGroup(appText("开场")) {
+                CharacterTextField(appText("角色开场白"), greeting, { greeting = it }, 68.sp, enabled = !busy)
                 SettingsDivider()
-                CharacterTextField("故事背景（选填）", scene, { scene = it }, 68.sp, enabled = !busy)
+                CharacterTextField(appText("故事背景（选填）"), scene, { scene = it }, 68.sp, enabled = !busy)
             }
             SettingsGroup {
                 CharacterTextField(
-                    "AI 行为准则（选填）", behaviorGuidelines, { behaviorGuidelines = it }, 92.sp, enabled = !busy
+                    appText("AI 行为准则（选填）"), behaviorGuidelines, { behaviorGuidelines = it }, 92.sp, enabled = !busy
                 )
                 SettingsDivider()
-                CharacterTextField("故事发展大纲（选填）", storyOutline, { storyOutline = it }, 114.sp, enabled = !busy)
+                CharacterTextField(appText("故事发展大纲（选填）"), storyOutline, { storyOutline = it }, 114.sp, enabled = !busy)
             }
             Column {
-                SettingsGroup("模型") {
+                SettingsGroup(appText("模型")) {
                     CharacterModelPicker(
-                        "对话模型", available, providers, selectedModel?.id ?: modelId,
-                        if (available.isEmpty()) "尚未配置" else "原绑定的模型不可用",
+                        appText("对话模型"), available, providers, selectedModel?.id ?: modelId,
+                        if (available.isEmpty()) appText("尚未配置") else appText("原绑定的模型不可用"),
                         enabled = !busy, onSelect = { modelId = it }
                     )
                     val visionModels = available.filter { it.hasVisionCapability() }
                     if (selectedModel?.hasVisionCapability() != true && visionModels.isNotEmpty()) {
                         SettingsDivider()
                         CharacterModelPicker(
-                            "视觉辅助模型", visionModels, providers, visionModelId, "原绑定的模型不可用",
+                            appText("视觉辅助模型"), visionModels, providers, visionModelId, appText("原绑定的模型不可用"),
                             enabled = !busy, automatic = true, onSelect = { visionModelId = it }
                         )
                     }
                 }
-                if (available.isEmpty()) SettingsNote("在设置中添加模型后，就可以继续角色对话。")
+                if (available.isEmpty()) SettingsNote(appText("在设置中添加模型后，就可以继续角色对话。"))
             }
-            SettingsGroup("照片") {
-                SettingsAction(if (avatar == null) "上传头像" else "更换头像", !busy, { avatarPicker.launch(pickImage) }) {
+            SettingsGroup(appText("照片")) {
+                SettingsAction(if (avatar == null) appText("上传头像") else appText("更换头像"), !busy, { avatarPicker.launch(pickImage) }) {
                     CharacterAvatar(
                         name, avatar, 34.dp,
                         placeholderBackground = colors.primary.copy(alpha = 0.14f),
@@ -376,26 +377,26 @@ internal fun CharacterEditor(
                 }
                 SettingsDivider()
                 SettingsAction(
-                    if (background == null) "上传聊天背景" else "更换聊天背景", !busy, { backgroundPicker.launch(pickImage) }
+                    if (background == null) appText("上传聊天背景") else appText("更换聊天背景"), !busy, { backgroundPicker.launch(pickImage) }
                 ) {
                     Icon(Icons.Outlined.Image, contentDescription = null)
                 }
                 if (avatar != null) {
                     SettingsDivider()
-                    CharacterDestructiveAction("移除头像", !busy) { avatar = null }
+                    CharacterDestructiveAction(appText("移除头像"), !busy) { avatar = null }
                 }
                 if (background != null) {
                     SettingsDivider()
                     CharacterPhoto(
-                        background, "聊天背景预览", Modifier.fillMaxWidth().padding(16.dp).height(108.dp), ContentScale.Crop
+                        background, appText("聊天背景预览"), Modifier.fillMaxWidth().padding(16.dp).height(108.dp), ContentScale.Crop
                     )
                     SettingsDivider()
-                    CharacterDestructiveAction("移除背景", !busy) { background = null }
+                    CharacterDestructiveAction(appText("移除背景"), !busy) { background = null }
                 }
             }
             if (onDelete != null) {
                 SettingsGroup {
-                    CharacterDestructiveAction("删除角色", !busy) { showsDeleteConfirmation = true }
+                    CharacterDestructiveAction(appText("删除角色"), !busy) { showsDeleteConfirmation = true }
                 }
             }
         }
@@ -409,9 +410,9 @@ internal fun CharacterEditor(
     if (showsDeleteConfirmation && onDelete != null) {
         AlertDialog(
             onDismissRequest = { showsDeleteConfirmation = false },
-            title = { Text("删除角色") },
-            text = { Text("会同时删除这个角色的本地聊天记录和附件。") },
-            dismissButton = { TextButton(onClick = { showsDeleteConfirmation = false }) { Text("取消") } },
+            title = { Text(appText("删除角色")) },
+            text = { Text(appText("会同时删除这个角色的本地聊天记录和附件。")) },
+            dismissButton = { TextButton(onClick = { showsDeleteConfirmation = false }) { Text(appText("取消")) } },
             confirmButton = {
                 TextButton(
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
@@ -427,13 +428,13 @@ internal fun CharacterEditor(
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
-                                error = failure.message ?: "无法删除角色。"
+                                error = failure.message ?: appText("无法删除角色。")
                             } finally {
                                 busy = false
                             }
                         }
                     }
-                ) { Text("删除角色和聊天记录") }
+                ) { Text(appText("删除角色和聊天记录")) }
             }
         )
     }
@@ -510,7 +511,7 @@ private fun CharacterModelPicker(
         ) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             Text(
-                selected?.let(::modelLabel) ?: if (selectedId == null && automatic) "自动选择" else missingLabel,
+                selected?.let(::modelLabel) ?: if (selectedId == null && automatic) appText("自动选择") else missingLabel,
                 style = MaterialTheme.typography.bodyLarge, color = valueColor,
                 textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
@@ -520,7 +521,7 @@ private fun CharacterModelPicker(
         DropdownMenu(expanded = expanded && selectable, onDismissRequest = { expanded = false }) {
             if (automatic) {
                 DropdownMenuItem(
-                    text = { Text("自动选择") }, onClick = { onSelect(null); expanded = false },
+                    text = { Text(appText("自动选择")) }, onClick = { onSelect(null); expanded = false },
                     trailingIcon = { if (selectedId == null) Icon(Icons.Default.Check, null) }
                 )
             }
@@ -538,8 +539,8 @@ private fun CharacterModelPicker(
 private fun CharacterError(message: String, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("操作失败") },
+        title = { Text(appText("操作失败")) },
         text = { Text(message) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("好") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text(appText("好")) } }
     )
 }

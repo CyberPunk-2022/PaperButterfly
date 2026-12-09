@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.updates
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.app.Activity
 import android.app.Application
 import android.content.ActivityNotFoundException
@@ -76,12 +77,12 @@ internal class UpdateViewModel(application: Application) : AndroidViewModel(appl
                     recent(now, preferences.getLong("deferred_at", 0), deferInterval)
                 mutableState.value = UpdateState(
                     prompt = update?.takeUnless { !manual && wasDeferred }?.let { UpdatePrompt.Available(it) },
-                    feedback = if (manual && update == null) "当前已是最新可用版本" else null
+                    feedback = if (manual && update == null) appText("当前已是最新可用版本") else null
                 )
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                mutableState.value = UpdateState(feedback = if (manual) "暂时无法检查更新，请稍后重试" else null)
+                mutableState.value = UpdateState(feedback = if (manual) appText("暂时无法检查更新，请稍后重试") else null)
             } finally {
                 mutableState.update { it.copy(checking = false) }
             }
@@ -127,7 +128,7 @@ internal class UpdateViewModel(application: Application) : AndroidViewModel(appl
                 throw error
             } catch (_: Exception) {
                 mutableState.update {
-                    it.copy(prompt = UpdatePrompt.Available(release, "下载或校验失败，请重试。"))
+                    it.copy(prompt = UpdatePrompt.Available(release, appText("下载或校验失败，请重试。")))
                 }
             } finally {
                 if (!keep) apk?.delete()
@@ -143,14 +144,14 @@ internal class UpdateViewModel(application: Application) : AndroidViewModel(appl
         val ready = state.value.prompt as? UpdatePrompt.Ready ?: return
         if (!ready.apk.isFile) {
             mutableState.update {
-                it.copy(prompt = UpdatePrompt.Available(ready.release, "安装包已被系统清理，请重新下载。"))
+                it.copy(prompt = UpdatePrompt.Available(ready.release, appText("安装包已被系统清理，请重新下载。")))
             }
             return
         }
         try {
             if (!activity.packageManager.canRequestPackageInstalls()) {
                 activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
-                setInstallHint(ready, "允许纸蝴蝶安装应用后，返回这里点「安装更新」。")
+                setInstallHint(ready, appText("允许纸蝴蝶安装应用后，返回这里点「安装更新」。"))
                 return
             }
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", ready.apk)
@@ -159,11 +160,11 @@ internal class UpdateViewModel(application: Application) : AndroidViewModel(appl
                 clipData = ClipData.newRawUri("PaperButterfly APK", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
-            setInstallHint(ready, "请在系统安装界面确认更新。")
+            setInstallHint(ready, appText("请在系统安装界面确认更新。"))
         } catch (_: ActivityNotFoundException) {
-            setInstallHint(ready, "系统安装界面暂不可用。")
+            setInstallHint(ready, appText("系统安装界面暂不可用。"))
         } catch (_: SecurityException) {
-            setInstallHint(ready, "系统限制了安装权限，请检查设备设置。")
+            setInstallHint(ready, appText("系统限制了安装权限，请检查设备设置。"))
         }
     }
 

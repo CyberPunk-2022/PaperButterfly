@@ -515,7 +515,7 @@ private struct CharacterTextEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label)
+            Text(AppLocalization.text(label))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -523,7 +523,7 @@ private struct CharacterTextEditor: View {
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .frame(height: height)
-                .accessibilityLabel(label)
+                .accessibilityLabel(AppLocalization.text(label))
                 .accessibilityIdentifier(identifier)
         }
     }

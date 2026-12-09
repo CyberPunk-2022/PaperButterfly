@@ -137,7 +137,7 @@ struct ProviderEditorView: View {
             )) {
                 Button("好", role: .cancel) {}
             } message: {
-                Text(errorMessage ?? "")
+                Text(AppLocalization.text(errorMessage ?? ""))
             }
         }
         .interactiveDismissDisabled(isSaving)
@@ -157,7 +157,7 @@ struct ProviderEditorView: View {
                     ProviderLogo(preset: preset)
                     Text("Base URL")
                     Spacer()
-                    Text(preset.name).foregroundStyle(.secondary)
+                    Text(AppLocalization.text(preset.name)).foregroundStyle(.secondary)
                 }
             }
             TextField("https://api.example.com/v1", text: $baseURL)
@@ -208,11 +208,11 @@ struct ProviderEditorView: View {
                         models: remoteModels, savedIDs: savedIDs, drafts: $drafts
                     )
                 } label: {
-                    Label("勾选模型（已选 \(remoteSelectionCount)）", systemImage: "checklist")
+                    Label(AppLocalization.text("勾选模型（已选 \(remoteSelectionCount)）", "Select models (\(remoteSelectionCount) selected)"), systemImage: "checklist")
                 }
             }
             if let status {
-                Text(status).font(.footnote).foregroundStyle(.secondary)
+                Text(AppLocalization.text(status)).font(.footnote).foregroundStyle(.secondary)
             }
 
             ForEach(savedModels) { model in
@@ -348,7 +348,7 @@ struct ProviderEditorView: View {
                 let models = try await provider.availableModels()
                 try Task.checkCancellation()
                 remoteModels = models
-                status = models.isEmpty ? "服务商返回了空列表，可以手动添加模型。" : "已获取 \(models.count) 个模型。"
+                status = models.isEmpty ? "服务商返回了空列表，可以手动添加模型。" : AppLocalization.text("已获取 \(models.count) 个模型。", "Fetched \(models.count) models.")
             } catch {
                 guard !Task.isCancelled else { return }
                 errorMessage = error.localizedDescription
@@ -441,7 +441,7 @@ private struct ProviderPresetRow: View {
         } label: {
             HStack {
                 ProviderLogo(preset: preset)
-                Text(preset.name)
+                Text(AppLocalization.text(preset.name))
                 Spacer()
                 if preset == selected {
                     Image(systemName: "checkmark").foregroundStyle(Color.accentColor)

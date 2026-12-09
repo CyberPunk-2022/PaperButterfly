@@ -2,6 +2,8 @@ package com.xhyyxl.paperbutterfly.openui
 
 import android.content.Context
 import android.util.LruCache
+import com.xhyyxl.paperbutterfly.localization.AppLanguage
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -36,12 +38,13 @@ object OpenUIRuntime {
         searchImages: Boolean = true,
     ): String {
         val input = JSONObject().put("questions", org.json.JSONArray(questions)).toString()
-        val group = evaluate(bundle, input)?.let { JSONObject(it).optString("group") }
+        val group = if (loaded) evaluate(bundle, input)?.let { JSONObject(it).optString("group") } else null
         val domain = if (group in setOf("coach", "chess", "xiangqi")) "-" + group else ""
         val profile = if (!network) "-offline" else if (!searchImages) "-no-search" else ""
-        return if (domain.isEmpty() && profile.isEmpty()) prompt
+        val locale = if (AppLocalization.language == AppLanguage.ENGLISH) "-en" else ""
+        return if (domain.isEmpty() && profile.isEmpty() && locale.isEmpty()) prompt
         else
-            app.assets.open("openui" + domain + profile + "-prompt.txt").bufferedReader().use {
+            app.assets.open("openui" + domain + profile + locale + "-prompt.txt").bufferedReader().use {
                 it.readText()
             }
     }
@@ -157,7 +160,8 @@ object OpenUIRuntime {
     @Synchronized
     internal fun repairPlan(text: String, prompt: String): CardRepair? {
         if (!text.contains("```openui-lang") || text.length > 262144 || !::app.isInitialized || !loaded) return null
-        val plan = repairResult("repairReply", JSONObject().put("text", text).put("prompt", prompt)) ?: return null
+        val plan = repairResult("repairReply", JSONObject().put("text", text).put("prompt", prompt)
+            .put("language", AppLocalization.language.tag)) ?: return null
         return CardRepair(plan.getString("program"), plan.getInt("start"), plan.getInt("end"),
             plan.getString("instructions"), plan.getString("input"))
     }

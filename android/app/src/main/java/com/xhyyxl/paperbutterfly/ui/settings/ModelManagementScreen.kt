@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,10 +45,10 @@ fun ModelManagementScreen(
     var modelToDelete by remember { mutableStateOf<ModelProfileEntity?>(null) }
 
     SettingsPage(
-        title = "模型管理",
+        title = appText("模型管理"),
         onBack = onBack,
         actions = {
-            AppToolbarButton(Icons.Default.Add, "添加模型", enabled = firstProvider != null) {
+            AppToolbarButton(Icons.Default.Add, appText("添加模型"), enabled = firstProvider != null) {
                 firstProvider?.let { onAddModel(it.id) }
             }
         }
@@ -56,8 +57,8 @@ fun ModelManagementScreen(
             if (models.isEmpty()) {
                 SettingsEmptyState(
                     icon = Icons.Outlined.Memory,
-                    title = "还没有模型",
-                    description = "先添加一个服务商，再为它添加模型。"
+                    title = appText("还没有模型"),
+                    description = appText("先添加一个服务商，再为它添加模型。")
                 )
             } else {
                 models.forEachIndexed { index, model ->
@@ -67,17 +68,17 @@ fun ModelManagementScreen(
                             onClick = { onEditModel(model.providerId, model.id) },
                             onDelete = { modelToDelete = model }
                         ) {
-                            ModelSummary(model, providersById[model.providerId]?.name ?: "未知服务商")
+                            ModelSummary(model, providersById[model.providerId]?.name ?: appText("未知服务商"))
                         }
                     }
                 }
             }
         }
     }
-    SettingsError("操作失败", errorMessage, viewModel::dismissError)
+    SettingsError(appText("操作失败"), errorMessage, viewModel::dismissError)
     modelToDelete?.let { model ->
         DeleteSettingsItem(
-            title = "删除模型",
+            title = appText("删除模型"),
             message = model.displayName,
             onDismiss = { modelToDelete = null },
             onDelete = { viewModel.deleteModel(model) }
@@ -99,12 +100,12 @@ private fun ModelSummary(model: ModelProfileEntity, providerName: String) {
                 modifier = Modifier.size(12.dp)
             )
             Text(
-                if (model.hasVisionCapability()) "支持图片" else "纯文本",
+                if (model.hasVisionCapability()) appText("支持图片") else "纯文本",
                 style = MaterialTheme.typography.labelSmall,
                 color = secondary
             )
             if (model.isDefault) {
-                Text("默认", style = MaterialTheme.typography.labelSmall, color = secondary)
+                Text(appText("默认"), style = MaterialTheme.typography.labelSmall, color = secondary)
             }
         }
     }

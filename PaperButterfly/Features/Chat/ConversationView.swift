@@ -61,10 +61,12 @@ struct ConversationView: View {
     }
 
     var body: some View {
+        let title = character == nil && conversation.title == "新对话"
+            ? AppLocalization.text("新对话") : conversation.title
         MessageList(
             messages: messages,
             scrollToMessageID: scrollToMessageID,
-            conversationTitle: conversation.title,
+            conversationTitle: title,
             liveResponseMessageID: controller.liveResponseMessageID,
             lastSentAssistantID: controller.lastSentAssistantID,
             liveResponseDetails: controller.liveResponseDetails,
@@ -86,7 +88,7 @@ struct ConversationView: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
-                    Text(statusText)
+                    Text(AppLocalization.text(statusText))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -123,7 +125,7 @@ struct ConversationView: View {
             }
             .ignoresSafeArea()
         }
-        .navigationTitle(conversation.title)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if character == nil {
@@ -982,10 +984,10 @@ private struct MessageDisclosure<Content: View>: View {
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(title)
+                        Text(AppLocalization.text(title))
                             .foregroundStyle(accent)
                         if let subtitle, !subtitle.isEmpty {
-                            Text(subtitle)
+                            Text(AppLocalization.text(subtitle))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
@@ -1001,7 +1003,7 @@ private struct MessageDisclosure<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(title))
+            .accessibilityLabel(Text(AppLocalization.text(title)))
             .accessibilityValue(isExpanded ? Text("已展开") : Text("已收起"))
             .accessibilityHint(Text(subtitle ?? ""))
 
@@ -1086,9 +1088,9 @@ private struct MessageActivityRow: View {
 
     var body: some View {
         let detail = [
-            activity.kind == .contextTrim ? nil : activity.displayState,
+            activity.kind == .contextTrim ? nil : AppLocalization.text(activity.displayState),
             activity.preview,
-            activity.results.isEmpty ? nil : "\(activity.results.count) 条结果"
+            activity.results.isEmpty ? nil : AppLocalization.text("\(activity.results.count) 条结果", "\(activity.results.count) results")
         ].compactMap { $0 }.joined(separator: " · ")
         if activity.hasDetails {
             MessageDisclosure(
@@ -1120,7 +1122,7 @@ private struct MessageActivityRow: View {
         } else {
             Label {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(activity.title)
+                    Text(AppLocalization.text(activity.title))
                     Text(detail).font(.caption2).foregroundStyle(.secondary)
                 }
             } icon: {
@@ -1160,7 +1162,7 @@ private struct MessageWebSources: View {
         VStack(alignment: .leading, spacing: 8) {
             let title = sources.isEmpty
                 ? (isComplete ? "搜索未返回可用来源" : "联网搜索")
-                : "来源（\(sources.count)）"
+                : AppLocalization.text("来源（\(sources.count)）", "Sources (\(sources.count))")
             Label(title, systemImage: "globe")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -1204,7 +1206,7 @@ private struct MessageWebSourceLink: View {
                     .font(.footnote.weight(.medium))
                     .lineLimit(2)
                 if let host = source.url.host {
-                    Text(verbatim: showsFullURL ? source.url.absoluteString : (source.cited ? "已引用 · \(host)" : host))
+                    Text(verbatim: showsFullURL ? source.url.absoluteString : (source.cited ? AppLocalization.text("已引用 · \(host)", "Cited · \(host)") : host))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

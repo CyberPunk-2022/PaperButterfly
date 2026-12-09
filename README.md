@@ -13,10 +13,10 @@
 - **Bring your own API:** Connect a service that uses the OpenAI or Anthropic API format. No PaperButterfly server to deploy. Model access, content rules, and pricing depend on your provider.
 
 <p align="center">
-  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_EN_2026-12-09.gif" width="704" alt="Two full-screen iPhone recordings, with coffee sales and a horizontal ranking on the left and gold price research, chart, and sources on the right">
+  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_EN_2026-12-09.gif" width="704" alt="Two full-screen iPhone recordings, with coffee sales on the left and colored gold price badges, a line chart, and sources on the right">
 </p>
 
-Both full-screen iPhone recordings show English prompts and live replies. The coffee demo makes a sales trend and a horizontal ranking from sample figures. The gold demo shows the model's web research, then the chart, monthly prices, and sources. It covers June to November 2026 in US dollars per troy ounce. [World Bank September report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [December report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
+Both full-screen iPhone recordings show English prompts and live replies. The coffee demo creates a sales trend and horizontal ranking from sample figures. In the gold demo, the model looks up World Bank monthly prices from June to November 2026. Colored badges show the high, low, and overall change above the chart. Monthly prices in US dollars per troy ounce and sources follow. [World Bank September report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [December report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
 
 [Watch the coffee dashboard on its own](docs/reviews/evidence/OPENUI_COFFEE_FESTIVAL_DEMO_EN_2026-12-09.gif) · [Watch the gold chart on its own](docs/reviews/evidence/OPENUI_GOLD_PRICE_DEMO_EN_2026-12-09.gif)
 

@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -36,7 +37,7 @@ internal fun ConversationTitleSheet(
     val scope = rememberCoroutineScope()
     AppEditorSheet(onDismiss = onDismiss, canDismiss = !isSaving) {
         EditorForm(
-            title = "修改标题",
+            title = appText("修改标题"),
             onCancel = onDismiss,
             canCancel = !isSaving,
             canSave = normalizedTitle.isNotEmpty() && !isSaving,
@@ -49,7 +50,7 @@ internal fun ConversationTitleSheet(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        errorMessage = error.message ?: "未知错误"
+                        errorMessage = error.message ?: appText("未知错误")
                     } finally {
                         isSaving = false
                     }
@@ -58,9 +59,9 @@ internal fun ConversationTitleSheet(
         ) {
             SettingsGroup {
                 SettingsInput(
-                    title, { title = it }, "对话标题", enabled = !isSaving,
+                    title, { title = it }, appText("对话标题"), enabled = !isSaving,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.semantics { contentDescription = "对话标题" }
+                    modifier = Modifier.semantics { contentDescription = appText("对话标题") }
                 )
             }
         }
@@ -69,10 +70,10 @@ internal fun ConversationTitleSheet(
     errorMessage?.let { error ->
         AlertDialog(
             onDismissRequest = { errorMessage = null },
-            title = { Text("保存失败") },
+            title = { Text(appText("保存失败")) },
             text = { Text(error) },
             confirmButton = {
-                TextButton(onClick = { errorMessage = null }) { Text("好") }
+                TextButton(onClick = { errorMessage = null }) { Text(appText("好")) }
             }
         )
     }

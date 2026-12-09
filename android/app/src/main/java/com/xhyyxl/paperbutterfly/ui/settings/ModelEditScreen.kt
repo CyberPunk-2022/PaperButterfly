@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -34,7 +35,7 @@ fun ModelEditScreen(providerId: String, modelId: String?, onBack: () -> Unit) {
     val hasProvider = providers.any { it.id == state.providerId }
 
     EditorForm(
-        title = if (modelId == null) "添加模型" else "编辑模型",
+        title = if (modelId == null) appText("添加模型") else appText("编辑模型"),
         onCancel = onBack,
         onSave = { viewModel.save(onBack) },
         canSave = state.canSave && hasProvider
@@ -44,9 +45,9 @@ fun ModelEditScreen(providerId: String, modelId: String?, onBack: () -> Unit) {
                 CircularProgressIndicator(Modifier.size(24.dp))
             }
         } else {
-            SettingsGroup("服务商") {
+            SettingsGroup(appText("服务商")) {
                 SettingsPicker(
-                    "服务商",
+                    appText("服务商"),
                     providers.map { it.id to it.name },
                     state.providerId,
                     viewModel::onProviderChange,
@@ -54,46 +55,46 @@ fun ModelEditScreen(providerId: String, modelId: String?, onBack: () -> Unit) {
                 )
                 SettingsDivider()
                 SettingsAction(
-                    label = if (state.isLoadingModels) "正在获取模型…" else "获取该服务商的模型列表",
+                    label = if (state.isLoadingModels) appText("正在获取模型…") else appText("获取该服务商的模型列表"),
                     enabled = hasProvider && !state.isLoadingModels && !state.isSaving,
                     onClick = viewModel::loadRemoteModels
                 ) {
                     Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
-            SettingsGroup("模型") {
-                SettingsInput(state.modelIdentifier, viewModel::onIdentifierChange, "模型 ID，例如 gpt-4o-mini")
+            SettingsGroup(appText("模型")) {
+                SettingsInput(state.modelIdentifier, viewModel::onIdentifierChange, appText("模型 ID，例如 gpt-4o-mini"))
                 if (state.remoteModels.isNotEmpty()) {
                     SettingsDivider()
                     SettingsPicker(
-                        "远端模型",
+                        appText("远端模型"),
                         state.remoteModels.map { it.id to it.displayName },
                         state.modelIdentifier,
                         viewModel::onRemoteModelSelected
                     )
                 }
                 SettingsDivider()
-                SettingsInput(state.displayName, viewModel::onDisplayNameChange, "显示名称")
+                SettingsInput(state.displayName, viewModel::onDisplayNameChange, appText("显示名称"))
                 SettingsDivider()
-                SettingsToggle("支持图片理解", state.supportsVision, viewModel::onVisionChange)
+                SettingsToggle(appText("支持图片理解"), state.supportsVision, viewModel::onVisionChange)
                 SettingsDivider()
                 SettingsNote(VisionExplanation)
                 SettingsDivider()
-                SettingsToggle("设为默认模型", state.isDefault, viewModel::onDefaultChange)
+                SettingsToggle(appText("设为默认模型"), state.isDefault, viewModel::onDefaultChange)
             }
-            SettingsGroup("上下文窗口") {
+            SettingsGroup(appText("上下文窗口")) {
                 SettingsInput(
-                    state.contextWindow, viewModel::onContextWindowChange, "tokens（可留空）",
+                    state.contextWindow, viewModel::onContextWindowChange, appText("tokens（可留空）"),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !state.isSaving
                 )
                 val fallback = providers.firstOrNull { it.id == state.providerId }
                     ?.knownContextWindowTokens(state.modelIdentifier.trim()) ?: FALLBACK_CONTEXT_WINDOW_TOKENS
-                val help = if (state.contextWindow.isNotBlank() && state.contextWindowTokens == null) "请输入正整数。"
-                    else "留空时使用 ${NumberFormat.getIntegerInstance().format(fallback)} tokens。获取模型列表后，可填入服务商公布的窗口。"
+                val help = if (state.contextWindow.isNotBlank() && state.contextWindowTokens == null) appText("请输入正整数。")
+                    else appText("留空时使用 ${NumberFormat.getIntegerInstance().format(fallback)} tokens。获取模型列表后，可填入服务商公布的窗口。", "Leave blank to use ${NumberFormat.getIntegerInstance().format(fallback)} tokens. Fetch the model list to use the provider’s advertised context window.")
                 SettingsNote(help)
             }
         }
     }
-    SettingsError("模型配置失败", state.errorMessage, viewModel::dismissError)
+    SettingsError(appText("模型配置失败"), state.errorMessage, viewModel::dismissError)
 }

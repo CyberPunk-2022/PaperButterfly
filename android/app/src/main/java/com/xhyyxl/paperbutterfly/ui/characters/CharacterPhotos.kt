@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.characters
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -91,7 +92,7 @@ internal fun encodeCharacterPhoto(bitmap: Bitmap): ByteArray {
         check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output))
         quality -= 12
     } while (output.size() > MAX_PHOTO_BYTES && quality >= 16)
-    check(output.size() <= MAX_PHOTO_BYTES) { "照片压缩后仍然太大。" }
+    check(output.size() <= MAX_PHOTO_BYTES) { appText("照片压缩后仍然太大。") }
     return output.toByteArray()
 }
 
@@ -135,7 +136,7 @@ internal fun AvatarCropDialog(bitmap: Bitmap, onDismiss: () -> Unit, onSave: (By
 
     AppEditorSheet(onDismiss = onDismiss) {
         AppEditorBar(
-            title = "裁剪头像", onCancel = onDismiss, confirmLabel = "使用头像",
+            title = appText("裁剪头像"), onCancel = onDismiss, confirmLabel = appText("使用头像"),
             onConfirm = {
                 val side = AVATAR_SIDE.toFloat()
                 val cropped = Bitmap.createBitmap(AVATAR_SIDE, AVATAR_SIDE, Bitmap.Config.ARGB_8888)
@@ -160,7 +161,7 @@ internal fun AvatarCropDialog(bitmap: Bitmap, onDismiss: () -> Unit, onSave: (By
                 Canvas(
                     Modifier.size(side).clip(CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        .semantics { contentDescription = "圆形头像裁剪区域" }
+                        .semantics { contentDescription = appText("圆形头像裁剪区域") }
                         .pointerInput(bitmap, pixels) {
                             detectTransformGestures { _, pan, pinch, _ ->
                                 zoom = (zoom * pinch).coerceIn(1f, 5f)
@@ -182,10 +183,10 @@ internal fun AvatarCropDialog(bitmap: Bitmap, onDismiss: () -> Unit, onSave: (By
                         offset = constrainOffset(1f, bitmap, zoom, offset)
                     },
                     valueRange = 1f..5f,
-                    modifier = Modifier.width(side).semantics { contentDescription = "缩放头像" }
+                    modifier = Modifier.width(side).semantics { contentDescription = appText("缩放头像") }
                 )
                 Text(
-                    "拖动并缩放照片，圆内内容会显示为头像。",
+                    appText("拖动并缩放照片，圆内内容会显示为头像。"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

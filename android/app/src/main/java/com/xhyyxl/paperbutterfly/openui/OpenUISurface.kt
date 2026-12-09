@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.openui
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.content.Intent
 import android.graphics.Bitmap
 import android.webkit.*
@@ -238,7 +239,7 @@ internal fun OpenUIPhoto(p: JSONObject) {
                         if (p.optString("fit") == "contain") ContentScale.Fit else ContentScale.Crop,
                 )
             else if (photo.loading) CircularProgressIndicator(Modifier.size(24.dp))
-            else Text(alt.ifBlank { "图片不可用" })
+            else Text(alt.ifBlank { appText("图片不可用") })
         }
         photo.source?.let { item ->
             item.sourceUrl?.let { url ->

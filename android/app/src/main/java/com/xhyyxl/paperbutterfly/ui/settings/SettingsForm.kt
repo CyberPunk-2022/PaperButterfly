@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,8 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.xhyyxl.paperbutterfly.ui.theme.AppEditorBar
 
-internal const val VisionExplanation =
-    "仅开启能通过聊天接口理解图片的模型。GPT Image、DALL·E 等生图模型不能作为视觉辅助模型。"
+internal val VisionExplanation
+    get() = appText("仅开启能通过聊天接口理解图片的模型。GPT Image、DALL·E 等生图模型不能作为视觉辅助模型。")
 
 @Composable
 internal fun SettingsGroup(
@@ -96,7 +97,7 @@ internal fun EditorForm(
     onSave: () -> Unit,
     canSave: Boolean,
     canCancel: Boolean = true,
-    confirmLabel: String = "保存",
+    confirmLabel: String = appText("保存"),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
@@ -309,7 +310,7 @@ internal fun SettingsError(title: String, message: String?, onDismiss: () -> Uni
             onDismissRequest = onDismiss,
             title = { Text(title) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("好") } }
+            confirmButton = { TextButton(onClick = onDismiss) { Text(appText("好")) } }
         )
     }
 }

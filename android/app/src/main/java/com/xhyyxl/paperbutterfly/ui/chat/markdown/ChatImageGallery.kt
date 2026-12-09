@@ -2,6 +2,7 @@
 
 package com.xhyyxl.paperbutterfly.ui.chat.markdown
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -85,7 +86,7 @@ internal fun ChatImageGallery(images: List<ChatWebImage>, comparison: Boolean = 
     var expanded by rememberSaveable { mutableStateOf(false) }
     var previewIndex by rememberSaveable { mutableStateOf(0) }
     val sideBySide = comparison && images.size == 2
-    ImageGallerySurface(title ?: if (sideBySide) "图片对比" else "图片", note) {
+    ImageGallerySurface(title ?: if (sideBySide) appText("图片对比") else appText("图片"), note) {
         if (sideBySide) {
             BoxWithConstraints {
                 val columns = if (maxWidth >= 226.dp) 2 else 1
@@ -128,7 +129,7 @@ internal fun ChatImageGallery(images: List<ChatWebImage>, comparison: Boolean = 
                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)
                         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), CircleShape)
                 ) {
-                    Icon(Icons.Default.OpenInFull, "打开大图预览")
+                    Icon(Icons.Default.OpenInFull, appText("打开大图预览"))
                 }
             }
             if (images.size > 1) GalleryPagination(pager, images.size)
@@ -145,7 +146,7 @@ internal fun ChatImageGallery(images: List<ChatWebImage>, comparison: Boolean = 
             Unit
         }
         AppEditorSheet(onDismiss = dismiss) {
-            AppEditorBar(title = "图片", onCancel = null, onConfirm = dismiss, confirmLabel = "关闭")
+            AppEditorBar(title = appText("图片"), onCancel = null, onConfirm = dismiss, confirmLabel = appText("关闭"))
             Column(modifier = Modifier.fillMaxWidth().weight(1f).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HorizontalPager(state = expandedPager, modifier = Modifier.fillMaxWidth().weight(1f)) { index ->
                     GalleryPhoto(images[index], Modifier.fillMaxSize().padding(horizontal = 10.dp), large = true)
@@ -162,7 +163,7 @@ private fun GalleryPreview(image: ChatWebImage, modifier: Modifier, onClick: () 
     GalleryPhoto(
         image,
         modifier.clip(RoundedCornerShape(9.dp)).clickable(role = Role.Button, onClick = onClick).semantics {
-            contentDescription = image.title?.let { "查看大图，$it" } ?: "查看大图"
+            contentDescription = image.title?.let { "查看大图，$it" } ?: appText("查看大图")
         },
         large = false
     )
@@ -186,7 +187,7 @@ private fun GallerySource(image: ChatWebImage) {
             TextButton(
                 onClick = { uriHandler.openUri(link.toASCIIString()) },
                 modifier = Modifier.semantics {
-                    contentDescription = if (source != null) "打开图片来源，$host" else "打开图片链接，$host"
+                    contentDescription = if (source != null) appText("打开图片来源，$host", "Open image source, $host") else appText("打开图片链接，$host", "Open image link, $host")
                 }
             ) { Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
@@ -235,12 +236,12 @@ private fun GalleryPhoto(image: ChatWebImage, modifier: Modifier, large: Boolean
         when {
             bitmap != null -> Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = if (large) image.title ?: "图片" else null,
+                contentDescription = if (large) image.title ?: appText("图片") else null,
                 contentScale = if (large || image.portraitFor != null) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            state.failed -> Text("图片加载失败", style = MaterialTheme.typography.bodySmall)
-            else -> CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = "正在加载图片" })
+            state.failed -> Text(appText("图片加载失败"), style = MaterialTheme.typography.bodySmall)
+            else -> CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = appText("正在加载图片") })
         }
     }
 }

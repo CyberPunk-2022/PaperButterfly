@@ -56,9 +56,11 @@ public struct ChatCreationPlan: Equatable, Sendable {
         self.usesConversationContext = usesConversationContext
     }
 
-    public static let contextInstructions = """
+    public static var contextInstructions: String {
+        AppLocalization.prompt("creation.context", chinese: """
     你为当前会话的创作请求提炼画面设定。把前面的会话当作素材，依据最后一条创作请求，保留相关的角色外观、服装、场景、动作和用户指定的风格。仅输出可直接用于生图或视频的画面描述。省略与画面无关的对话和敏感信息。若前文没有足够信息确定用户指的画面，只输出 NONE。
-    """
+    """)
+    }
 
     public func resolvedPrompt(_ description: String, request: String) -> String? {
         let visual = description.replacingOccurrences(of: #"https?://[^\s，。；]+"#, with: "", options: [.regularExpression, .caseInsensitive])

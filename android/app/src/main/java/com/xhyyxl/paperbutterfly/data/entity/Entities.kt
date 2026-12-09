@@ -1,5 +1,7 @@
 package com.xhyyxl.paperbutterfly.data.entity
 
+import com.xhyyxl.paperbutterfly.localization.AppLanguage
+
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -86,7 +88,17 @@ data class CharacterProfileEntity(
     val storyOutline: String? = null
 ) {
     val systemPrompt: String
-        get() = buildString {
+        get() = systemPrompt(AppLanguage.CHINESE)
+
+    fun systemPrompt(language: AppLanguage): String = buildString {
+        if (language == AppLanguage.ENGLISH) {
+            append("Continue a roleplay conversation as “$name”. Preserve the character’s voice, profile, and story continuity. Use ordinary text or Markdown.")
+            append("\n\nCharacter profile\n$setting\n\nOpening scene\n$scene")
+            behaviorGuidelines?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\n\nAI behavior guidelines\n$it") }
+            storyOutline?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                append("\n\nStory outline (advance gradually in response to the user's actions)\n$it")
+            }
+        } else {
             append("你正在与用户进行角色对话。以「$name」的身份继续对话，保持角色的语气、设定和故事连续性。使用普通文本或 Markdown。")
             append("\n\n角色设定\n$setting\n\n故事开场背景\n$scene")
             behaviorGuidelines?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\n\nAI 行为准则\n$it") }
@@ -94,6 +106,7 @@ data class CharacterProfileEntity(
                 append("\n\n故事发展大纲（结合用户行动逐步推进）\n$it")
             }
         }
+    }
 
     val legacyOpeningMessage: String
         get() = if (scene.isBlank()) greeting else {

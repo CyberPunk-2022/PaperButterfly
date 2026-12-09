@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import android.animation.ValueAnimator
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -364,7 +365,7 @@ fun ChatScreen(
             uris.forEach { uri ->
                 runCatching {
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalArgumentException("无法读取这张图片。")
+                        ?: throw IllegalArgumentException(appText("无法读取这张图片。"))
                     ImageAttachmentStore.makeDraftAttachment(bytes)
                 }.onSuccess { attachment ->
                     withContext(Dispatchers.Main) {
@@ -407,7 +408,7 @@ fun ChatScreen(
                     }
                 }.onFailure {
                     withContext(Dispatchers.Main) {
-                        viewModel.presentError(it.message ?: "无法读取这张图片。")
+                        viewModel.presentError(it.message ?: appText("无法读取这张图片。"))
                     }
                 }
                 file.delete()
@@ -419,7 +420,7 @@ fun ChatScreen(
 
     fun openCamera() {
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) {
-            viewModel.presentError("当前设备不可用相机。")
+            viewModel.presentError(appText("当前设备不可用相机。"))
             return
         }
         val dir = File(context.cacheDir, "camera").apply { mkdirs() }
@@ -461,8 +462,8 @@ fun ChatScreen(
             ) {
                 ChatEmptyState(
                     icon = Icons.Outlined.WarningAmber,
-                    title = "无法打开对话",
-                    description = "对话使用的模型配置已经不存在。"
+                    title = appText("无法打开对话"),
+                    description = appText("对话使用的模型配置已经不存在。")
                 )
             }
         } else if (uiState.conversation != null) {
@@ -486,8 +487,8 @@ fun ChatScreen(
                             item {
                                 ChatEmptyState(
                                     icon = ChatBubblesOutline,
-                                    title = "开始对话",
-                                    description = "在下方输入消息。",
+                                    title = appText("开始对话"),
+                                    description = appText("在下方输入消息。"),
                                     modifier = Modifier.fillMaxWidth().padding(top = 88.dp),
                                     iconSize = 66.dp
                                 )
@@ -553,7 +554,7 @@ fun ChatScreen(
                     attachments = draftAttachments,
                     onRemoveAttachment = viewModel::removeImageAttachment,
                     isBusy = composerBusy,
-                    stopLabel = if (isSending) "停止生成" else "显示完整回复",
+                    stopLabel = if (isSending) appText("停止生成") else appText("显示完整回复"),
                     onShowCapabilities = { scope.launch { capabilitySummary = viewModel.capabilitySummary() } },
                     onOpenCamera = ::openCamera,
                     onOpenGallery = {
@@ -576,9 +577,9 @@ fun ChatScreen(
     capabilitySummary?.let { summary ->
         AlertDialog(
             onDismissRequest = { capabilitySummary = null },
-            title = { Text("对话能力") },
+            title = { Text(appText("对话能力")) },
             text = { Text(summary) },
-            confirmButton = { TextButton(onClick = { capabilitySummary = null }) { Text("好") } }
+            confirmButton = { TextButton(onClick = { capabilitySummary = null }) { Text(appText("好")) } }
         )
     }
 
@@ -613,10 +614,10 @@ fun ChatScreen(
     errorMessage?.let { error ->
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
-            title = { Text("生成失败") },
+            title = { Text(appText("生成失败")) },
             text = { Text(error) },
             confirmButton = {
-                TextButton(onClick = viewModel::dismissError) { Text("好") }
+                TextButton(onClick = viewModel::dismissError) { Text(appText("好")) }
             }
         )
     }
@@ -689,13 +690,14 @@ private fun ChatNavigationBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.width(100.dp)
         ) {
-            AppToolbarButton(Icons.AutoMirrored.Filled.ArrowBackIos, "返回", onClick = onBack)
+            AppToolbarButton(Icons.AutoMirrored.Filled.ArrowBackIos, appText("返回"), onClick = onBack)
             if (showActions && conversation?.characterId == null) {
-                AppToolbarButton(Icons.Default.Edit, "修改标题", onClick = onRename)
+                AppToolbarButton(Icons.Default.Edit, appText("修改标题"), onClick = onRename)
             }
         }
         Text(
-            text = conversation?.title.takeIf { showActions || uiState.character != null }.orEmpty(),
+            text = conversation?.title.takeIf { showActions || uiState.character != null }
+                ?.let { if (uiState.character == null && it == "新对话") appText("新对话") else it }.orEmpty(),
             style = MaterialTheme.typography.titleMedium,
             color = colors.onSurface,
             textAlign = TextAlign.Center,
@@ -705,12 +707,12 @@ private fun ChatNavigationBar(
         )
         Box(Modifier.width(100.dp), contentAlignment = Alignment.CenterEnd) {
             if (uiState.character != null) {
-                AppToolbarButton(Icons.Default.Tune, "编辑角色", enabled = !isSending, onClick = onEditCharacter)
+                AppToolbarButton(Icons.Default.Tune, appText("编辑角色"), enabled = !isSending, onClick = onEditCharacter)
             } else if (showActions && conversation?.characterId == null) {
                 Box {
                     AppToolbarButton(
                         Icons.Default.Tune,
-                        "选择对话模型和视觉辅助模型",
+                        appText("选择对话模型和视觉辅助模型"),
                         onClick = { isModelMenuOpen = true }
                     )
                     ModelSelectionMenu(
@@ -738,18 +740,18 @@ private fun CreatedMediaCard(media: CreatedMedia, conversationId: String, messag
     val file = remember(media.id) { ImageAttachmentStore.createdFile(context, media, conversationId, messageId) }
     val url = if (file != null && file.isFile) Uri.fromFile(file) else media.remoteUrl?.let(Uri::parse)
     if (url == null) {
-        Text("创作文件暂时无法打开")
+        Text(appText("创作文件暂时无法打开"))
         return
     }
     if (media.kind == CreatedMedia.Kind.IMAGE) {
         GeneratedImageCard(media, conversationId, messageId, url)
     } else {
         var playing by remember { mutableStateOf(false) }
-        TextButton(onClick = { playing = true }) { Text("播放视频") }
+        TextButton(onClick = { playing = true }) { Text(appText("播放视频")) }
         if (playing) {
             AppEditorSheet(onDismiss = { playing = false }) {
                 AppEditorBar(
-                    title = "生成的视频", onCancel = null, onConfirm = { playing = false }, confirmLabel = "完成"
+                    title = appText("生成的视频"), onCancel = null, onConfirm = { playing = false }, confirmLabel = appText("完成")
                 )
                 Box(Modifier.fillMaxWidth().weight(1f).background(Color.Black), contentAlignment = Alignment.Center) {
                     AndroidView(
@@ -836,7 +838,7 @@ private fun MessageBubble(
                 Modifier.pointerInput(message.id) {
                     detectTapGestures(onLongPress = { showReplyActions = true })
                 }.semantics {
-                    onLongClick(label = "消息操作") {
+                    onLongClick(label = appText("消息操作")) {
                         showReplyActions = true
                         true
                     }
@@ -864,7 +866,7 @@ private fun MessageBubble(
                         key(result.id) { CreatedMediaCard(result, message.conversationId, message.id) }
                     }
                     if (details.videoTask != null && canRewind) {
-                        TextButton(onClick = onResumeVideo) { Text("查询视频结果") }
+                        TextButton(onClick = onResumeVideo) { Text(appText("查询视频结果")) }
                     }
                 }
 
@@ -890,8 +892,8 @@ private fun MessageBubble(
                     )
                     message.status == MessageEntity.STATUS_FAILED -> {
                         Text(if (details?.visibleActivities?.any { it.kind == ActivityKind.CREATE_IMAGE || it.kind == ActivityKind.CREATE_VIDEO } == true) {
-                            "创作未完成"
-                        } else "请求未完成", fontWeight = FontWeight.SemiBold)
+                            appText("创作未完成")
+                        } else appText("请求未完成"), fontWeight = FontWeight.SemiBold)
                     }
                     details == null &&
                         (message.status == MessageEntity.STATUS_PENDING || message.status == MessageEntity.STATUS_STREAMING) -> {
@@ -905,7 +907,7 @@ private fun MessageBubble(
 
                 when (message.status) {
                     MessageEntity.STATUS_FAILED -> {
-                        val error = message.errorMessage.orEmpty().ifEmpty { "生成失败" }
+                        val error = message.errorMessage.orEmpty().ifEmpty { appText("生成失败") }
                         val errorDisplay = if (error.length <= 90) error else "${error.take(90)}…"
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -916,7 +918,7 @@ private fun MessageBubble(
                         }
                     }
                     MessageEntity.STATUS_CANCELLED -> {
-                        Text("已停止", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(appText("已停止"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
 
@@ -927,7 +929,7 @@ private fun MessageBubble(
                     }
                 }
                 DropdownMenu(expanded = canRewrite && showReplyActions, onDismissRequest = { showReplyActions = false }) {
-                    DropdownMenuItem(text = { Text("改写") }, onClick = {
+                    DropdownMenuItem(text = { Text(appText("改写")) }, onClick = {
                         showReplyActions = false
                         onRewrite()
                     })
@@ -946,7 +948,7 @@ private fun CharacterReplyDialog(initialText: String, onDismiss: () -> Unit, onS
     val colors = MaterialTheme.colorScheme
     AppEditorSheet(onDismiss = onDismiss, canDismiss = !saving) {
         AppEditorBar(
-            title = "改写回复",
+            title = appText("改写回复"),
             onCancel = onDismiss,
             canConfirm = !saving && text.isNotBlank(),
             canCancel = !saving,
@@ -959,7 +961,7 @@ private fun CharacterReplyDialog(initialText: String, onDismiss: () -> Unit, onS
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        error = failure.message ?: "无法改写回复。"
+                        error = failure.message ?: appText("无法改写回复。")
                     } finally {
                         saving = false
                     }
@@ -973,15 +975,15 @@ private fun CharacterReplyDialog(initialText: String, onDismiss: () -> Unit, onS
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.primary),
             modifier = Modifier.fillMaxWidth().weight(1f).padding(16.dp)
-                .semantics { contentDescription = "回复正文" }
+                .semantics { contentDescription = appText("回复正文") }
         )
     }
     error?.let { message ->
         AlertDialog(
             onDismissRequest = { error = null },
-            title = { Text("无法改写回复") },
+            title = { Text(appText("无法改写回复")) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { error = null }) { Text("好") } }
+            confirmButton = { TextButton(onClick = { error = null }) { Text(appText("好")) } }
         )
     }
 }
@@ -1003,8 +1005,8 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
     if (activities.isNotEmpty() || details.usedWebSearch) {
         val timelineColor = colors.onSurfaceVariant.copy(alpha = 0.22f)
         ActivityDisclosure(
-            title = "执行过程",
-            subtitle = liveStatus ?: details.activitySummary ?: "搜索汇总".takeIf { details.usedWebSearch },
+            title = appText("执行过程"),
+            subtitle = liveStatus?.let { appText(it) } ?: details.activitySummary ?: appText("搜索汇总").takeIf { details.usedWebSearch },
             icon = Icons.AutoMirrored.Filled.List,
             emphasis = colors.onSurfaceVariant,
             isActive = liveStatus != null,
@@ -1030,7 +1032,7 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
                     }
                 }
                 if (activities.isEmpty() && details.usedWebSearch) {
-                    Text("搜索汇总", style = MaterialTheme.typography.labelMedium)
+                    Text(appText("搜索汇总"), style = MaterialTheme.typography.labelMedium)
                     for (query in details.queries) ActivityText(query)
                 }
             }
@@ -1039,7 +1041,7 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 32.dp)) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
             Spacer(Modifier.size(8.dp))
-            Text(liveStatus, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            Text(appText(liveStatus), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -1057,14 +1059,14 @@ private fun MessageActivityRow(activity: ChatActivity) {
         ActivityKind.IMAGE, ActivityKind.CREATE_IMAGE, ActivityKind.CREATE_VIDEO -> Icons.Outlined.Image
     }
     val detail = listOfNotNull(
-        activity.displayState.takeUnless { activity.kind == ActivityKind.CONTEXT_TRIM },
+        activity.displayState.takeUnless { activity.kind == ActivityKind.CONTEXT_TRIM }?.let { appText(it) },
         activity.preview,
-        activity.results.takeIf { it.isNotEmpty() }?.let { "${it.size} 条结果" }
+        activity.results.takeIf { it.isNotEmpty() }?.let { appText("${it.size} 条结果", "${it.size} results") }
     ).joinToString(" · ")
     val colors = MaterialTheme.colorScheme
     val emphasis = if (activity.state == ActivityState.FAILED) colors.error else colors.onSurface
     if (activity.hasDetails) {
-        ActivityDisclosure(activity.title, detail, icon, emphasis) {
+        ActivityDisclosure(appText(activity.title), detail, icon, emphasis) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(start = 20.dp, bottom = 4.dp)
@@ -1086,7 +1088,7 @@ private fun MessageActivityRow(activity: ChatActivity) {
         ) {
             Icon(icon, contentDescription = null, tint = emphasis, modifier = Modifier.size(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(activity.title, style = MaterialTheme.typography.bodySmall, color = emphasis)
+                Text(appText(activity.title), style = MaterialTheme.typography.bodySmall, color = emphasis)
                 Text(detail, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
         }
@@ -1122,7 +1124,7 @@ private fun ActivityDisclosure(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
                 .clickable(role = Role.Button) { expansionOverride = !expanded }
-                .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
+                .semantics { stateDescription = if (expanded) appText("已展开") else appText("已收起") }
                 .padding(vertical = 2.dp)
                 .heightIn(min = 44.dp)
         ) {
@@ -1165,9 +1167,9 @@ private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean,
         modifier = Modifier.padding(top = 6.dp)
     ) {
         val title = when {
-            sources.isNotEmpty() -> "来源（${sources.size}）"
-            isComplete -> "搜索未返回可用来源"
-            else -> "联网搜索"
+            sources.isNotEmpty() -> appText("来源（${sources.size}）", "Sources (${sources.size})")
+            isComplete -> appText("搜索未返回可用来源")
+            else -> appText("联网搜索")
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(Icons.Default.Language, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(13.dp))
@@ -1195,13 +1197,13 @@ private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean,
         }
         if ((visibleCount ?: preview.size) >= preview.size &&
             (details.queries.isNotEmpty() || sources.size > preview.size)) {
-            ActivityDisclosure(title = "搜索详情") {
+            ActivityDisclosure(title = appText("搜索详情")) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
                     if (details.queries.isNotEmpty()) {
-                        Text("搜索关键词", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(appText("搜索关键词"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         for (query in details.queries) ActivityText(query)
                     }
                     for (source in sources.drop(preview.size)) WebSourceLink(source)
@@ -1231,7 +1233,7 @@ private fun WebSourceLink(source: ChatWebSource, showsFullUrl: Boolean = false) 
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = if (showsFullUrl) source.url else if (source.cited) "已引用 · $host" else host,
+            text = if (showsFullUrl) source.url else if (source.cited) appText("已引用 · $host", "Cited · $host") else host,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1263,7 +1265,7 @@ private fun CopyButton(text: String) {
     ) {
         Icon(
             imageVector = if (didCopy) Icons.Default.Check else Icons.Default.ContentCopy,
-            contentDescription = if (didCopy) "已复制" else "复制消息",
+            contentDescription = if (didCopy) appText("已复制") else appText("复制消息"),
             tint = MaterialTheme.colorScheme.outline,
             modifier = Modifier.size(14.dp)
         )
@@ -1303,12 +1305,12 @@ private fun Composer(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.heightIn(min = 30.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClickLabel = "对话能力", onClick = onShowCapabilities)
+                    .clickable(role = Role.Button, onClickLabel = appText("对话能力"), onClick = onShowCapabilities)
             ) {
                 Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
-                Text("能力", style = MaterialTheme.typography.bodySmall)
+                Text(appText("能力"), style = MaterialTheme.typography.bodySmall)
                 Text(
-                    "搜索 · 读网页 · 生图 · 视频", style = MaterialTheme.typography.bodySmall,
+                    appText("搜索 · 读网页 · 生图 · 视频"), style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false)
                 )
                 Icon(
@@ -1325,7 +1327,7 @@ private fun Composer(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(onClick = onOpenCamera, enabled = !isBusy, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.PhotoCamera, "拍照上传", tint = controlTint, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Outlined.PhotoCamera, appText("拍照上传"), tint = controlTint, modifier = Modifier.size(26.dp))
                 }
 
                 BasicTextField(
@@ -1342,7 +1344,7 @@ private fun Composer(
                         Box {
                             if (draft.isEmpty()) {
                                 Text(
-                                    "发消息…",
+                                    appText("发消息…"),
                                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 20.sp),
                                     color = colors.onSurfaceVariant.copy(alpha = 0.40f)
                                 )
@@ -1353,7 +1355,7 @@ private fun Composer(
                 )
 
                 IconButton(onClick = onOpenGallery, enabled = !isBusy, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Add, "从相册选择图片", tint = controlTint, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Default.Add, appText("从相册选择图片"), tint = controlTint, modifier = Modifier.size(22.dp))
                 }
                 Box(
                     contentAlignment = Alignment.Center,
@@ -1371,7 +1373,7 @@ private fun Composer(
                 ) {
                     Icon(
                         if (isBusy) Icons.Default.Stop else Icons.Default.ArrowUpward,
-                        contentDescription = if (isBusy) stopLabel else "发送",
+                        contentDescription = if (isBusy) stopLabel else appText("发送"),
                         tint = colors.surface,
                         modifier = Modifier.size(if (isBusy) 18.dp else 20.dp)
                     )
@@ -1398,11 +1400,11 @@ private fun ModelSelectionMenu(
     val visionModels = uiState.availableModels.filter { it.hasVisionCapability() }
 
     fun providerName(model: ModelProfileEntity): String =
-        uiState.availableProviders.firstOrNull { it.id == model.providerId }?.name ?: "未知服务商"
+        uiState.availableProviders.firstOrNull { it.id == model.providerId }?.name ?: appText("未知服务商")
 
     ChatPopupMenu(expanded, onDismiss, Modifier.widthIn(min = 200.dp, max = 252.dp)) {
         Text(
-            text = "对话模型",
+            text = appText("对话模型"),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1429,7 +1431,7 @@ private fun ModelSelectionMenu(
 
         if (!currentModelSupportsVision && visionModels.isNotEmpty()) {
             Text(
-                text = "视觉辅助模型",
+                text = appText("视觉辅助模型"),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1437,7 +1439,7 @@ private fun ModelSelectionMenu(
 
             val autoSelected = conversation?.visionModelProfileId == null
             DropdownMenuItem(
-                text = { Text("自动选择") },
+                text = { Text(appText("自动选择")) },
                 leadingIcon = {
                     Icon(
                         imageVector = if (autoSelected) {
@@ -1500,7 +1502,7 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Undo,
-                contentDescription = "回溯到这条消息",
+                contentDescription = appText("回溯到这条消息"),
                 tint = colors.outline.copy(alpha = if (enabled) 1f else 0.38f),
                 modifier = Modifier.size(14.dp)
             )
@@ -1522,7 +1524,7 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
                 ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
             ) {
-                Text("回溯到这里", style = MaterialTheme.typography.bodyLarge)
+                Text(appText("回溯到这里"), style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
@@ -1534,16 +1536,16 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
 private fun getRewindDescription(message: MessageEntity): String {
     return when {
         message.role == MessageEntity.ROLE_USER -> {
-            "将删除这条用户消息及其后的内容，并将文字和图片放回输入框。"
+            appText("将删除这条用户消息及其后的内容，并将文字和图片放回输入框。")
         }
         message.role == MessageEntity.ROLE_ASSISTANT &&
             (message.status == MessageEntity.STATUS_FAILED ||
              message.status == MessageEntity.STATUS_CANCELLED ||
              message.status == MessageEntity.STATUS_PENDING) -> {
-            "将删除这条未完成的助手消息，以及它之后的所有消息。"
+            appText("将删除这条未完成的助手消息，以及它之后的所有消息。")
         }
         else -> {
-            "将保留这条助手答复，并将下一条用户消息的文字和图片放回输入框。"
+            appText("将保留这条助手答复，并将下一条用户消息的文字和图片放回输入框。")
         }
     }
 }

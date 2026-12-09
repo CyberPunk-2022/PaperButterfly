@@ -1,5 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.settings
 
+import com.xhyyxl.paperbutterfly.localization.appText
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
@@ -32,13 +33,13 @@ class RemoteModelsFetcher(private val client: HttpClient) {
         try {
             val models = provider.fetchAvailableModels(baseUrl, apiKey, providerType)
             if (models.isEmpty()) {
-                throw RemoteModelsException("连接成功，但服务商没有返回任何模型。")
+                throw RemoteModelsException(appText("连接成功，但服务商没有返回任何模型。"))
             }
             return models
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
-            throw RemoteModelsException(e.message ?: "拉取模型列表失败")
+            throw RemoteModelsException(e.message ?: appText("拉取模型列表失败"))
         }
     }
 }

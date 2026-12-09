@@ -16,6 +16,29 @@ const preamble = [
 const analysisRule = "询问近期走势或波动时先查证。不要跨口径计算涨跌幅。数据不足时不添加带假设行情的计算器或行情预测。用三至五个简洁区块完成主要回答。同一指标、单位、口径下有至少两个已核实的日期和数值时，按时间顺序用折线图标出指标与单位。只掌握定性证据时，简短交代限制一次，用组件讲清机制和核验方法。区分本轮已核实的原因与一般机制，不能为画图编造行情或来源。";
 const layoutRule = "分析回复可以先在围栏外用一句话给结论，再紧接相关的图或表。短排行可用 Chart(\"bar\", data, categoryKey, valueKeys, presentation: \"ranking\")。时间趋势用折线。图下已有明细时，避免在新表格里重复同样的数据。只在帮助理解时加标签或卡片边框，把来源放在相关结论附近。";
 const profileRule = '已确认身份的人物可用 Title(姓名)、Text(简介)、Table(["人物资料","内容"],行)，有依据时列别名。';
+const english = {
+  preamble: [
+    "Generative UI is enabled. Answer in the user's language. Use a component page for analysis, comparisons, itineraries, exercises, and interactive tasks. Use plain prose for simple definitions, single values, translations, or explicit requests for plain text, Markdown, or a list.",
+    "Start each component program on a line with an openui-lang code fence and close the fence on its own line. Keep sources or additional context outside the fence as needed. Use double quotes for string literals and avoid repeating the card's contents.",
+    "\x60\x60\x60openui-lang",
+    'root = Col([head, facts, evidence], 6)',
+    'head = Col([Title("Dispatch is slowing delivery", "xl"), Text("These two observations use the same measure.", "sm", "muted")], 2)',
+    'facts = Row([Badge("Delivery time", "info"), Badge("Hours")], 2, null, null, true)',
+    'evidence = Table(["Stage", "Mon", "Tue"], [["Dispatch", "2", "5"], ["Transit", "4", "4"]])',
+    "\x60\x60\x60",
+  ].join("\n"),
+  analysisRule: "Verify recent trends or changes first. Calculate changes only across comparable observations. Without data, explain the evidence and how to verify it instead of inventing quotes, sources, or forecasts. Use three to five concise sections. Draw a dated line chart when at least two verified observations share a measure and unit. Identify verified causes and general mechanisms separately.",
+  layoutRule: 'Lead with one sentence outside the fence when it helps, then place the chart or table near the relevant explanation. Use Chart("bar", data, categoryKey, valueKeys, presentation: "ranking") for short rankings and a line chart for time trends. Avoid repeating the same values in a second table. Use badges and cards where they aid reading. Place sources near their supporting claims.',
+  profileRule: 'For a verified person, use Title(name), Text(biography), and Table(["Profile", "Details"], rows). Include aliases only when supported.',
+  xiangqiRule: [
+    "Use a single XiangqiBoard for lessons, positions, practice, and replay. Omit FEN for a standard opening and declare $moves = []. Preserve a supplied legal FEN. Never invent an endgame FEN. Leave the move list empty for hands-on practice. Prefill moves only for replay.",
+    ...lessons.map((lesson) => {
+      const score = readScore(lesson.fen, lesson.line).steps.map(step => step.iccs).join(", ");
+      return 'For the lesson ' + lesson.name + ', use root = Col([XiangqiBoard($moves,"' + lesson.name + '")]) followed by $moves = []. Standard moves: ' + score + '.';
+    }),
+    "Double chariots cover escape squares and deliver mate. A stalemated side loses in Xiangqi.",
+  ].join("\n"),
+};
 const nativeLimits = "Only named assignments and catalog components belong in the fence. For repeated cards use named blocks or one @Each. Never define helper functions, JavaScript functions or custom components. Each fenced program must fit in 8192 UTF-8 bytes. Use Title for xl/2xl figures; Text sizes stop at lg. Use at most one @Each per program; use literal rows for fixed data. Keep the page concise, check balanced parentheses and brackets, and keep charts to 64 rows and 4 series. Use only HTTP(S) for @OpenUrl.";
 const xiangqiRule = [
   '中国象棋讲解、摆局、练习与复盘用一张 XiangqiBoard。一般开局不传 fen，棋谱单独声明 $moves = []。指定的合法局面可原样传入 FEN。不要自行编造残局 FEN。用户想亲手练习时保留空棋谱，围栏外用中文说明，由用户执双方。复盘才预填着法。',
@@ -77,11 +100,12 @@ function mobileRule(rule, allowed) {
   return rule;
 }
 
-export function mobilePrompt(library, group, domain) {
+export function mobilePrompt(library, group, domain, language = "zh-Hans") {
   const allowed = new Set(group);
   const specialist = options[domain];
   const rules = [...options.main.additionalRules, ...(specialist?.additionalRules ?? [])];
-  if (domain === "xiangqi") rules.push(xiangqiRule);
+  const copy = language === "en" ? english : { preamble, analysisRule, layoutRule, profileRule, xiangqiRule };
+  if (domain === "xiangqi") rules.push(copy.xiangqiRule);
   if (domain === "coach") rules.push("Use the eight canonical English card names in $deck; visible labels and explanations may use the user's language.");
   if (!allowed.has("Map")) rules.push("This turn is offline. Use local content only, including inside HtmlView.");
   const examples = (specialist ?? options.main).examples.map((example) => {
@@ -99,8 +123,8 @@ export function mobilePrompt(library, group, domain) {
       })).filter((g) => g.components.length),
     },
     promptOptions: {
-      preamble, bindings: true, examples,
-      additionalRules: [...rules.map((r) => mobileRule(r, allowed)).filter(Boolean), analysisRule, layoutRule, profileRule, nativeLimits],
+      preamble: copy.preamble, bindings: true, examples,
+      additionalRules: [...rules.map((r) => mobileRule(r, allowed)).filter(Boolean), copy.analysisRule, copy.layoutRule, copy.profileRule, nativeLimits],
     },
   });
   // The web host progressively mounts nodes. Native chat reveals a validated, closed fence.
