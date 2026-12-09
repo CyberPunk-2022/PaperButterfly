@@ -298,7 +298,7 @@ private struct ChatMessageScrollView<Content: View>: View {
                     content
                 }
                 .padding()
-                .coordinateSpace(name: OpenUIEntranceBounds.coordinateSpace)
+                .coordinateSpace(name: OpenUICard.transcriptCoordinateSpace)
                 .background {
                     Color.clear
                         .contentShape(Rectangle())
@@ -365,8 +365,8 @@ private struct MessageList<Footer: View>: View {
     @State private var revealedSources = 0
     @State private var settledSourceMessageID: UUID?
     @State private var skippedPresentationID: UUID?
-    @State private var entranceBounds: [Int: CGRect] = [:]
-    @State private var currentEntranceStage: Int?
+    @State private var entranceStageBounds: CGRect?
+    @State private var entranceScrollTarget: CGFloat?
     @State private var viewport: CGRect = .zero
     @State private var scrollableHeight: CGFloat = 0
     @State private var entranceScroll = ScrollPosition()
@@ -416,9 +416,9 @@ private struct MessageList<Footer: View>: View {
                         pendingCardID: message.id == messages.last?.id ? pendingCardID : nil,
                         isRevealingText: message.id == messages.last?.id && bufferedText != nil,
                         visibleSourceCount: sourceEntranceCount(for: message),
-                        onCardStage: { step in
-                            currentEntranceStage = step
-                            followEntranceStage(step)
+                        onCardStage: { _, bounds in
+                            entranceStageBounds = bounds
+                            queueEntranceScroll()
                         },
                         onCardPresented: cardPresented,
                         liveStatus: message.id == liveResponseMessageID ? liveStatus : nil,
@@ -431,7 +431,14 @@ private struct MessageList<Footer: View>: View {
                 }
             }
             .scrollPosition($entranceScroll)
-            .onPreferenceChange(OpenUIEntranceBounds.self) { entranceBounds = $0 }
+            .task(id: entranceScrollTarget) {
+                guard let target = entranceScrollTarget else { return }
+                await Task.yield()
+                guard !Task.isCancelled, pendingCardID != nil, shouldFollowLatest, !userScrolling else { return }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    entranceScroll.scrollTo(y: target)
+                }
+            }
             .onScrollGeometryChange(for: CGRect.self) { Self.contentViewport($0) } action: { _, rect in
                 viewport = rect
             }
@@ -479,8 +486,8 @@ private struct MessageList<Footer: View>: View {
                 scrollableHeight = height
                 if pendingCardID == nil {
                     if shouldFollowLatest && !userScrolling { scrollToLatest(proxy: proxy) }
-                } else if let step = currentEntranceStage {
-                    followEntranceStage(step)
+                } else {
+                    queueEntranceScroll()
                 }
             }
             .onChange(of: liveResponseMessageID) { _, id in
@@ -493,7 +500,10 @@ private struct MessageList<Footer: View>: View {
                 bufferedText = nil
                 revealedSources = 0
             }
-            .onChange(of: pendingCardID) { currentEntranceStage = nil }
+            .onChange(of: pendingCardID) {
+                entranceStageBounds = nil
+                entranceScrollTarget = nil
+            }
             .onChange(of: messages.last?.id) {
                 bufferedText = nil
                 if pendingCardID == nil && shouldFollowLatest && !userScrolling { scrollToLatest(proxy: proxy) }
@@ -598,15 +608,13 @@ private struct MessageList<Footer: View>: View {
         bufferedText = nil
     }
 
-    private func followEntranceStage(_ step: Int) {
+    private func queueEntranceScroll() {
         guard shouldFollowLatest, !userScrolling, scrollableHeight > 1, viewport.height > 0,
-              let bounds = entranceBounds[step] else { return }
+              let bounds = entranceStageBounds else { return }
         let target = min(bounds.maxY, bounds.minY + viewport.height * 0.56)
-        let distance = target + 24 - viewport.maxY
-        guard distance > 1 else { return }
-        withAnimation(.easeOut(duration: 0.14)) {
-            entranceScroll.scrollTo(y: viewport.minY + distance)
-        }
+        let offset = min(scrollableHeight, target + 24 - viewport.height)
+        guard offset > viewport.minY + 1, abs(offset - (entranceScrollTarget ?? viewport.minY)) > 1 else { return }
+        entranceScrollTarget = offset
     }
 
     private func cardPresented(_ id: String) {
@@ -702,7 +710,7 @@ private struct MessageBubble: View {
     let pendingCardID: String?
     let isRevealingText: Bool
     let visibleSourceCount: Int?
-    let onCardStage: (Int) -> Void
+    let onCardStage: (Int, CGRect?) -> Void
     let onCardPresented: (String) -> Void
     let liveStatus: String?
     let canRewind: Bool
@@ -1251,13 +1259,13 @@ struct MarkdownMessageText: View {
     private let remainingImages: [ChatWebImage]
     private let comparesImages: Bool
     private let pendingCardID: String?
-    private let onCardStage: ((Int) -> Void)?
+    private let onCardStage: ((Int, CGRect?) -> Void)?
     private let onCardPresented: (String) -> Void
 
     init(markdown: String, widgetsEnabled: Bool, isStreaming: Bool, generativeReply: GenerativeReply?,
          images: [ChatWebImage], comparesImages: Bool,
          pendingCardID: String? = nil,
-         onCardStage: ((Int) -> Void)? = nil,
+         onCardStage: ((Int, CGRect?) -> Void)? = nil,
          onCardPresented: @escaping (String) -> Void = { _ in }) {
         self.isStreaming = isStreaming
         self.comparesImages = comparesImages

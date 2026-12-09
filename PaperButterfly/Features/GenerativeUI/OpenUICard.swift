@@ -3,25 +3,35 @@ import SwiftUI
 import PaperButterflyCore
 
 struct OpenUICard: View {
+  static let transcriptCoordinateSpace = "OpenUIChatContent"
+
   let program: String
   let fallback: String
   private let requestsEntrance: Bool
   @State private var animateEntrance: Bool
-  @State private var entranceStartTime: ContinuousClock.Instant?
   @State private var entranceElapsed = 0
   @State private var entranceStage = -1
-  @State private var contentHeight: CGFloat = 0
-  @State private var stageBounds: [Int: CGRect] = [:]
+  @State private var entranceLayout: EntranceLayout?
   @State private var entranceFinished = false
   @State private var entranceFailed = false
   @State private var measuredSurfaces: Set<Int> = []
   @State private var changes: [String: Any] = [:]
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  private let onStage: ((Int) -> Void)?
+  private let onStage: ((Int, CGRect?) -> Void)?
   private let onPresented: (() -> Void)?
 
+  private struct EntranceLayout: Equatable {
+    let origin: CGPoint
+    let height: CGFloat
+    let stageBounds: [Int: CGRect]
+
+    func transcriptBounds(for stage: Int) -> CGRect? {
+      stageBounds[stage]?.offsetBy(dx: origin.x, dy: origin.y)
+    }
+  }
+
   init(program: String, fallback: String, animateEntrance: Bool = false,
-       onStage: ((Int) -> Void)? = nil, onPresented: (() -> Void)? = nil) {
+       onStage: ((Int, CGRect?) -> Void)? = nil, onPresented: (() -> Void)? = nil) {
     self.program = program
     self.fallback = fallback
     self.onStage = onStage
@@ -40,6 +50,8 @@ struct OpenUICard: View {
       let ready = measuredSurfaces.count >= (entrance["surfaces"] as? Int ?? 0)
       let staging = animateEntrance && requestsEntrance && !entranceFinished
       let growing = staging && !reduceMotion
+      let measuring = growing && ready && entranceLayout == nil
+      let canPlay = ready && (reduceMotion || entranceLayout != nil)
       let height = growing ? revealedHeight(times: times) : nil
       OpenUINode(node: root) { key, value in
         animateEntrance = false
@@ -48,28 +60,37 @@ struct OpenUICard: View {
       .environment(\.openUIAnimateEntrance, staging)
       .environment(\.openUIEntranceElapsed, entranceElapsed)
       .environment(\.openUIEntranceTimes, times)
-      .environment(\.openUITrackEntrance, growing)
+      .environment(\.openUITrackEntrance, measuring)
       .environment(\.openUISurfaceMeasured, staging ? { measuredSurfaces.insert($0) } : nil)
       .fixedSize(horizontal: false, vertical: true)
-      .coordinateSpace(name: OpenUICardEntranceBounds.coordinateSpace)
-      .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
-      .onPreferenceChange(OpenUICardEntranceBounds.self) { stageBounds = $0 }
+      .overlayPreferenceValue(OpenUICardStageAnchors.self) { anchors in
+        if measuring {
+          GeometryReader { geometry in
+            let layout = EntranceLayout(
+              origin: geometry.frame(in: .named(Self.transcriptCoordinateSpace)).origin,
+              height: geometry.size.height,
+              stageBounds: anchors.compactMapValues { group in
+                group.map { geometry[$0] }.reduce(nil as CGRect?) { $0?.union($1) ?? $1 }
+              }
+            )
+            Color.clear
+              .allowsHitTesting(false)
+              .task(id: layout) {
+                guard !Task.isCancelled, entranceLayout == nil, layout.height > 0 else { return }
+                entranceLayout = layout
+              }
+          }
+        }
+      }
       .transaction { if growing { $0.animation = nil } }
       .frame(height: height, alignment: .top)
       .clipped()
-      .task(id: staging ? ready : nil) {
+      .task(id: staging ? canPlay : nil) {
         guard staging else { return }
-        if ready {
-          if !reduceMotion {
-            if entranceStartTime == nil {
-              try? await Task.sleep(for: .milliseconds(32))
-              guard !Task.isCancelled else { return }
-              entranceStartTime = ContinuousClock().now
-            }
-            if let entranceStartTime {
-              await playEntrance(times: times, start: entranceStartTime,
-                                 duration: max(duration, (times.last ?? 0) + OpenUIEntranceTiming.growth) + 24)
-            }
+        if canPlay {
+          if !reduceMotion, let entranceLayout {
+            await playEntrance(times: times, layout: entranceLayout,
+                               duration: max(duration, (times.last ?? 0) + OpenUIEntranceTiming.growth) + 24)
           }
         } else {
           try? await Task.sleep(for: .seconds(3))
@@ -88,37 +109,44 @@ struct OpenUICard: View {
     }
   }
 
-  private func playEntrance(times: [Int], start: ContinuousClock.Instant, duration: Int) async {
+  private func playEntrance(times: [Int], layout: EntranceLayout, duration: Int) async {
     let clock = ContinuousClock()
     let tick = OpenUIEntranceTiming.frame
+    var sampledAt = clock.now
+    var elapsed = entranceElapsed
     var nextStage = entranceStage + 1
     while !Task.isCancelled {
-      let delta = start.duration(to: clock.now).components
-      let elapsed = Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000)
       entranceElapsed = elapsed
       let previousStage = nextStage
       while times.indices.contains(nextStage), times[nextStage] <= elapsed { nextStage += 1 }
       if nextStage > previousStage {
         entranceStage = nextStage - 1
-        onStage?(entranceStage)
+        onStage?(entranceStage, layout.transcriptBounds(for: entranceStage))
       }
       if elapsed >= duration { return }
-      let nextTick = (elapsed / tick + 1) * tick
       let nextPhase = times.indices.contains(nextStage) ? times[nextStage] : duration
-      try? await clock.sleep(until: start.advanced(by: .milliseconds(min(duration, nextTick, nextPhase))))
+      let delay = min(tick, nextPhase - elapsed, duration - elapsed)
+      try? await clock.sleep(until: sampledAt.advanced(by: .milliseconds(delay)))
+      let now = clock.now
+      let delta = sampledAt.duration(to: now).components
+      let actual = Int(delta.seconds * 1000 + delta.attoseconds / 1_000_000_000_000_000)
+      // After a slow frame, keep each stage visible instead of jumping to the end.
+      elapsed = min(nextPhase, duration, elapsed + max(delay, min(actual, 2 * tick)))
+      sampledAt = now
     }
   }
 
   private func revealedHeight(times: [Int]) -> CGFloat {
+    guard let entranceLayout else { return 0 }
     var height: CGFloat = 0
     var priorTarget: CGFloat = 0
     for (stage, start) in times.enumerated() {
       if start > entranceElapsed { break }
       let target: CGFloat
       if stage == times.count - 1 {
-        target = contentHeight
-      } else if let bounds = stageBounds[stage] {
-        target = min(contentHeight, bounds.maxY + 8)
+        target = entranceLayout.height
+      } else if let bounds = entranceLayout.stageBounds[stage] {
+        target = min(entranceLayout.height, bounds.maxY + 8)
       } else {
         continue
       }
@@ -183,21 +211,11 @@ enum ReplyTextPacing {
   }
 }
 
-struct OpenUIEntranceBounds: PreferenceKey {
-  static let coordinateSpace = "OpenUIChatContent"
-  static let defaultValue: [Int: CGRect] = [:]
-  static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
-    for (step, bounds) in nextValue() {
-      value[step] = value[step]?.union(bounds) ?? bounds
-    }
-  }
-}
+private enum OpenUICardStageAnchors: PreferenceKey {
+  static var defaultValue: [Int: [Anchor<CGRect>]] { [:] }
 
-private enum OpenUICardEntranceBounds: PreferenceKey {
-  static let coordinateSpace = "OpenUICardContent"
-  static let defaultValue: [Int: CGRect] = [:]
-  static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
-    OpenUIEntranceBounds.reduce(value: &value, nextValue: nextValue)
+  static func reduce(value: inout [Int: [Anchor<CGRect>]], nextValue: () -> [Int: [Anchor<CGRect>]]) {
+    value.merge(nextValue(), uniquingKeysWith: +)
   }
 }
 
@@ -247,19 +265,11 @@ private struct OpenUITrackBounds: ViewModifier {
   let step: Int
   var enabled = true
   @Environment(\.openUITrackEntrance) private var track
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func body(content: Content) -> some View {
     content.background {
-      if enabled && track && !reduceMotion {
-        GeometryReader { geometry in
-          Color.clear.preference(key: OpenUIEntranceBounds.self, value: [
-            step: geometry.frame(in: .named(OpenUIEntranceBounds.coordinateSpace))
-          ])
-            .preference(key: OpenUICardEntranceBounds.self, value: [
-              step: geometry.frame(in: .named(OpenUICardEntranceBounds.coordinateSpace))
-            ])
-        }
+      if enabled && track {
+        Color.clear.anchorPreference(key: OpenUICardStageAnchors.self, value: .bounds) { [step: [$0]] }
       }
     }
   }

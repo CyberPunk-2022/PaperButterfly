@@ -24,10 +24,14 @@ final class OpenUISurfaceInteractionTests: XCTestCase {
     var presented = false
     window.rootViewController = UIHostingController(rootView: ScrollView {
       OpenUICard(program: program, fallback: "无效", animateEntrance: true,
-                 onStage: { stages.append($0) }, onPresented: { presented = true })
+                 onStage: { stage, bounds in
+                   stages.append(stage)
+                   regions[stage] = bounds
+                   // Simulate the first frame arriving late under layout load.
+                   if stage == 0 { Thread.sleep(forTimeInterval: 0.15) }
+                 }, onPresented: { presented = true })
         .padding()
-        .coordinateSpace(name: OpenUIEntranceBounds.coordinateSpace)
-        .onPreferenceChange(OpenUIEntranceBounds.self) { regions.merge($0, uniquingKeysWith: { _, new in new }) }
+        .coordinateSpace(name: OpenUICard.transcriptCoordinateSpace)
     })
     window.makeKeyAndVisible()
     for _ in 0..<80 where !presented { try await Task.sleep(for: .milliseconds(50)) }
