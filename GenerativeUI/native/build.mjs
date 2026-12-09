@@ -109,6 +109,8 @@ await build({
 });
 import { buildSurfaces } from "./surfaces/build.mjs";
 await buildSurfaces(out, glyphs);
+await writeFile(join(out, "openui-html-search.html"),
+  await readFile(new URL("./html-search.html", import.meta.url)));
 
 const thirdParty = await Promise.all(
   [
@@ -119,6 +121,8 @@ const thirdParty = await Promise.all(
     "leaflet",
     "katex",
     "lucide-static",
+    "parse5",
+    "entities",
   ].map(
     async (name) =>
       name +

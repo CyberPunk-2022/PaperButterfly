@@ -26,7 +26,7 @@ sealed interface MarkdownBlock {
  */
 object MarkdownBlockParser {
 
-    fun parse(markdown: String, widgetsEnabled: Boolean = false, isStreaming: Boolean = false): List<MarkdownBlock> {
+    fun parse(markdown: String, widgetsEnabled: Boolean = false, isStreaming: Boolean = false, validateCards: Boolean = true): List<MarkdownBlock> {
         val lines = markdown.split("\n")
         val pendingIndex = if (widgetsEnabled && isStreaming && ChatWidget.isCardFencePrefix(lines.last().trim())) lines.lastIndex else -1
         val blocks = mutableListOf<MarkdownBlock>()
@@ -62,7 +62,8 @@ object MarkdownBlockParser {
                     val widget = if (closed && trimmed == ChatWidget.FENCE) ChatWidget.decode(body) else null
                     if (widget != null) {
                         blocks.add(MarkdownBlock.Widget(widget))
-                    } else if (closed && trimmed == ChatWidget.OPENUI_FENCE && com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.result(body) != null) {
+                    } else if (closed && trimmed == ChatWidget.OPENUI_FENCE &&
+                        (!validateCards || com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.result(body) != null)) {
                         blocks.add(MarkdownBlock.OpenUI(body, nextLine = index))
                     } else if (closed && trimmed == ChatWidget.OPENUI_FENCE) {
                         if (isStreaming) break

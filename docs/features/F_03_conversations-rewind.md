@@ -19,6 +19,8 @@
 | 回溯到用户消息 | 恢复这条输入的文字及仍可读取的图片到草稿，删除目标消息以及其后的消息。之后重新发送会沿新的内容继续。[iOS 回溯执行](../../PaperButterfly/Features/Chat/ChatSessionController.swift) · [Android 回溯执行](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatViewModel.kt) |
 | 回溯到助手消息 | 已完成回复保留，删除后续内容。紧随其后的用户输入可恢复到草稿。失败、取消或待处理的助手占位从该条起删除。位于列表尾部的已完成回复无需回溯。生成进行中先停止。[iOS 消息操作](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 消息操作](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatScreen.kt) |
 
+普通对话列表支持本地搜索。对话标题、历史正文和卡片文字可以命中，点开正文或卡片命中结果会定位到对应消息。[聊天记录搜索](F_16_chat-search.md)
+
 Android 的会话列表、聊天工具栏与标题编辑避让状态栏和屏幕切口。输入法弹出时，聊天输入框上移，底部标签暂时隐藏。[Android 导航宿主](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/navigation/AppNavHost.kt) · [标题编辑](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ConversationTitleSheet.kt)
 
 Android 标题编辑采用与 iOS 相同的底部弹层、标题输入分组及顶部操作。聊天输入区的「能力」入口用图标和箭头标识。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照)

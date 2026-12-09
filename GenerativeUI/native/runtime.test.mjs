@@ -662,3 +662,19 @@ test("presentation can wait for embedded surfaces and the final planned step", (
   assert.equal(result.tree.props.children[1].entranceSurface, 0);
   assert.deepEqual(evaluate('root = Text("普通文字")').entrance, { times: [0], duration: 80, surfaces: 0 });
 });
+
+test("search reads card options and HTML text without indexing the rendering source", () => {
+  const markup = '<style>.onlyInCSS { color: red; }</style><p>Harbor &amp; Pier</p><p hidden>HiddenPageText</p><div style="display:none">InlineHidden</div><script>const scriptOnly = true;</script>';
+  const program = 'root = Col([Select($port, [{value:"privateKey", label:"LyonOption"}, {value:"paris", label:"Paris"}], "Port"), HtmlView(' +
+    JSON.stringify(markup) + ', 100, "Ports")])\n$port = "paris"';
+  const output = JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify({ program, searchText: true })));
+  assert.ok(output.searchText.includes("LyonOption"));
+  assert.deepEqual(output.htmlPages[0].fallback, []);
+  const staticProgram = 'root = Col([HtmlView("<p>Harbor &amp; Pier</p><p hidden>HiddenPageText</p>")])';
+  const staticCard = JSON.parse(host.PaperButterflyOpenUI.run(JSON.stringify({ program: staticProgram, searchText: true })));
+  assert.deepEqual(staticCard.htmlPages[0].fallback, ["Harbor & Pier"]);
+  assert.ok(!output.summary.includes("LyonOption"));
+  for (const excluded of ["privateKey", "onlyInCSS", "HiddenPageText", "InlineHidden", "scriptOnly", "<p>"]) {
+    assert.ok(![...output.searchText, ...output.htmlPages[0].fallback].some((fragment) => fragment.includes(excluded)), excluded);
+  }
+});

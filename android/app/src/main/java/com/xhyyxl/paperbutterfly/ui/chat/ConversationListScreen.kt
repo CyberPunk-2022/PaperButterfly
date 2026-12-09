@@ -63,7 +63,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -78,6 +80,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
 import com.xhyyxl.paperbutterfly.R
 import com.xhyyxl.paperbutterfly.data.entity.ConversationEntity
+import com.xhyyxl.paperbutterfly.data.repository.ConversationSearchResult
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
 import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import com.xhyyxl.paperbutterfly.ui.theme.NewConversationIcon
@@ -87,14 +90,26 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
-fun ConversationListScreen(onOpenConversation: (String) -> Unit, onNewConversation: (String) -> Unit) {
+fun ConversationListScreen(
+    onOpenConversation: (String, String?) -> Unit,
+    onOpenMatches: (ConversationSearchResult, String) -> Unit,
+    onNewConversation: (String) -> Unit
+) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: ConversationListViewModel = viewModel(
         factory = ConversationListViewModel.factory(application)
     )
     val uiState by viewModel.uiState.collectAsState()
+    val search = rememberConversationSearch(application.conversationRepository, characters = false)
+    val focus = LocalFocusManager.current
+    val searchResults = search.results.orEmpty().associateBy { it.targetId }
+    val rows = if (search.query.isEmpty()) uiState.conversations else {
+        val byId = uiState.conversations.associateBy { it.id }
+        search.results.orEmpty().mapNotNull { byId[it.targetId] }
+    }
     val listState = rememberLazyListState()
-    val showsList = uiState.hasModels && uiState.conversations.isNotEmpty()
+    val showsList = rows.isNotEmpty()
+    LaunchedEffect(search.query) { if (search.query.isNotEmpty()) listState.scrollToItem(0) }
     val showsCompactTitle by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
@@ -124,30 +139,14 @@ fun ConversationListScreen(onOpenConversation: (String) -> Unit, onNewConversati
                 )
             }
 
-            if (showsList) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    state = listState,
-                    contentPadding = PaddingValues(bottom = 16.dp)
-                ) {
-                    item(key = "title") { ConversationListTitle() }
-                    itemsIndexed(uiState.conversations, key = { _, conversation -> conversation.id }) { index, conversation ->
-                        ConversationRow(
-                            conversation = conversation,
-                            isFirst = index == 0,
-                            isLast = index == uiState.conversations.lastIndex,
-                            mayRemainOpen = openSwipeRow == conversation.id,
-                            onSwipeOpened = { openSwipeRow = conversation.id },
-                            onClick = { onOpenConversation(conversation.id) },
-                            onRename = { conversationToRename = conversation.id },
-                            onDelete = { viewModel.deleteConversation(conversation) }
-                        )
-                    }
-                }
-            } else {
-                ConversationListTitle()
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().testTag("chat.search.list"),
+                state = listState,
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                conversationSearchHeader(search, empty = !showsList, grouped = showsList, title = { ConversationListTitle() }) {
                     when {
+                        search.query.isNotEmpty() -> ConversationSearchFeedback(search)
                         uiState.isLoading -> CircularProgressIndicator(Modifier.size(26.dp))
                         !uiState.hasModels -> ChatEmptyState(
                             icon = ServerRackIcon,
@@ -160,6 +159,24 @@ fun ConversationListScreen(onOpenConversation: (String) -> Unit, onNewConversati
                             description = "点击右上角按钮开始新对话。"
                         )
                     }
+                }
+                itemsIndexed(rows, key = { _, conversation -> conversation.id }) { index, conversation ->
+                    ConversationRow(
+                        conversation = conversation,
+                        isFirst = index == 0,
+                        isLast = index == rows.lastIndex,
+                        searchResult = searchResults[conversation.id],
+                        mayRemainOpen = openSwipeRow == conversation.id,
+                        onSwipeOpened = { openSwipeRow = conversation.id },
+                        onClick = {
+                            focus.clearFocus()
+                            val match = searchResults[conversation.id]
+                            if (match != null && match.matchCount > 1) onOpenMatches(match, search.query)
+                            else onOpenConversation(conversation.id, match?.messageId)
+                        },
+                        onRename = { conversationToRename = conversation.id },
+                        onDelete = { viewModel.deleteConversation(conversation) }
+                    )
                 }
             }
         }
@@ -198,6 +215,7 @@ private fun ConversationRow(
     conversation: ConversationEntity,
     isFirst: Boolean,
     isLast: Boolean,
+    searchResult: ConversationSearchResult?,
     mayRemainOpen: Boolean,
     onSwipeOpened: () -> Unit,
     onClick: () -> Unit,
@@ -301,7 +319,9 @@ private fun ConversationRow(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (searchResult != null) {
+                    ConversationSearchRowText(searchResult, Modifier.weight(1f))
+                } else Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = conversation.title,
                         style = MaterialTheme.typography.titleMedium,

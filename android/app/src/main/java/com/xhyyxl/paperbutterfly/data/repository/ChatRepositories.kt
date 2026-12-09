@@ -11,6 +11,9 @@ import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -33,6 +36,34 @@ class ConversationRepository(private val database: AppDatabase) {
 
     fun getCharactersFlow(): Flow<List<CharacterProfileEntity>> =
         conversationDao.getCharactersFlow()
+
+    fun getCharacterFlow(id: String): Flow<CharacterProfileEntity?> = conversationDao.getCharacterFlow(id)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun searchConversations(query: String, characters: Boolean): Flow<List<ConversationSearchResult>> =
+        database.invalidationTracker.createFlow("conversations", "character_profiles", "messages").mapLatest {
+            val (targets, candidates) = database.withTransaction {
+                conversationDao.searchTargets(characters) to conversationDao.searchCandidates(
+                    characters, escapeSearchQuery(query), openUISearchFence, widgetSearchFence
+                )
+            }
+            withContext(Dispatchers.Default) {
+                collectSearchResults(ConversationSearchMatcher(query), targets, candidates)
+            }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun searchMessages(query: String, targetId: String, characters: Boolean): Flow<List<ConversationMessageMatch>> {
+        if (query.isEmpty()) return flowOf(emptyList())
+        return database.invalidationTracker.createFlow("conversations", "messages").mapLatest {
+            val candidates = conversationDao.searchCandidates(
+                characters, escapeSearchQuery(query), openUISearchFence, widgetSearchFence, targetId
+            )
+            withContext(Dispatchers.Default) {
+                collectMessageMatches(ConversationSearchMatcher(query), candidates)
+            }
+        }
+    }
 
     fun getCharacterForConversationFlow(id: String): Flow<CharacterProfileEntity?> =
         conversationDao.getCharacterForConversationFlow(id)

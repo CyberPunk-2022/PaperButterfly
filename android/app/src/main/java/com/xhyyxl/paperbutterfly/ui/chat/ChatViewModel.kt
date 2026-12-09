@@ -82,12 +82,12 @@ class ChatViewModel internal constructor(
         ConversationEntity(id = conversationId, title = "新对话", modelProfileId = it)
     })
 
-    val messages: StateFlow<List<MessageEntity>> =
+    val messages: StateFlow<List<MessageEntity>?> =
         messageRepository.getMessagesByConversationFlow(conversationId)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
-                initialValue = emptyList()
+                initialValue = null
             )
 
     private val _uiState = MutableStateFlow(ChatUiState())

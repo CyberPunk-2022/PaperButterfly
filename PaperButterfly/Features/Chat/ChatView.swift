@@ -12,47 +12,50 @@ struct ChatView: View {
     @Query(sort: \ProviderProfileEntity.updatedAt, order: .reverse)
     private var providers: [ProviderProfileEntity]
 
-    @State private var navigationPath: [UUID] = []
+    @State private var navigationPath: [ChatSearchDestination] = []
+    @State private var search = ConversationSearchState()
+    @FocusState private var searchFocused: Bool
     @State private var draftConversation: ConversationEntity?
     @State private var errorMessage: String?
     @State private var conversationToRename: ConversationEntity?
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            Group {
-                if models.isEmpty {
-                    ContentUnavailableView(
-                        "尚未配置模型",
-                        systemImage: "server.rack",
-                        description: Text("请先在设置中添加服务商和模型。")
-                    )
-                } else if conversations.isEmpty {
-                    ContentUnavailableView(
-                        "还没有对话",
-                        systemImage: "message",
-                        description: Text("点击右上角按钮开始新对话。")
-                    )
-                } else {
-                    List {
-                        ForEach(conversations) { conversation in
-                            NavigationLink(value: conversation.id) {
-                                ConversationRow(conversation: conversation)
-                            }
-                            .contextMenu {
-                                Button("修改标题", systemImage: "pencil") {
-                                    conversationToRename = conversation
-                                }
-                            }
-                            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                                Button("改名", systemImage: "pencil") {
-                                    conversationToRename = conversation
-                                }
-                                .tint(.accentColor)
-                            }
+            ConversationSearchList(search: search, focused: $searchFocused, grouped: true) {
+                if search.query.isEmpty {
+                    ForEach(conversations) { conversation in
+                        conversationLink(conversation, result: nil)
+                    }
+                } else if !search.hasError, let results = search.results {
+                    ForEach(results) { result in
+                        if let conversation = conversations.first(where: { $0.id == result.id }) {
+                            conversationLink(conversation, result: result)
                         }
-                        .onDelete(perform: deleteConversations)
                     }
                 }
+            } feedback: {
+                if search.query.isEmpty {
+                    if conversations.isEmpty && models.isEmpty {
+                        ContentUnavailableView(
+                            "尚未配置模型", systemImage: "server.rack",
+                            description: Text("请先在设置中添加服务商和模型。")
+                        )
+                    } else if conversations.isEmpty {
+                        ContentUnavailableView(
+                            "还没有对话", systemImage: "message",
+                            description: Text("点击右上角按钮开始新对话。")
+                        )
+                    }
+                } else if search.hasError {
+                    ContentUnavailableView("搜索失败，请重试", systemImage: "exclamationmark.triangle")
+                } else if search.results == nil {
+                    ProgressView()
+                } else if search.results?.isEmpty == true {
+                    ContentUnavailableView("没有找到相关对话", systemImage: "magnifyingglass")
+                }
+            }
+            .task(id: searchRevision) {
+                await search.refresh(searchRevision.query, context: modelContext, characters: false)
             }
             .navigationTitle("纸蝴蝶")
             .toolbar {
@@ -63,27 +66,23 @@ struct ChatView: View {
                     .disabled(defaultModel == nil)
                 }
             }
-            .navigationDestination(for: UUID.self) { conversationID in
-                if let configuration = configuration(for: conversationID) {
-                    ConversationView(
-                        conversation: configuration.conversation,
-                        model: configuration.model,
-                        provider: configuration.provider,
-                        availableModels: models,
-                        availableProviders: providers,
-                        container: container,
-                        modelContext: modelContext
-                    )
-                } else {
-                    ContentUnavailableView(
-                        "无法打开对话",
-                        systemImage: "exclamationmark.triangle",
-                        description: Text("对话使用的模型配置已经不存在。")
-                    )
+            .navigationDestination(for: ChatSearchDestination.self) { destination in
+                switch destination {
+                case let .matches(target):
+                    ConversationSearchMatchesView(destination: target, search: search, onCancel: {
+                        search.text = ""
+                        navigationPath.removeAll()
+                    }, onOpen: { conversationID, messageID in
+                        navigationPath.append(.chat(conversationID: conversationID, messageID: messageID))
+                    })
+                case let .chat(conversationID, messageID):
+                    conversationDestination(conversationID, messageID: messageID)
+                        .toolbar(.visible, for: .navigationBar)
                 }
             }
 
             .onChange(of: navigationPath) { _, path in
+                searchFocused = false
                 if path.isEmpty { draftConversation = nil }
             }
             .sheet(item: $conversationToRename) { conversation in
@@ -117,7 +116,29 @@ struct ChatView: View {
             modelProfileID: model.id
         )
         draftConversation = conversation
-        navigationPath.append(conversation.id)
+        navigationPath.append(.chat(conversationID: conversation.id))
+    }
+
+    @ViewBuilder
+    private func conversationDestination(_ conversationID: UUID, messageID: UUID?) -> some View {
+        if let configuration = configuration(for: conversationID) {
+            ConversationView(
+                conversation: configuration.conversation,
+                model: configuration.model,
+                provider: configuration.provider,
+                availableModels: models,
+                availableProviders: providers,
+                container: container,
+                modelContext: modelContext,
+                scrollToMessageID: messageID
+            )
+        } else {
+            ContentUnavailableView(
+                "无法打开对话",
+                systemImage: "exclamationmark.triangle",
+                description: Text("对话使用的模型配置已经不存在。")
+            )
+        }
     }
 
     private func configuration(for conversationID: UUID) -> ConversationConfiguration? {
@@ -135,24 +156,56 @@ struct ChatView: View {
         )
     }
 
-    private func deleteConversations(at offsets: IndexSet) {
-        let removed = offsets.map { conversations[$0] }
-        let ids = removed.map(\.id)
+    private var searchRevision: ConversationSearchRevision {
+        ConversationSearchRevision(query: search.query, rows: search.query.isEmpty ? [] : conversations.map {
+            "\($0.id) \($0.updatedAt.timeIntervalSinceReferenceDate) \($0.title)"
+        })
+    }
+
+    private func conversationLink(_ conversation: ConversationEntity, result: ConversationSearchResult?) -> some View {
+        let destination: ChatSearchDestination
+        if let result, result.matchCount > 1 {
+            destination = .matches(ConversationSearchMatchesDestination(targetID: conversation.id, title: result.title,
+                query: ConversationSearchMatcher.normalized(search.text)))
+        } else {
+            destination = .chat(conversationID: conversation.id, messageID: result?.messageID)
+        }
+        return NavigationLink(value: destination) {
+            if let result { ConversationSearchRow(result: result) }
+            else { ConversationRow(conversation: conversation) }
+        }
+        .contextMenu {
+            Button("修改标题", systemImage: "pencil") { conversationToRename = conversation }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            Button("改名", systemImage: "pencil") { conversationToRename = conversation }
+                .tint(.accentColor)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("删除", systemImage: "trash", role: .destructive) { deleteConversation(conversation) }
+        }
+    }
+
+    private func deleteConversation(_ conversation: ConversationEntity) {
+        let conversationID = conversation.id
         do {
-            for conversation in removed {
-                let conversationID = conversation.id
-                let descriptor = FetchDescriptor<MessageEntity>(
-                    predicate: #Predicate { $0.conversationID == conversationID }
-                )
-                try modelContext.fetch(descriptor).forEach(modelContext.delete)
-                modelContext.delete(conversation)
-            }
+            let descriptor = FetchDescriptor<MessageEntity>(
+                predicate: #Predicate { $0.conversationID == conversationID }
+            )
+            try modelContext.fetch(descriptor).forEach(modelContext.delete)
+            modelContext.delete(conversation)
             try modelContext.save()
-            ids.forEach(ImageAttachmentStore.removeConversationFiles)
+            ImageAttachmentStore.removeConversationFiles(conversationID)
         } catch {
+            modelContext.rollback()
             errorMessage = error.localizedDescription
         }
     }
+}
+
+private enum ChatSearchDestination: Hashable {
+    case chat(conversationID: UUID, messageID: UUID? = nil)
+    case matches(ConversationSearchMatchesDestination)
 }
 
 private struct ConversationConfiguration {
@@ -177,7 +230,7 @@ private struct ConversationRow: View {
     }
 }
 
-private enum ConversationRelativeTimeFormatter {
+enum ConversationRelativeTimeFormatter {
     static func string(from date: Date, now: Date = Date()) -> String {
         let interval = max(0, now.timeIntervalSince(date))
 

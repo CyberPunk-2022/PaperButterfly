@@ -56,7 +56,9 @@
 - 图表支持柱状、折线、面积、饼图、环形图和数值横轴散点图。柱状和面积图支持堆叠，饼图和环形图可显示占比。文本可混排图标、徽标和 Markdown；表格单元可放组件。图标字体随 App 安装，支持离线展示。[SwiftUI 渲染](../../PaperButterfly/Features/GenerativeUI/OpenUICard.swift) · [Compose 渲染](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/openui/OpenUICard.kt)
 - 旧 Widget 的历史解码器继续读取费用、初始计算结果、表单字段、流程关系和人物资料。消息里已保存的图片从图库展示，后续选图沿用消息顺序。[Swift 历史协议](../../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Models/ChatWidget.swift) · [Kotlin 历史协议](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/ChatWidget.kt) · [图片图库](F_06_image-gallery.md)
 
-### 中国象棋
+历史搜索读取卡片摘要和可从本机还原的卡内文字。含卡片的命中会显示对应摘要片段，点选后定位到承载卡片的消息。网页型卡片通过独立的离线 WebView 读取初次加载后的 DOM 文字，搜索过程不访问外链，也不使用卡片的原生操作通道。[聊天记录搜索](F_16_chat-search.md)
+
+## 中国象棋
 
 通过中国象棋专用目录返回随包互动棋盘，可按指定局面练习、逐着复盘和悔棋。支持区分困毙与将死。[中国象棋主档](F_12_xiangqi.md)
 

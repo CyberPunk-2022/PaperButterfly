@@ -393,7 +393,7 @@ class OpenUIChatTest {
             ui.onNodeWithContentDescription("发送").performClick()
             ui.mainClock.autoAdvance = false
             release.complete(Unit)
-            ui.waitUntil(5_000) { viewModel.messages.value.lastOrNull()?.text == fixture && !viewModel.isSending.value }
+            ui.waitUntil(5_000) { viewModel.messages.value?.lastOrNull()?.text == fixture && !viewModel.isSending.value }
             val scroll = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
             val sendButton = ui.onNodeWithContentDescription("发送")
             val finishPreview = ui.onNodeWithContentDescription("显示完整回复")

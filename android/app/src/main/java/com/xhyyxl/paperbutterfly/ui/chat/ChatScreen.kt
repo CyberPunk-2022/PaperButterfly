@@ -89,6 +89,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -161,6 +162,7 @@ import com.xhyyxl.paperbutterfly.ui.theme.AppEditorSheet
 import com.xhyyxl.paperbutterfly.ui.theme.AppToolbarButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -171,6 +173,8 @@ private const val WEB_SOURCE_PREVIEW_LIMIT = 3
 private const val WEB_SOURCE_INITIAL_SCALE = 0.88f
 private val webSourceScale = spring<Float>(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium)
 
+internal val LocalBeforeSearchPosition = staticCompositionLocalOf<suspend (String) -> Unit> { {} }
+
 /**
  * 聊天页
  * 对应 iOS 端的 ConversationView：消息列表 + 图片附件 + 输入发送 + 模型选择
@@ -180,7 +184,8 @@ fun ChatScreen(
     conversationId: String,
     onBack: () -> Unit,
     isCharacterRoute: Boolean = false,
-    draftModelId: String? = null
+    draftModelId: String? = null,
+    initialScrollToMessageId: String? = null
 ) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: ChatViewModel = viewModel(
@@ -191,7 +196,8 @@ fun ChatScreen(
     val character = uiState.character
     val allowsCardMarkup = !isCharacterRoute && uiState.conversation?.allowsGenerativeUI != false
     // Keep the lazy item content and its presentation state on the same message snapshot.
-    val messages = viewModel.messages.collectAsState().value
+    val loadedMessages by viewModel.messages.collectAsState()
+    val messages = loadedMessages.orEmpty()
     val isSending by viewModel.isSending.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
@@ -207,7 +213,10 @@ fun ChatScreen(
     val focusManager = LocalFocusManager.current
 
     val lastMessage = messages.lastOrNull()
-    var followsLatest by remember { mutableStateOf(true) }
+    var targetConsumed by rememberSaveable(initialScrollToMessageId) { mutableStateOf(false) }
+    val pendingSearchTarget = initialScrollToMessageId?.takeUnless { targetConsumed }
+    val beforeSearchPosition = LocalBeforeSearchPosition.current
+    var followsLatest by rememberSaveable(conversationId) { mutableStateOf(initialScrollToMessageId == null) }
     val replyOnEntry = remember(conversationId) { lastSentAssistantId }
     var presentedCards by remember(lastSentAssistantId) { mutableStateOf(emptySet<Pair<Int, String>>()) }
     var replayAfter by remember(lastSentAssistantId) { mutableStateOf<Pair<Int, String>?>(null) }
@@ -292,7 +301,27 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(lastSentAssistantId) {
-        if (lastSentAssistantId != null) followsLatest = true
+        if (lastSentAssistantId != null && pendingSearchTarget == null) followsLatest = true
+    }
+    LaunchedEffect(pendingSearchTarget, loadedMessages, uiState.conversation?.id, uiState.isConfigurationMissing) {
+        val target = pendingSearchTarget ?: return@LaunchedEffect
+        if (uiState.isConfigurationMissing) {
+            targetConsumed = true
+            return@LaunchedEffect
+        }
+        val snapshot = loadedMessages ?: return@LaunchedEffect
+        if (uiState.conversation == null) return@LaunchedEffect
+        val index = snapshot.indexOfFirst { it.id == target }
+        if (index >= 0) {
+            beforeSearchPosition(target)
+            snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == target }) {
+                listState.scrollToItem(index)
+            }
+        } else {
+            followsLatest = true
+        }
+        targetConsumed = true
     }
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(listState) {
@@ -309,13 +338,13 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(currentAssistant?.id, pendingCard) {
-        if (pendingCard != null && currentAssistant != null && followsLatest &&
+        if (pendingSearchTarget == null && pendingCard != null && currentAssistant != null && followsLatest &&
             !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.none { it.key == currentAssistant.id }) {
             listState.scrollToItem(messages.lastIndex)
         }
     }
-    LaunchedEffect(lastMessage?.id, messages.size, uiState.isConfigurationMissing, pendingCard) {
-        if (lastMessage != null && !uiState.isConfigurationMissing && pendingCard == null) {
+    LaunchedEffect(lastMessage?.id, messages.size, uiState.isConfigurationMissing, pendingCard, pendingSearchTarget) {
+        if (pendingSearchTarget == null && lastMessage != null && !uiState.isConfigurationMissing && pendingCard == null) {
             snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == lastMessage.id }?.size }
                 .collect {
                     if (followsLatest && !listState.isScrollInProgress) listState.scrollToItem(messages.size)

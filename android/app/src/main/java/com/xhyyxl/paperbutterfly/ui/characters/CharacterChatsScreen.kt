@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -42,7 +44,12 @@ import com.xhyyxl.paperbutterfly.PaperButterflyApplication
 import com.xhyyxl.paperbutterfly.data.entity.CharacterProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
+import com.xhyyxl.paperbutterfly.data.repository.ConversationSearchResult
 import com.xhyyxl.paperbutterfly.ui.chat.ChatEmptyState
+import com.xhyyxl.paperbutterfly.ui.chat.ConversationSearchFeedback
+import com.xhyyxl.paperbutterfly.ui.chat.ConversationSearchRowText
+import com.xhyyxl.paperbutterfly.ui.chat.conversationSearchHeader
+import com.xhyyxl.paperbutterfly.ui.chat.rememberConversationSearch
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
 import com.xhyyxl.paperbutterfly.ui.settings.EditorForm
 import com.xhyyxl.paperbutterfly.ui.settings.SettingsAction
@@ -59,7 +66,10 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
+internal fun CharacterChatsScreen(
+    onOpenConversation: (String, String?) -> Unit,
+    onOpenMatches: (ConversationSearchResult, String) -> Unit
+) {
     val app = LocalContext.current.applicationContext as PaperButterflyApplication
     val repository = app.conversationRepository
     val characters by remember(repository) { repository.getCharactersFlow() }.collectAsState(emptyList())
@@ -73,12 +83,25 @@ internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     val colors = MaterialTheme.colorScheme
+    val search = rememberConversationSearch(repository, characters = true)
+    val focus = LocalFocusManager.current
+    val searchResults = search.results.orEmpty().associateBy { it.targetId }
+    val rows = if (search.query.isEmpty()) characters else {
+        val byId = characters.associateBy { it.id }
+        search.results.orEmpty().mapNotNull { byId[it.targetId] }
+    }
     val listState = rememberLazyListState()
+    LaunchedEffect(search.query) { if (search.query.isNotEmpty()) listState.scrollToItem(0) }
     var menuCharacterId by remember { mutableStateOf<String?>(null) }
 
-    fun open(character: CharacterProfileEntity) {
+    fun open(character: CharacterProfileEntity, result: ConversationSearchResult?) {
+        focus.clearFocus()
+        if (result != null && result.matchCount > 1) {
+            onOpenMatches(result, search.query)
+            return
+        }
         opening = true
-        scope.launch {
+        scope.launch(Dispatchers.Main.immediate) {
             try {
                 val model = checkNotNull(availableModels.firstOrNull { it.isDefault } ?: availableModels.firstOrNull()) {
                     "请在设置中配置可用的聊天模型。"
@@ -87,7 +110,10 @@ internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
                 if (character.modelProfileId != null && character.modelProfileId !in ids) {
                     editingCharacter = character
                 } else {
-                    onOpenConversation(repository.openCharacterConversation(character.id, model.id, ids))
+                    val match = result?.conversationId?.let { repository.getConversationById(it) }
+                        ?.takeIf { it.characterId == character.id && it.modelProfileId in ids }
+                    val destination = match?.id ?: repository.openCharacterConversation(character.id, model.id, ids)
+                    onOpenConversation(destination, result?.messageId)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -105,7 +131,7 @@ internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
                 .padding(bottom = LocalTabBarPadding.current)
         ) {
             Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-                if (characters.isNotEmpty() && listState.firstVisibleItemIndex > 0) {
+                if (rows.isNotEmpty() && listState.firstVisibleItemIndex > 0) {
                     Text("角色", style = MaterialTheme.typography.titleMedium)
                 }
                 AppToolbarButton(
@@ -113,67 +139,66 @@ internal fun CharacterChatsScreen(onOpenConversation: (String) -> Unit) {
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp)
                 )
             }
-            if (characters.isEmpty()) {
-                CharacterListTitle()
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ChatEmptyState(
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("chat.search.list")) {
+                conversationSearchHeader(search, empty = rows.isEmpty(), title = { CharacterListTitle() }) {
+                    if (search.query.isNotEmpty()) ConversationSearchFeedback(search, characters = true)
+                    else ChatEmptyState(
                         Icons.Outlined.AccountCircle, "还没有角色",
                         "点击右上角创建角色，设定故事从哪里开始。"
                     )
                 }
-            } else {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                    item(key = "title") { CharacterListTitle() }
-                    itemsIndexed(characters, key = { _, character -> character.id }) { index, character ->
-                        val preview by remember(character.id) {
-                            app.messageRepository.getLatestCharacterMessagePreviewFlow(character.id)
-                        }.collectAsState(null)
-                        Box {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp)
-                                    .combinedClickable(
-                                        enabled = !opening,
-                                        onLongClickLabel = "角色操作",
-                                        onLongClick = { menuCharacterId = character.id },
-                                        onClick = { open(character) }
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                CharacterAvatar(
-                                    character.name, character.avatar, 48.dp,
-                                    placeholderBackground = colors.primary.copy(alpha = 0.14f),
-                                    placeholderForeground = colors.primary
+                itemsIndexed(rows, key = { _, character -> character.id }) { index, character ->
+                    val result = searchResults[character.id]
+                    Box {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 80.dp)
+                                .combinedClickable(
+                                    enabled = !opening,
+                                    onLongClickLabel = "角色操作",
+                                    onLongClick = { menuCharacterId = character.id },
+                                    onClick = { open(character, result) }
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(character.name, style = MaterialTheme.typography.titleMedium)
-                                    Text(
-                                        preview ?: character.greeting, style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                    )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CharacterAvatar(
+                                character.name, character.avatar, 48.dp,
+                                placeholderBackground = colors.primary.copy(alpha = 0.14f),
+                                placeholderForeground = colors.primary
+                            )
+                            if (result != null) {
+                                ConversationSearchRowText(result, Modifier.weight(1f))
+                            } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val preview by remember(character.id) {
+                                    app.messageRepository.getLatestCharacterMessagePreviewFlow(character.id)
+                                }.collectAsState(null)
+                                Text(character.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    preview ?: character.greeting, style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                                tint = colors.outline, modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuCharacterId == character.id,
+                            onDismissRequest = { menuCharacterId = null }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("编辑角色") },
+                                onClick = {
+                                    menuCharacterId = null
+                                    editingCharacter = character
                                 }
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                                    tint = colors.outline, modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = menuCharacterId == character.id,
-                                onDismissRequest = { menuCharacterId = null }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("编辑角色") },
-                                    onClick = {
-                                        menuCharacterId = null
-                                        editingCharacter = character
-                                    }
-                                )
-                            }
+                            )
                         }
-                        if (index < characters.lastIndex) {
-                            HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp))
-                        }
+                    }
+                    if (index < rows.lastIndex) {
+                        HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp))
                     }
                 }
             }

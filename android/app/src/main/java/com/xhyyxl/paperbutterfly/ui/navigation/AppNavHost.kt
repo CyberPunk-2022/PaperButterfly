@@ -63,6 +63,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -72,8 +73,11 @@ import androidx.navigation.compose.dialog
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.ui.chat.ChatScreen
 import com.xhyyxl.paperbutterfly.ui.chat.ConversationListScreen
+import com.xhyyxl.paperbutterfly.ui.chat.ConversationSearchMatchesScreen
+import com.xhyyxl.paperbutterfly.ui.chat.ConversationSearchViewModel
 import com.xhyyxl.paperbutterfly.ui.settings.ModelEditScreen
 import com.xhyyxl.paperbutterfly.ui.settings.ModelManagementScreen
 import com.xhyyxl.paperbutterfly.ui.settings.ProviderEditScreen
@@ -104,7 +108,9 @@ internal fun AppNavHost(updates: UpdateViewModel, navController: NavHostControll
         backStackEntry?.destination?.hierarchy?.any { destination -> destination.route == tab.route } == true
     } ?: AppTab.Conversations
     val density = LocalDensity.current
-    val showTabs = WindowInsets.ime.getBottom(density) == 0
+    val route = backStackEntry?.destination?.route
+    val showTabs = WindowInsets.ime.getBottom(density) == 0 &&
+        route != Routes.CONVERSATION_MATCHES && route != Routes.CHARACTER_MATCHES
     val bottomSystemInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Bottom)
     var tabBarHeight by remember { mutableIntStateOf(0) }
@@ -196,6 +202,39 @@ private fun AppTabBar(
     }
 }
 
+private fun NavGraphBuilder.conversationMatchDestination(navController: NavHostController, characters: Boolean) {
+    composable(
+        route = if (characters) Routes.CHARACTER_MATCHES else Routes.CONVERSATION_MATCHES,
+        arguments = listOf(Routes.ARG_SEARCH_TARGET_ID, Routes.ARG_SEARCH_TITLE, Routes.ARG_SEARCH_QUERY).map { key ->
+            navArgument(key) { type = NavType.StringType }
+        }
+    ) { entry ->
+        val arguments = requireNotNull(entry.arguments)
+        val source = remember(entry) {
+            navController.getBackStackEntry(if (characters) Routes.CHARACTERS else Routes.CONVERSATIONS)
+        }
+        val search: ConversationSearchViewModel = viewModel(viewModelStoreOwner = source)
+        ConversationSearchMatchesScreen(
+            targetId = requireNotNull(arguments.getString(Routes.ARG_SEARCH_TARGET_ID)),
+            title = requireNotNull(arguments.getString(Routes.ARG_SEARCH_TITLE)),
+            query = requireNotNull(arguments.getString(Routes.ARG_SEARCH_QUERY)),
+            characters = characters,
+            onBack = { navController.popBackStack() },
+            onCancel = {
+                search.updateText("")
+                navController.popBackStack()
+            },
+            onOpen = { conversationId, messageId ->
+                if (navController.currentBackStackEntry == entry) {
+                    val route = if (characters) Routes.characterChat(conversationId, messageId)
+                    else Routes.chat(conversationId, messageId)
+                    navController.navigate(route)
+                }
+            }
+        )
+    }
+}
+
 @Composable
 private fun AppDestinations(navController: NavHostController, updates: UpdateViewModel) {
     val editorDialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -236,7 +275,12 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
         navigation(startDestination = Routes.CONVERSATIONS, route = Routes.CONVERSATIONS_TAB) {
             composable(Routes.CONVERSATIONS) {
                 ConversationListScreen(
-                    onOpenConversation = { conversationId -> navController.navigate(Routes.chat(conversationId)) },
+                    onOpenConversation = { id, messageId -> navController.navigate(Routes.chat(id, messageId)) },
+                    onOpenMatches = { result, query ->
+                        navController.navigate(Routes.conversationMatches(result.targetId, result.title, query, characters = false)) {
+                            launchSingleTop = true
+                        }
+                    },
                     onNewConversation = { modelId ->
                         if (navController.currentDestination?.route == Routes.CONVERSATIONS) {
                             navController.navigate(Routes.draftChat(UUID.randomUUID().toString(), modelId))
@@ -244,11 +288,17 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
                     }
                 )
             }
+            conversationMatchDestination(navController, characters = false)
 
             composable(
                 route = Routes.CHAT,
                 arguments = listOf(
                     navArgument(Routes.ARG_CONVERSATION_ID) { type = NavType.StringType },
+                    navArgument(Routes.ARG_INITIAL_MESSAGE_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
                     navArgument(Routes.ARG_DRAFT_MODEL_ID) {
                         type = NavType.StringType
                         nullable = true
@@ -258,20 +308,49 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
             ) { backStackEntry ->
                 val conversationId = requireNotNull(backStackEntry.arguments?.getString(Routes.ARG_CONVERSATION_ID))
                 val draftModelId = backStackEntry.arguments?.getString(Routes.ARG_DRAFT_MODEL_ID)
-                ChatScreen(conversationId = conversationId, onBack = { navController.popBackStack() }, draftModelId = draftModelId)
+                ChatScreen(
+                    conversationId = conversationId,
+                    onBack = { navController.popBackStack() },
+                    draftModelId = draftModelId,
+                    initialScrollToMessageId = backStackEntry.arguments?.getString(Routes.ARG_INITIAL_MESSAGE_ID)
+                )
             }
         }
 
         navigation(startDestination = Routes.CHARACTERS, route = Routes.CHARACTERS_TAB) {
-            composable(Routes.CHARACTERS) {
-                CharacterChatsScreen(onOpenConversation = { navController.navigate(Routes.characterChat(it)) })
+            composable(Routes.CHARACTERS) { source ->
+                CharacterChatsScreen(
+                    onOpenConversation = { id, messageId ->
+                        if (navController.currentBackStackEntry == source) {
+                            navController.navigate(Routes.characterChat(id, messageId))
+                        }
+                    },
+                    onOpenMatches = { result, query ->
+                        if (navController.currentBackStackEntry == source) {
+                            navController.navigate(Routes.conversationMatches(result.targetId, result.title, query, characters = true))
+                        }
+                    }
+                )
             }
+            conversationMatchDestination(navController, characters = true)
             composable(
                 route = Routes.CHARACTER_CHAT,
-                arguments = listOf(navArgument(Routes.ARG_CONVERSATION_ID) { type = NavType.StringType })
+                arguments = listOf(
+                    navArgument(Routes.ARG_CONVERSATION_ID) { type = NavType.StringType },
+                    navArgument(Routes.ARG_INITIAL_MESSAGE_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    }
+                )
             ) { entry ->
                 val conversationId = requireNotNull(entry.arguments?.getString(Routes.ARG_CONVERSATION_ID))
-                ChatScreen(conversationId = conversationId, onBack = { navController.popBackStack() }, isCharacterRoute = true)
+                ChatScreen(
+                    conversationId = conversationId,
+                    onBack = { navController.popBackStack() },
+                    isCharacterRoute = true,
+                    initialScrollToMessageId = entry.arguments?.getString(Routes.ARG_INITIAL_MESSAGE_ID)
+                )
             }
         }
 

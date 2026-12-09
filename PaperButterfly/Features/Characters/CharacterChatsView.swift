@@ -17,32 +17,44 @@ struct CharacterChatsView: View {
 
     @State private var showsEditor = false
     @State private var editingCharacter: CharacterProfileEntity?
-    @State private var selectedConversation: ConversationEntity?
+    @State private var navigationPath: [CharacterChatDestination] = []
+    @State private var search = ConversationSearchState()
+    @FocusState private var searchFocused: Bool
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if characters.isEmpty {
-                    ContentUnavailableView(
-                        "还没有角色",
-                        systemImage: "person.crop.circle",
-                        description: Text("点击右上角创建角色，设定故事从哪里开始。")
-                    )
-                } else {
-                    List(orderedCharacters) { character in
-                        Button {
-                            open(character)
-                        } label: {
-                            CharacterChatRow(character: character)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("编辑角色", systemImage: "pencil") { editingCharacter = character }
+        NavigationStack(path: $navigationPath) {
+            ConversationSearchList(search: search, focused: $searchFocused) {
+                if search.query.isEmpty {
+                    ForEach(orderedCharacters) { character in
+                        characterRow(character, result: nil)
+                    }
+                } else if !search.hasError, let results = search.results {
+                    ForEach(results) { result in
+                        if let character = characters.first(where: { $0.id == result.id }) {
+                            characterRow(character, result: result)
                         }
                     }
-                    .listStyle(.plain)
                 }
+            } feedback: {
+                if search.query.isEmpty {
+                    if characters.isEmpty {
+                        ContentUnavailableView(
+                            "还没有角色", systemImage: "person.crop.circle",
+                            description: Text("点击右上角创建角色，设定故事从哪里开始。")
+                        )
+                    }
+                } else if search.hasError {
+                    ContentUnavailableView("搜索失败，请重试", systemImage: "exclamationmark.triangle")
+                } else if search.results == nil {
+                    ProgressView()
+                } else if search.results?.isEmpty == true {
+                    ContentUnavailableView("没有找到相关角色", systemImage: "magnifyingglass")
+                }
+            }
+            .listStyle(.plain)
+            .task(id: searchRevision) {
+                await search.refresh(searchRevision.query, context: context, characters: true)
             }
             .navigationTitle("角色")
             .toolbar {
@@ -57,19 +69,21 @@ struct CharacterChatsView: View {
                 CharacterEditorView(character: character, conversation: try? character.savedConversation(in: context),
                                     models: models, providers: providers)
             }
-            .navigationDestination(item: $selectedConversation) { conversation in
-                if let character = characters.first(where: { $0.id == conversation.characterID }),
-                   let model = models.first(where: { $0.id == conversation.modelProfileID }),
-                   let provider = providers.first(where: { $0.id == model.providerID }) {
-                    ConversationView(
-                        conversation: conversation, model: model, provider: provider,
-                        availableModels: models, availableProviders: providers,
-                        container: container, modelContext: context, character: character,
-                        onCharacterDeleted: { selectedConversation = nil }
-                    )
-                } else {
-                    ContentUnavailableView("无法打开角色对话", systemImage: "exclamationmark.triangle",
-                                           description: Text("请在设置中配置可用的聊天模型。"))
+            .navigationDestination(for: CharacterChatDestination.self) { destination in
+                switch destination {
+                case let .matches(target):
+                    let character = characters.first { $0.id == target.targetID }
+                    ConversationSearchMatchesView(destination: target, search: search, characters: true,
+                                                  avatar: character?.avatar, onCancel: {
+                        search.text = ""
+                        navigationPath.removeAll()
+                    }, onOpen: { conversationID, messageID in
+                        guard let character else { return }
+                        open(character, conversationID: conversationID, messageID: messageID)
+                    })
+                case let .chat(conversation, messageID):
+                    conversationDestination(conversation, messageID: messageID)
+                        .toolbar(.visible, for: .navigationBar)
                 }
             }
             .alert("无法打开角色对话", isPresented: Binding(get: { errorMessage != nil }, set: {
@@ -82,6 +96,58 @@ struct CharacterChatsView: View {
         }
     }
 
+    @ViewBuilder
+    private func conversationDestination(_ conversation: ConversationEntity, messageID: UUID?) -> some View {
+        if let character = characters.first(where: { $0.id == conversation.characterID }),
+           let model = models.first(where: { $0.id == conversation.modelProfileID }),
+           let provider = providers.first(where: { $0.id == model.providerID }) {
+            ConversationView(
+                conversation: conversation, model: model, provider: provider,
+                availableModels: models, availableProviders: providers,
+                container: container, modelContext: context, character: character,
+                scrollToMessageID: messageID,
+                onCharacterDeleted: { navigationPath.removeAll() }
+            )
+        } else {
+            ContentUnavailableView("无法打开角色对话", systemImage: "exclamationmark.triangle",
+                                   description: Text("请在设置中配置可用的聊天模型。"))
+        }
+    }
+
+    private var searchRevision: ConversationSearchRevision {
+        ConversationSearchRevision(query: search.query, rows: search.query.isEmpty ? [] :
+            characters.map { "\($0.id) \($0.name)" } + conversations.map {
+                "\($0.id) \($0.updatedAt.timeIntervalSinceReferenceDate)"
+            }
+        )
+    }
+
+    private func characterRow(_ character: CharacterProfileEntity, result: ConversationSearchResult?) -> some View {
+        Button {
+            searchFocused = false
+            if let result, result.matchCount > 1 {
+                navigationPath.append(.matches(ConversationSearchMatchesDestination(targetID: character.id,
+                    title: result.title, query: ConversationSearchMatcher.normalized(search.text))))
+            } else {
+                open(character, conversationID: result?.conversationID, messageID: result?.messageID)
+            }
+        } label: {
+            if let result {
+                HStack(spacing: 12) {
+                    CharacterAvatar(name: character.name, data: character.avatar, size: 48)
+                    ConversationSearchRow(result: result)
+                }
+                .contentShape(Rectangle())
+            } else {
+                CharacterChatRow(character: character)
+            }
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("编辑角色", systemImage: "pencil") { editingCharacter = character }
+        }
+    }
+
     private var orderedCharacters: [CharacterProfileEntity] {
         let activity = Dictionary(conversations.compactMap { conversation in
             conversation.characterID.map { ($0, conversation.updatedAt) }
@@ -89,7 +155,7 @@ struct CharacterChatsView: View {
         return characters.sorted { (activity[$0.id] ?? $0.createdAt) > (activity[$1.id] ?? $1.createdAt) }
     }
 
-    private func open(_ character: CharacterProfileEntity) {
+    private func open(_ character: CharacterProfileEntity, conversationID: UUID?, messageID: UUID?) {
         let available = models.filter { model in
             providers.contains { $0.id == model.providerID }
         }
@@ -109,12 +175,20 @@ struct CharacterChatsView: View {
             } else {
                 model = defaultModel
             }
-            let conversation = try character.openConversation(modelID: model.id, in: context)
-            selectedConversation = conversation
+            let matched = conversationID.flatMap { conversationID in
+                conversations.first { $0.id == conversationID && $0.characterID == character.id }
+            }
+            let conversation = try matched ?? character.openConversation(modelID: model.id, in: context)
+            navigationPath.append(.chat(conversation, messageID: messageID))
         } catch {
             errorMessage = error.localizedDescription
         }
     }
+}
+
+private enum CharacterChatDestination: Hashable {
+    case chat(ConversationEntity, messageID: UUID?)
+    case matches(ConversationSearchMatchesDestination)
 }
 
 private struct CharacterChatRow: View {

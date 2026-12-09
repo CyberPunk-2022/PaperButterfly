@@ -42,6 +42,8 @@ targets:
           - $(SRCROOT)/GenerativeUI/native/syntax.mjs
           - $(SRCROOT)/GenerativeUI/native/controls.mjs
           - $(SRCROOT)/GenerativeUI/native/runtime.mjs
+          - $(SRCROOT)/GenerativeUI/native/card-search.mjs
+          - $(SRCROOT)/GenerativeUI/native/html-search.html
           - $(SRCROOT)/GenerativeUI/native/catalog.mjs
           - $(SRCROOT)/GenerativeUI/native/build.mjs
           - $(SRCROOT)/GenerativeUI/native/prompt.mjs
@@ -54,6 +56,7 @@ targets:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-lucide.ttf
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-lucide-license.txt
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-runtime.js
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-html-search.html
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-prompt.txt
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-chess-prompt.txt
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/openui-coach-prompt.txt

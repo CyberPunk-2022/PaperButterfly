@@ -10,12 +10,10 @@ static JSStringRef jsString(JNIEnv* env, jstring value) {
     return string;
 }
 
-// Access is serialized by OpenUIRuntime. Only the app bundle is evaluated as JavaScript.
+// OpenUIRuntime serializes access to each context. Only the app bundle is evaluated as JavaScript.
 // Model programs and field values always cross the bridge as a string argument.
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_xhyyxl_paperbutterfly_openui_OpenUIRuntime_evaluate(JNIEnv* env, jobject, jstring bundle, jstring input) {
-    static JSGlobalContextRef context = nullptr;
-    static JSObjectRef callable = nullptr;
+static jstring run(JNIEnv* env, jstring bundle, jstring input,
+                   JSGlobalContextRef& context, JSObjectRef& callable) {
     JSValueRef error = nullptr;
     if (!context) {
         context = JSGlobalContextCreate(nullptr);
@@ -43,4 +41,18 @@ Java_com_xhyyxl_paperbutterfly_openui_OpenUIRuntime_evaluate(JNIEnv* env, jobjec
     auto result = env->NewString(JSStringGetCharactersPtr(output), JSStringGetLength(output));
     JSStringRelease(output);
     return result;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_xhyyxl_paperbutterfly_openui_OpenUIRuntime_evaluate(JNIEnv* env, jobject, jstring bundle, jstring input) {
+    static JSGlobalContextRef context = nullptr;
+    static JSObjectRef callable = nullptr;
+    return run(env, bundle, input, context, callable);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_xhyyxl_paperbutterfly_openui_OpenUIRuntime_evaluateSearch(JNIEnv* env, jobject, jstring bundle, jstring input) {
+    static JSGlobalContextRef context = nullptr;
+    static JSObjectRef callable = nullptr;
+    return run(env, bundle, input, context, callable);
 }

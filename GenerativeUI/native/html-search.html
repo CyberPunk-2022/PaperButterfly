@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src about:; base-uri 'none'">
+<style>body { margin: 0; } iframe { border: 0; width: 100%; height: 600px; }</style>
+</head>
+<body>
+<script>
+  // The parent is the only document the native app can read. The card cannot access
+  // it, navigate it, load remote resources, or invoke native bindings.
+  window.readCardText = (markup, token) => new Promise((resolve) => {
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    const finish = (text) => {
+      clearTimeout(timeout);
+      window.removeEventListener("message", receive);
+      frame.remove();
+      resolve(text);
+    };
+    const receive = (event) => {
+      if (event.source === frame.contentWindow && event.data?.token === token &&
+          typeof event.data.text === "string") finish(event.data.text.slice(0, 16384));
+    };
+    const timeout = setTimeout(() => finish(null), 1000);
+    window.addEventListener("message", receive);
+    // Remove the reporter before any card script runs. The nonce stays inside its
+    // closure so only the reporter can return a snapshot from this frame.
+    const report = `<script>(() => {
+      const nonce = ${JSON.stringify(token)};
+      const send = parent.postMessage.bind(parent);
+      const delay = setTimeout;
+      const style = getComputedStyle;
+      const readText = Function.call.bind(Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText").get);
+      document.currentScript.remove();
+      addEventListener("load", () => delay(() => {
+        const body = document.body;
+        const computed = body && style(body);
+        const text = computed && computed.display !== "none" &&
+          !["hidden", "collapse"].includes(computed.visibility) ? readText(body) : "";
+        send({ token: nonce, text }, "*");
+      }, 400), { once: true });
+    })()<\/script>`;
+    frame.srcdoc = '<!doctype html><meta charset="utf-8">' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; ' +
+      'style-src \'unsafe-inline\'; img-src data: blob:; form-action \'none\'; base-uri \'none\'">' +
+      report + markup;
+    document.body.appendChild(frame);
+  });
+</script>
+</body>
+</html>

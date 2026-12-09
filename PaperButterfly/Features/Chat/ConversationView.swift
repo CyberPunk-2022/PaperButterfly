@@ -11,6 +11,7 @@ struct ConversationView: View {
     let availableModels: [ModelProfileEntity]
     let availableProviders: [ProviderProfileEntity]
     let onCharacterDeleted: (() -> Void)?
+    let scrollToMessageID: UUID?
 
     @Query private var messages: [MessageEntity]
     @StateObject private var controller: ChatSessionController
@@ -32,11 +33,13 @@ struct ConversationView: View {
         container: AppContainer,
         modelContext: ModelContext,
         character: CharacterProfileEntity? = nil,
+        scrollToMessageID: UUID? = nil,
         onCharacterDeleted: (() -> Void)? = nil
     ) {
         self.conversation = conversation
         self.character = character
         self.onCharacterDeleted = onCharacterDeleted
+        self.scrollToMessageID = scrollToMessageID
         self.availableModels = availableModels
         self.availableProviders = availableProviders
         let conversationID = conversation.id
@@ -60,6 +63,8 @@ struct ConversationView: View {
     var body: some View {
         MessageList(
             messages: messages,
+            scrollToMessageID: scrollToMessageID,
+            conversationTitle: conversation.title,
             liveResponseMessageID: controller.liveResponseMessageID,
             lastSentAssistantID: controller.lastSentAssistantID,
             liveResponseDetails: controller.liveResponseDetails,
@@ -309,6 +314,8 @@ private struct ChatMessageScrollView<Content: View>: View {
 
 private struct MessageList<Footer: View>: View {
     let messages: [MessageEntity]
+    let scrollToMessageID: UUID?
+    let conversationTitle: String
     let liveResponseMessageID: UUID?
     let lastSentAssistantID: UUID?
     let liveResponseDetails: ChatResponseDetails?
@@ -327,6 +334,29 @@ private struct MessageList<Footer: View>: View {
     @ViewBuilder let footer: (Bool, @escaping () -> Void) -> Footer
 
     @State private var followsLatest = true
+    @State private var consumedSearchPosition = false
+
+    private var pendingSearchPosition: UUID? {
+        consumedSearchPosition ? nil : scrollToMessageID
+    }
+
+    private var shouldFollowLatest: Bool {
+        followsLatest && pendingSearchPosition == nil
+    }
+
+    private struct SearchPosition: Equatable {
+        let id: UUID?
+        let layoutReady: Bool
+        let targetExists: Bool
+        let latestMessageID: UUID?
+    }
+
+    private var searchPosition: SearchPosition {
+        let id = pendingSearchPosition
+        return SearchPosition(id: id, layoutReady: viewport.height > 0,
+                              targetExists: id.map { id in messages.contains { $0.id == id } } ?? false,
+                              latestMessageID: id == nil ? nil : messages.last?.id)
+    }
     @State private var userScrolling = false
     @State private var presentedCards: Set<String> = []
     @State private var bufferedText: BufferedCardText?
@@ -443,13 +473,13 @@ private struct MessageList<Footer: View>: View {
             } action: { _, height in
                 scrollableHeight = height
                 if pendingCardID == nil {
-                    if followsLatest && !userScrolling { scrollToLatest(proxy: proxy) }
+                    if shouldFollowLatest && !userScrolling { scrollToLatest(proxy: proxy) }
                 } else if let step = currentEntranceStage {
                     followEntranceStage(step)
                 }
             }
             .onChange(of: liveResponseMessageID) { _, id in
-                if id != nil {
+                if id != nil && pendingSearchPosition == nil {
                     followsLatest = true
                 }
             }
@@ -461,16 +491,39 @@ private struct MessageList<Footer: View>: View {
             .onChange(of: pendingCardID) { currentEntranceStage = nil }
             .onChange(of: messages.last?.id) {
                 bufferedText = nil
-                if pendingCardID == nil && followsLatest && !userScrolling { scrollToLatest(proxy: proxy) }
+                if pendingCardID == nil && shouldFollowLatest && !userScrolling { scrollToLatest(proxy: proxy) }
             }
             .task(id: pendingCardID) {
                 guard let id = pendingCardID else { return }
                 await Task.yield()
-                if !Task.isCancelled && scrollableHeight > 1 && followsLatest && !userScrolling {
+                if !Task.isCancelled && scrollableHeight > 1 && shouldFollowLatest && !userScrolling {
                     proxy.scrollTo(id, anchor: .top)
                 }
             }
+            .task(id: searchPosition) { [position = searchPosition] in
+                guard let id = position.id else { return }
+                #if DEBUG
+                if position.targetExists && position.layoutReady {
+                    await ConversationSearchFixtures.waitBeforePositioning(conversationTitle)
+                }
+                #endif
+                guard !Task.isCancelled else { return }
+                if !position.targetExists {
+                    // The first data read can finish before the list installs its scroll anchors.
+                    guard position.latestMessageID == nil || position.layoutReady else { return }
+                    followsLatest = true
+                    consumedSearchPosition = true
+                    if let latest = position.latestMessageID {
+                        proxy.scrollTo(latest, anchor: .bottom)
+                    }
+                } else if position.layoutReady {
+                    followsLatest = false
+                    consumedSearchPosition = true
+                    proxy.scrollTo(id, anchor: .center)
+                }
+            }
             .onAppear {
+                guard scrollToMessageID == nil else { return }
                 Task { @MainActor in
                     await Task.yield()
                     await Task.yield()
@@ -541,7 +594,7 @@ private struct MessageList<Footer: View>: View {
     }
 
     private func followEntranceStage(_ step: Int) {
-        guard followsLatest, !userScrolling, scrollableHeight > 1, viewport.height > 0,
+        guard shouldFollowLatest, !userScrolling, scrollableHeight > 1, viewport.height > 0,
               let bounds = entranceBounds[step] else { return }
         let target = min(bounds.maxY, bounds.minY + viewport.height * 0.56)
         let distance = target + 24 - viewport.maxY

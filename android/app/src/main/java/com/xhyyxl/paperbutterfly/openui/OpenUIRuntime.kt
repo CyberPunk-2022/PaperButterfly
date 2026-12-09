@@ -3,6 +3,9 @@ package com.xhyyxl.paperbutterfly.openui
 import android.content.Context
 import android.util.LruCache
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 object OpenUIRuntime {
     private lateinit var app: Context
@@ -74,6 +77,59 @@ object OpenUIRuntime {
                 ?: return null
         val legacy = JSONObject(output)
         return if (legacy.isNull("summary")) null else legacy.getString("summary")
+    }
+
+    private external fun evaluateSearch(bundle: String, input: String): String?
+
+    private val searchCache = LruCache<String, List<String>>(128)
+    private val htmlSearchDocument by lazy {
+        app.assets.open("openui-html-search.html").bufferedReader().use { it.readText() }
+    }
+    // Keep all calls into the search VM on its own worker, separate from rendering.
+    private val searchDispatcher by lazy {
+        Executors.newSingleThreadExecutor { Thread(it, "OpenUI history search").apply { isDaemon = true } }
+            .asCoroutineDispatcher()
+    }
+
+    suspend fun searchText(program: String): List<String> = withContext(searchDispatcher) {
+        searchCache.get(program)?.let { return@withContext it }
+        if (program.length > 8192 || !::app.isInitialized || !loaded) return@withContext emptyList()
+        val request = JSONObject().put("program", program).put("searchText", true)
+        val result = evaluateSearch(bundle, request.toString())?.let { runCatching { JSONObject(it) }.getOrNull() }
+        var renderedAllPages = true
+        val texts = buildList {
+            result?.optString("summary")?.takeIf { it.isNotBlank() }?.let(::add)
+            result?.optJSONArray("searchText")?.let { values ->
+                for (index in 0 until values.length()) add(values.getString(index))
+            }
+            result?.optJSONArray("htmlPages")?.let { pages ->
+                for (index in 0 until pages.length()) {
+                    val page = pages.getJSONObject(index)
+                    val rendered = OfflineHtmlSearch.capture(app, htmlSearchDocument, page.getString("markup"))
+                    if (rendered != null) {
+                        addAll(rendered)
+                    } else {
+                        renderedAllPages = false
+                        page.optJSONArray("fallback")?.let { fallback ->
+                            for (part in 0 until fallback.length()) add(fallback.getString(part))
+                        }
+                    }
+                }
+            }
+        }.distinct()
+        val resolved = if (texts.isNotEmpty()) texts else {
+            val legacyRequest = JSONObject().put("program", program).put("legacy", true)
+            val legacy = evaluateSearch(bundle, legacyRequest.toString())
+                ?.let { output ->
+                    runCatching {
+                        val card = JSONObject(output)
+                        if (card.isNull("summary")) null else card.optString("summary")
+                    }.getOrNull()
+                }
+            listOfNotNull(legacy?.takeIf { it.isNotBlank() })
+        }
+        if (renderedAllPages) searchCache.put(program, resolved)
+        resolved
     }
 
     @Synchronized

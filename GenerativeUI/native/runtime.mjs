@@ -1,3 +1,4 @@
+import { cardSearchText } from "./card-search.mjs";
 import {
   normalizeArguments,
   normalizeLiterals,
@@ -730,12 +731,16 @@ export function run(input) {
           : null,
       };
     }
+    const readableSummary = summary.join("\n").slice(0, 4096) || "界面卡片";
+    if (request.searchText) {
+      return JSON.stringify({ summary: readableSummary, ...cardSearchText(tree) });
+    }
     return JSON.stringify({
       tree,
       entrance,
       repairs: [...fixes],
       portraitSubject,
-      summary: summary.join("\n").slice(0, 4096) || "界面卡片",
+      summary: readableSummary,
     });
   } catch (error) {
     if (request?.diagnose && error instanceof CardSyntaxError)
