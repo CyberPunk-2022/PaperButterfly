@@ -4,7 +4,6 @@ import android.icu.text.DateFormat
 import android.icu.text.RelativeDateTimeFormatter
 import com.xhyyxl.paperbutterfly.localization.AppLanguage
 import com.xhyyxl.paperbutterfly.localization.AppLocalization
-import com.xhyyxl.paperbutterfly.localization.appText
 import java.util.Date
 
 /**
@@ -14,7 +13,7 @@ object RelativeTimeFormatter {
 
     fun format(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
         val intervalSeconds = maxOf(0L, (nowMillis - timestampMillis) / 1000)
-        val language = AppLocalization.language
+        val language = AppLocalization.selection.value
         if (language == AppLanguage.ENGLISH && intervalSeconds in 60L until 604_800L) {
             val (unit, quantity) = when {
                 intervalSeconds < 3_600 -> RelativeDateTimeFormatter.RelativeUnit.MINUTES to intervalSeconds / 60
@@ -26,7 +25,7 @@ object RelativeTimeFormatter {
         }
 
         return when {
-            intervalSeconds < 60 -> appText("刚刚")
+            intervalSeconds < 60 -> if (language == AppLanguage.ENGLISH) "Just now" else "刚刚"
             intervalSeconds < 3_600 -> "${intervalSeconds / 60} 分钟前"
             intervalSeconds < 86_400 -> "${intervalSeconds / 3_600} 小时前"
             intervalSeconds < 604_800 -> "${intervalSeconds / 86_400} 天前"

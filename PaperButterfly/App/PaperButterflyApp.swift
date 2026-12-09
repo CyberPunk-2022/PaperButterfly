@@ -6,34 +6,52 @@ import PaperButterflyCore
 struct PaperButterflyApp: App {
     @StateObject private var container = AppContainer()
     @AppStorage(AppLanguage.preferenceKey) private var language = AppLanguage.chinese
-    private let modelContainer: ModelContainer
+    @State private var modelContainer: ModelContainer?
 
     init() {
         GenerativeUIPreferences.migrate()
-        do {
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-conversation-search-fixture") {
-                let file = FileManager.default.temporaryDirectory.appendingPathComponent("chat-search-\(UUID()).store")
-                modelContainer = try PersistenceController.makeModelContainer(at: file)
-                try ConversationSearchFixtures.seed(modelContainer,
-                    includeHTML: ProcessInfo.processInfo.arguments.contains("-conversation-search-html"))
-            } else {
-                modelContainer = try PersistenceController.makeModelContainer()
-            }
-            #else
-            modelContainer = try PersistenceController.makeModelContainer()
-            #endif
-        } catch {
-            fatalError("无法创建本地数据库：\(error.localizedDescription)")
+    }
+
+    private func openStore() async throws -> ModelContainer {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-conversation-search-fixture") {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("chat-search-\(UUID()).store")
+            let store = try PersistenceController.makeModelContainer(at: file)
+            try ConversationSearchFixtures.seed(store,
+                includeHTML: ProcessInfo.processInfo.arguments.contains("-conversation-search-html"))
+            return store
         }
+        #endif
+        return try await Task.detached(priority: .userInitiated) {
+            try PersistenceController.makeModelContainer()
+        }.value
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environmentObject(container)
-                .environment(\.locale, language.locale)
+            Group {
+                if let modelContainer {
+                    RootView().modelContainer(modelContainer)
+                } else {
+                    ZStack {
+                        Color("LaunchBackground").ignoresSafeArea()
+                        Image("LaunchButterfly")
+                            .resizable().scaledToFit().frame(width: 128, height: 128)
+                            .offset(y: -30)
+                            .accessibilityHidden(true)
+                        Text(language == .english ? "PaperButterfly" : "纸蝴蝶")
+                            .font(.title.weight(.semibold))
+                            .foregroundStyle(Color("LaunchWordmark"))
+                            .offset(y: 44)
+                    }
+                    .task {
+                        do { modelContainer = try await openStore() }
+                        catch { fatalError("无法创建本地数据库：\(error.localizedDescription)") }
+                    }
+                }
+            }
+            .environmentObject(container)
+            .environment(\.locale, language.locale)
         }
-        .modelContainer(modelContainer)
     }
 }

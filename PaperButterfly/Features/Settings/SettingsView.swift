@@ -54,6 +54,10 @@ struct SettingsView: View {
                         }
                         .onDelete(perform: deleteProviders)
                     }
+                    NavigationLink("模型管理") {
+                        ModelManagementView()
+                            .environmentObject(container)
+                    }
                 }
 
                 Section {
@@ -70,16 +74,6 @@ struct SettingsView: View {
                     Text("多步查证")
                 } footer: {
                     Text("优先使用模型的原生联网搜索。配置博查后，其他支持工具调用的模型也可以按需搜索。")
-                }
-
-                Section("图片") {
-                    NavigationLink("模型管理") {
-                        ModelManagementView()
-                            .environmentObject(container)
-                    }
-                    Text("为模型标记“支持图片”后，可在每个对话的右上角选择视觉辅助模型。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
 
                 Section("创作模型") {
@@ -309,7 +303,7 @@ private struct ConfigImportSheet: View {
     }
 }
 
-private struct MediaModelEditor: View {
+struct MediaModelEditor: View {
     @EnvironmentObject private var container: AppContainer
     @Environment(\.dismiss) private var dismiss
     let kind: CreatedMedia.Kind

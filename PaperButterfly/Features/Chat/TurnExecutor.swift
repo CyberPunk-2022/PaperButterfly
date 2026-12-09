@@ -153,7 +153,9 @@ struct DirectTurnExecutor: TurnExecutor {
             fetchedPages.append(result)
         }
         session.persistChanges()
-        session.statusText = "正在请求 \(selectedModel.displayName)…"
+        let requestingStatus = AppLocalization.text("正在请求 {model}…")
+            .replacingOccurrences(of: "{model}", with: selectedModel.displayName)
+        session.statusText = requestingStatus
 
         let providerConfiguration = try selectedProvider.domainConfiguration()
         let llmProvider = try await session.container.makeProvider(
@@ -180,7 +182,7 @@ struct DirectTurnExecutor: TurnExecutor {
         }
         session.liveResponseDetails?.setDisplayImages(displayImages, comparison: preparation?.compareImages == true)
         try Task.checkCancellation()
-        session.statusText = "正在请求 \(selectedModel.displayName)…"
+        session.statusText = requestingStatus
         let searchAgain: (@MainActor @Sendable (String) async throws -> ImageDisplaySearchResult)?
         if let imageLookup, let imageSearch, let initialQuery = imageSearch.query, imageSearch.images.isEmpty,
            let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {

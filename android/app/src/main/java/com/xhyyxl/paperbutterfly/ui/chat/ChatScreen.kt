@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -46,6 +47,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -81,9 +84,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,6 +115,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -131,7 +137,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
@@ -143,6 +148,8 @@ import com.xhyyxl.paperbutterfly.domain.ActivityState
 import com.xhyyxl.paperbutterfly.domain.ChatActivity
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.ChatWebSource
+import com.xhyyxl.paperbutterfly.domain.citedSources
+import com.xhyyxl.paperbutterfly.domain.referenceSources
 import com.xhyyxl.paperbutterfly.domain.DraftImageAttachment
 import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
 import com.xhyyxl.paperbutterfly.domain.asChatResponseDetails
@@ -178,6 +185,8 @@ private val webSourceScale = spring<Float>(dampingRatio = 0.56f, stiffness = Spr
 
 internal val LocalBeforeSearchPosition = staticCompositionLocalOf<suspend (String) -> Unit> { {} }
 
+data class ChatToolAvailability(val search: Boolean, val image: Boolean, val video: Boolean)
+
 /**
  * 聊天页
  * 对应 iOS 端的 ConversationView：消息列表 + 图片附件 + 输入发送 + 模型选择
@@ -188,7 +197,8 @@ fun ChatScreen(
     onBack: () -> Unit,
     isCharacterRoute: Boolean = false,
     draftModelId: String? = null,
-    initialScrollToMessageId: String? = null
+    initialScrollToMessageId: String? = null,
+    onConfigureTool: (CreatedMedia.Kind?) -> Unit = {}
 ) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: ChatViewModel = viewModel(
@@ -208,7 +218,8 @@ fun ChatScreen(
     val lastSentAssistantId = viewModel.lastSentAssistantId.collectAsState().value
     val draftAttachments by viewModel.imageAttachments.collectAsState()
     val draft by viewModel.draft.collectAsState()
-    var capabilitySummary by remember { mutableStateOf<String?>(null) }
+    var toolAvailability by remember { mutableStateOf<ChatToolAvailability?>(null) }
+    var showingTools by remember { mutableStateOf(false) }
     var isRenaming by rememberSaveable { mutableStateOf(false) }
     var isEditingCharacter by rememberSaveable { mutableStateOf(false) }
     var replyToRewrite by remember { mutableStateOf<MessageEntity?>(null) }
@@ -271,14 +282,21 @@ fun ChatScreen(
     val sourceDetails = remember(currentAssistant?.responseDetailsJson) {
         currentAssistant?.responseDetailsJson.asChatResponseDetails()
     }
-    val sourcePreviewCount = if (animateSourcePreview && !isSending && pendingCard == null && !playingReplay &&
-        sourceDetails?.usedWebSearch == true) minOf(WEB_SOURCE_PREVIEW_LIMIT, sourceDetails.sources.size) else 0
+    val primarySourceCount = remember(sourceDetails, currentAssistant?.text) {
+        sourceDetails?.citedSources(currentAssistant?.text.orEmpty())?.size ?: 0
+    }
+    val sourcePreviewCount = if (animateSourcePreview && !isSending && pendingCard == null && !playingReplay) {
+        minOf(WEB_SOURCE_PREVIEW_LIMIT, primarySourceCount)
+    } else 0
     val awaitingFinalMessage = lastMessage != null && lastMessage.id == lastSentAssistantId &&
         lastMessage.id != replyOnEntry &&
         (lastMessage.status == MessageEntity.STATUS_PENDING || lastMessage.status == MessageEntity.STATUS_STREAMING)
     val isPresenting = !presentationSkipped &&
         (awaitingFinalMessage || pendingCard != null || playingReplay || (sourcePreviewCount > 0 && !sourcesSettled))
     val composerBusy = isSending || isPresenting
+    LaunchedEffect(composerBusy) {
+        if (composerBusy) focusManager.clearFocus()
+    }
     LaunchedEffect(currentAssistant?.id, sourcePreviewCount) {
         if (sourcePreviewCount == 0 || sourcesSettled) return@LaunchedEffect
         while (revealedSources < sourcePreviewCount) {
@@ -555,7 +573,10 @@ fun ChatScreen(
                     onRemoveAttachment = viewModel::removeImageAttachment,
                     isBusy = composerBusy,
                     stopLabel = if (isSending) appText("停止生成") else appText("显示完整回复"),
-                    onShowCapabilities = { scope.launch { capabilitySummary = viewModel.capabilitySummary() } },
+                    onShowCapabilities = {
+                        showingTools = true
+                        scope.launch { toolAvailability = viewModel.toolAvailability() }
+                    },
                     onOpenCamera = ::openCamera,
                     onOpenGallery = {
                         galleryLauncher.launch(
@@ -574,13 +595,11 @@ fun ChatScreen(
         }
     }
 
-    capabilitySummary?.let { summary ->
-        AlertDialog(
-            onDismissRequest = { capabilitySummary = null },
-            title = { Text(appText("对话能力")) },
-            text = { Text(summary) },
-            confirmButton = { TextButton(onClick = { capabilitySummary = null }) { Text(appText("好")) } }
-        )
+    if (showingTools) {
+        ChatToolsSheet(toolAvailability, onDismiss = { showingTools = false }) { kind ->
+            showingTools = false
+            onConfigureTool(kind)
+        }
     }
 
     if (isRenaming && !uiState.isConfigurationMissing) {
@@ -795,16 +814,18 @@ private fun MessageBubble(
 ) {
     val colors = MaterialTheme.colorScheme
     val isUser = message.role == MessageEntity.ROLE_USER
+    val isAssistant = message.role == MessageEntity.ROLE_ASSISTANT
+    val isConversationReply = isAssistant && character == null
     val attachments = remember(message.imageAttachmentsJson) { message.imageAttachments }
     val storedDetails = remember(message.responseDetailsJson) { message.responseDetailsJson.asChatResponseDetails() }
     val details = liveDetails ?: storedDetails
-    val containsCard = preparedBlocks?.any { it is MarkdownBlock.OpenUI } ?: remember(message.text, allowsCardMarkup) {
-        allowsCardMarkup && "openui-lang" in message.text &&
-            MarkdownBlockParser.parse(message.text, widgetsEnabled = true).any { it is MarkdownBlock.OpenUI }
+    val showSources = isAssistant && pendingCard == null && !isRevealingText && liveStatus == null
+    val citedSources = remember(showSources, details, message.text, message.status) {
+        if (showSources && message.status == MessageEntity.STATUS_COMPLETED) details?.citedSources(message.text).orEmpty()
+        else emptyList()
     }
-    val richReply = !isUser && character == null && (details?.usedWebSearch == true || containsCard)
-    val pacesLead = batchLiveProse && !isUser && message.status == MessageEntity.STATUS_STREAMING &&
-        !containsCard && !isRevealingText
+    val pacesLead = batchLiveProse && isAssistant && message.status == MessageEntity.STATUS_STREAMING &&
+        !isRevealingText && preparedBlocks?.none { it is MarkdownBlock.OpenUI } == true
     var displayedLead by remember(message.id) { mutableStateOf("") }
     val latestLead by rememberUpdatedState(message.text)
     LaunchedEffect(pacesLead, message.status) {
@@ -816,11 +837,18 @@ private fun MessageBubble(
     }
     val canRewrite = character != null && canRewind && message.canRewriteCharacterReply
     var showReplyActions by remember { mutableStateOf(false) }
+    var selectingText by remember { mutableStateOf(false) }
+    var confirmingRewind by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val lift by animateFloatAsState(
+        if (isUser && showReplyActions && ValueAnimator.areAnimatorsEnabled()) 1.025f else 1f,
+        animationSpec = tween(120), label = "message menu lift"
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(
             start = if (isUser) 48.dp else 0.dp,
-            end = if (isUser || richReply) 0.dp else if (character == null) 48.dp else 12.dp
+            end = if (isUser || isConversationReply) 0.dp else if (character == null) 48.dp else 12.dp
         ),
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.spacedBy(8.dp)
     ) {
@@ -834,7 +862,7 @@ private fun MessageBubble(
             }
         }
         Surface(
-            modifier = if (canRewrite) {
+            modifier = if (isUser || canRewrite) {
                 Modifier.pointerInput(message.id) {
                     detectTapGestures(onLongPress = { showReplyActions = true })
                 }.semantics {
@@ -842,18 +870,18 @@ private fun MessageBubble(
                         showReplyActions = true
                         true
                     }
-                }
-            } else if (richReply) Modifier.fillMaxWidth() else Modifier,
+                }.graphicsLayer { scaleX = lift; scaleY = lift }
+            } else if (isConversationReply) Modifier.fillMaxWidth() else Modifier,
             shape = RoundedCornerShape(16.dp),
             color = if (character?.background != null) {
                 (if (isUser) colors.secondaryContainer else colors.surfaceContainerHigh).copy(alpha = 0.94f)
             } else if (isUser) colors.primary.copy(alpha = 0.16f)
-            else if (richReply) Color.Transparent else colors.outline.copy(alpha = 0.12f),
+            else if (isConversationReply) Color.Transparent else colors.outline.copy(alpha = 0.12f),
             contentColor = colors.onSurface
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(if (richReply) 4.dp else 12.dp)
+                modifier = Modifier.padding(if (isConversationReply) 4.dp else 12.dp)
             ) {
                 if (attachments.isNotEmpty()) {
                     MessageImageGrid(attachments = attachments)
@@ -870,16 +898,24 @@ private fun MessageBubble(
                     }
                 }
 
-                val images = if (message.role == MessageEntity.ROLE_ASSISTANT) details?.webImages.orEmpty() else emptyList()
+                val images = if (isAssistant) details?.webImages.orEmpty() else emptyList()
                 val comparesImages = details?.imageComparison == true
                 if (message.text.isEmpty() && images.isNotEmpty()) {
                     ChatImageGallery(images, comparison = comparesImages && images.size == 2)
                 }
 
+                if (visibleSourceCount != 0) citedSources.firstOrNull()?.let { lead ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(appText("关键来源", "Key Source"), style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant)
+                        WebSourceLink(lead)
+                    }
+                }
+
                 when {
                     message.text.isNotEmpty() -> MarkdownMessageText(
                         markdown = if (pacesLead) displayedLead else message.text,
-                        widgetsEnabled = allowsCardMarkup && message.role == MessageEntity.ROLE_ASSISTANT,
+                        widgetsEnabled = allowsCardMarkup && isAssistant,
                         isStreaming = isRevealingText || message.status == MessageEntity.STATUS_PENDING ||
                             message.status == MessageEntity.STATUS_STREAMING,
                         images = images,
@@ -901,8 +937,8 @@ private fun MessageBubble(
                     }
                 }
 
-                if (pendingCard == null && !isRevealingText && details?.usedWebSearch == true && liveStatus == null) {
-                    MessageWebSources(details, message.status == MessageEntity.STATUS_COMPLETED, visibleSourceCount)
+                if (showSources && details != null && (details.usedWebSearch || citedSources.isNotEmpty())) {
+                    MessageWebSources(details, message.status == MessageEntity.STATUS_COMPLETED, citedSources, visibleSourceCount)
                 }
 
                 when (message.status) {
@@ -922,18 +958,53 @@ private fun MessageBubble(
                     }
                 }
 
-                if (pendingCard == null && !isRevealingText) {
+                if (!isUser && pendingCard == null && !isRevealingText) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         copyTextFor(message, allowsCardMarkup)?.let { CopyButton(text = it) }
                         RewindButton(message = message, enabled = canRewind, onConfirm = onRewind)
                     }
                 }
-                DropdownMenu(expanded = canRewrite && showReplyActions, onDismissRequest = { showReplyActions = false }) {
-                    DropdownMenuItem(text = { Text(appText("改写")) }, onClick = {
-                        showReplyActions = false
-                        onRewrite()
-                    })
+                DropdownMenu(expanded = (isUser || canRewrite) && showReplyActions, onDismissRequest = { showReplyActions = false }) {
+                    if (isUser) {
+                        copyTextFor(message, allowsCardMarkup)?.let { text ->
+                            DropdownMenuItem(text = { Text(appText("复制")) }, onClick = {
+                                clipboard.setText(AnnotatedString(text))
+                                showReplyActions = false
+                            })
+                            DropdownMenuItem(text = { Text(appText("选择文字", "Select Text")) }, onClick = {
+                                showReplyActions = false
+                                selectingText = true
+                            })
+                        }
+                        DropdownMenuItem(text = { Text(appText("回溯到这里")) }, enabled = canRewind, onClick = {
+                            showReplyActions = false
+                            confirmingRewind = true
+                        })
+                    } else {
+                        DropdownMenuItem(text = { Text(appText("改写")) }, onClick = {
+                            showReplyActions = false
+                            onRewrite()
+                        })
+                    }
                 }
+                RewindConfirmation(message, confirmingRewind && canRewind, { confirmingRewind = false }, onRewind)
+            }
+        }
+    }
+    if (selectingText) MessageTextSelection(message.text) { selectingText = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageTextSelection(text: String, onDone: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDone) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(appText("选择文字", "Select Text"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = onDone) { Text(appText("完成")) }
+            }
+            SelectionContainer(Modifier.heightIn(min = 160.dp, max = 480.dp).verticalScroll(rememberScrollState())) {
+                Text(text, style = MaterialTheme.typography.bodyLarge)
             }
         }
     }
@@ -1158,9 +1229,9 @@ private fun ActivityDisclosure(
 }
 
 @Composable
-private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean, visibleCount: Int?) {
-    val sources = details.sources.filter { it.cited } + details.sources.filterNot { it.cited }
-    val preview = sources.take(WEB_SOURCE_PREVIEW_LIMIT)
+private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean, citedSources: List<ChatWebSource>, visibleCount: Int?) {
+    val sources = details.referenceSources
+    val preview = citedSources.take(WEB_SOURCE_PREVIEW_LIMIT)
     val colors = MaterialTheme.colorScheme
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1179,13 +1250,13 @@ private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean,
                 color = colors.onSurfaceVariant
             )
         }
-        preview.forEachIndexed { index, source ->
+        preview.drop(1).forEachIndexed { index, source ->
             key(source.url) {
                 if (visibleCount == null) {
                     WebSourceLink(source)
                 } else {
                     AnimatedVisibility(
-                        visible = index < visibleCount,
+                        visible = index + 1 < visibleCount,
                         enter = fadeIn(tween(145)) +
                             scaleIn(webSourceScale, WEB_SOURCE_INITIAL_SCALE) +
                             expandVertically(tween(175), expandFrom = Alignment.Top, clip = false),
@@ -1196,7 +1267,7 @@ private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean,
             }
         }
         if ((visibleCount ?: preview.size) >= preview.size &&
-            (details.queries.isNotEmpty() || sources.size > preview.size)) {
+            (details.queries.isNotEmpty() || sources.isNotEmpty())) {
             ActivityDisclosure(title = appText("搜索详情")) {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1206,7 +1277,7 @@ private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean,
                         Text(appText("搜索关键词"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         for (query in details.queries) ActivityText(query)
                     }
-                    for (source in sources.drop(preview.size)) WebSourceLink(source)
+                    sources.forEachIndexed { index, source -> WebSourceLink(source, number = index + 1) }
                 }
             }
         }
@@ -1214,11 +1285,12 @@ private fun MessageWebSources(details: ChatResponseDetails, isComplete: Boolean,
 }
 
 @Composable
-private fun WebSourceLink(source: ChatWebSource, showsFullUrl: Boolean = false) {
+private fun WebSourceLink(source: ChatWebSource, showsFullUrl: Boolean = false, number: Int? = null) {
     val uriHandler = LocalUriHandler.current
     val uri = remember(source.url) { Uri.parse(source.url) }
     val host = uri.host ?: return
     if (uri.scheme?.lowercase() !in listOf("http", "https")) return
+    val title = source.title?.takeIf { it.isNotBlank() } ?: host
     Column(
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.clickable(role = Role.Button) {
@@ -1226,7 +1298,7 @@ private fun WebSourceLink(source: ChatWebSource, showsFullUrl: Boolean = false) 
         }
     ) {
         Text(
-            source.title?.takeIf { it.isNotBlank() } ?: host,
+            if (number == null) title else "$number. $title",
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.primary,
             maxLines = 2,
@@ -1289,6 +1361,7 @@ private fun Composer(
     val colors = MaterialTheme.colorScheme
     val canSend = draft.isNotBlank() || attachments.isNotEmpty()
     val controlTint = colors.onSurface.copy(alpha = if (isBusy) 0.38f else 1f)
+    var showingOptions by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1301,23 +1374,6 @@ private fun Composer(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.heightIn(min = 30.dp).clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClickLabel = appText("对话能力"), onClick = onShowCapabilities)
-            ) {
-                Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
-                Text(appText("能力"), style = MaterialTheme.typography.bodySmall)
-                Text(
-                    appText("搜索 · 读网页 · 生图 · 视频"), style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false)
-                )
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(14.dp),
-                    tint = colors.onSurfaceVariant
-                )
-            }
             if (attachments.isNotEmpty()) {
                 DraftImageStrip(attachments = attachments, onRemove = onRemoveAttachment)
             }
@@ -1326,8 +1382,21 @@ private fun Composer(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IconButton(onClick = onOpenCamera, enabled = !isBusy, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.PhotoCamera, appText("拍照上传"), tint = controlTint, modifier = Modifier.size(26.dp))
+                Box {
+                    IconButton(onClick = { showingOptions = true }, enabled = !isBusy, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Add, appText("附件和工具", "Attachments and Tools"), tint = controlTint)
+                    }
+                    ChatPopupMenu(showingOptions && !isBusy, { showingOptions = false }, Modifier) {
+                        DropdownMenuItem(text = { Text(appText("拍照上传")) }, leadingIcon = {
+                            Icon(Icons.Outlined.PhotoCamera, null)
+                        }, onClick = { showingOptions = false; onOpenCamera() })
+                        DropdownMenuItem(text = { Text(appText("从相册选择图片")) }, leadingIcon = {
+                            Icon(Icons.Outlined.Image, null)
+                        }, onClick = { showingOptions = false; onOpenGallery() })
+                        DropdownMenuItem(text = { Text(appText("工具", "Tools")) }, leadingIcon = {
+                            Icon(Icons.Outlined.AutoAwesome, null)
+                        }, onClick = { showingOptions = false; onShowCapabilities() })
+                    }
                 }
 
                 BasicTextField(
@@ -1335,9 +1404,7 @@ private fun Composer(
                     onValueChange = onDraftChange,
                     enabled = !isBusy,
                     maxLines = 5,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = controlTint, fontSize = 17.sp, lineHeight = 20.sp
-                    ),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = controlTint),
                     cursorBrush = SolidColor(colors.primary),
                     modifier = Modifier.weight(1f).padding(vertical = 7.dp),
                     decorationBox = { innerTextField ->
@@ -1345,7 +1412,7 @@ private fun Composer(
                             if (draft.isEmpty()) {
                                 Text(
                                     appText("发消息…"),
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 20.sp),
+                                    style = MaterialTheme.typography.bodyLarge,
                                     color = colors.onSurfaceVariant.copy(alpha = 0.40f)
                                 )
                             }
@@ -1354,9 +1421,6 @@ private fun Composer(
                     }
                 )
 
-                IconButton(onClick = onOpenGallery, enabled = !isBusy, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Default.Add, appText("从相册选择图片"), tint = controlTint, modifier = Modifier.size(22.dp))
-                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -1380,6 +1444,36 @@ private fun Composer(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatToolsSheet(
+    tools: ChatToolAvailability?,
+    onDismiss: () -> Unit,
+    onConfigure: (CreatedMedia.Kind?) -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp)) {
+            Text(appText("工具", "Tools"), style = MaterialTheme.typography.titleLarge)
+            if (tools == null) CircularProgressIndicator(Modifier.padding(top = 16.dp).size(24.dp))
+            else {
+                ChatToolRow(appText("网页读取", "Read Pages"), appText("发送链接即可", "Send a link"))
+                ChatToolRow(appText("联网搜索", "Web Search"), if (tools.search) appText("可用", "Available") else null) { onConfigure(null) }
+                ChatToolRow(appText("生图", "Image Generation"), if (tools.image) appText("可用", "Available") else null) { onConfigure(CreatedMedia.Kind.IMAGE) }
+                ChatToolRow(appText("视频", "Video Generation"), if (tools.video) appText("可用", "Available") else null) { onConfigure(CreatedMedia.Kind.VIDEO) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatToolRow(title: String, status: String?, onConfigure: () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f))
+        if (status == null) TextButton(onClick = onConfigure) { Text(appText("去配置", "Set Up")) }
+        else Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -1507,7 +1601,14 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
                 modifier = Modifier.size(14.dp)
             )
         }
-        ChatPopupMenu(isConfirmationOpen && enabled, { isConfirmationOpen = false }, Modifier.width(240.dp)) {
+        RewindConfirmation(message, isConfirmationOpen && enabled, { isConfirmationOpen = false }, onConfirm)
+    }
+}
+
+@Composable
+private fun RewindConfirmation(message: MessageEntity, expanded: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    ChatPopupMenu(expanded, onDismiss, Modifier.width(240.dp)) {
             Text(
                 text = getRewindDescription(message),
                 style = MaterialTheme.typography.bodyLarge,
@@ -1515,7 +1616,7 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
             )
             TextButton(
                 onClick = {
-                    isConfirmationOpen = false
+                    onDismiss()
                     onConfirm()
                 },
                 colors = ButtonDefaults.textButtonColors(
@@ -1526,7 +1627,6 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
             ) {
                 Text(appText("回溯到这里"), style = MaterialTheme.typography.bodyLarge)
             }
-        }
     }
 }
 

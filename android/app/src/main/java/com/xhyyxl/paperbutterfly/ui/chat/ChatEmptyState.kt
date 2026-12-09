@@ -22,7 +22,8 @@ internal fun ChatEmptyState(
     title: String,
     description: String,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 54.dp
+    iconSize: Dp = 54.dp,
+    action: (@Composable () -> Unit)? = null
 ) {
     Column(
         modifier = modifier.padding(horizontal = 24.dp, vertical = 16.dp),
@@ -47,5 +48,9 @@ internal fun ChatEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (action != null) {
+            Spacer(Modifier.height(12.dp))
+            action()
+        }
     }
 }

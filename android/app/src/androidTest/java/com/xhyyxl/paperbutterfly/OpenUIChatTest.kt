@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -14,6 +15,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -23,9 +26,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -45,11 +50,14 @@ import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.ChatRequest
 import com.xhyyxl.paperbutterfly.domain.ChatTurnContext
+import com.xhyyxl.paperbutterfly.domain.ChatWebImage
 import com.xhyyxl.paperbutterfly.domain.ChatWebSource
 import com.xhyyxl.paperbutterfly.domain.ChatWidget
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
 import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
+import com.xhyyxl.paperbutterfly.localization.AppLanguage
+import com.xhyyxl.paperbutterfly.localization.AppLocalization
 import com.xhyyxl.paperbutterfly.openui.OpenUICard
 import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
@@ -84,6 +92,106 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class OpenUIChatTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun inlineGalleryAndExpandedPreviewFollowTheAppLanguage() {
+        val previous = AppLocalization.selection.value
+        val image = ChatWebImage(url = "https://example.invalid/gallery.png")
+        try {
+            ui.setContent {
+                key(AppLocalization.selection.collectAsState().value) {
+                    MarkdownMessageText(markdown = "Fixture", images = listOf(image))
+                }
+            }
+            ui.runOnIdle { AppLocalization.select(AppLanguage.ENGLISH) }
+            ui.onNodeWithText("Images").assertIsDisplayed()
+            ui.onNodeWithText("图片").assertDoesNotExist()
+            ui.onNodeWithContentDescription("View Full Image").performClick()
+            ui.onNodeWithText("Close").assertIsDisplayed().performClick()
+
+            ui.runOnIdle { AppLocalization.select(AppLanguage.CHINESE) }
+            ui.onNodeWithText("图片").assertIsDisplayed()
+            ui.onNodeWithText("Images").assertDoesNotExist()
+        } finally {
+            ui.runOnIdle { AppLocalization.select(previous) }
+        }
+    }
+
+    @Test
+    fun plainReplyAlignsWithCardReplyInChatHistory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val preferences = OpenUIRuntime.preferences(context)
+        val previous = preferences.all["enabled"] as? Boolean
+        preferences.edit().putBoolean("enabled", true).commit()
+        val conversationId = "reply-layout"
+        val provider = ProviderProfileEntity(name = "本地测试", providerType = "openai_compatible", baseUrl = "https://example.invalid")
+        val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "fixture")
+        val conversations = ConversationRepository(database)
+        val messages = MessageRepository(database.messageDao())
+        val plain = "欢迎回来。今天想聊些什么？"
+        val cardLead = "可以从这两件事开始。"
+        val card = """root = Card([Text("今日安排"), Text("上午整理笔记，下午准备汇报。")])"""
+        try {
+            runBlocking {
+                database.providerProfileDao().insertProvider(provider)
+                database.modelProfileDao().insertModel(model)
+                conversations.insertConversation(ConversationEntity(conversationId, "回复排版", model.id))
+                val turns = listOf(
+                    MessageEntity.ROLE_USER to "中午好",
+                    MessageEntity.ROLE_ASSISTANT to plain,
+                    MessageEntity.ROLE_USER to "帮我整理今天的安排",
+                    MessageEntity.ROLE_ASSISTANT to "$cardLead\n${ChatWidget.OPENUI_FENCE}\n$card\n```",
+                )
+                turns.forEachIndexed { index, (role, text) ->
+                    messages.insertMessage(MessageEntity(conversationId = conversationId, role = role,
+                        text = text, createdAt = index.toLong()))
+                }
+            }
+            val factory = viewModelFactory {
+                initializer {
+                    val application = context.applicationContext as PaperButterflyApplication
+                    val keyStore = ApiKeyStore(null)
+                    ChatViewModel(context, conversationId, conversations, messages,
+                        ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
+                        keyStore, application.titleProvider,
+                        directExecutor = { state, progress ->
+                            DirectTurnExecutor(context, conversationId, messages, keyStore, application.chatResponder,
+                                application.imageUnderstandingPipeline, state, progress)
+                        })
+                }
+            }
+            ui.runOnUiThread { ViewModelProvider(ui.activity, factory)["chat_$conversationId", ChatViewModel::class.java] }
+            ui.setContent { ChatScreen(conversationId, onBack = {}) }
+            ui.waitUntil(5_000) { ui.onAllNodes(hasText("今日安排")).fetchSemanticsNodes().isNotEmpty() }
+            fun left(text: String) = ui.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.left
+            assertEquals(left(cardLead), left(plain), 1f)
+            assertTrue(left("中午好") > left(plain))
+            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { directory ->
+                val output = File(directory, "plain-and-card-replies.png")
+                output.parentFile?.mkdirs()
+                output.outputStream().use { stream ->
+                    ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream)
+                }
+            }
+            ui.onNodeWithText("中午好").performTouchInput { longClick() }
+            ui.onNodeWithText("复制").assertIsDisplayed()
+            ui.onNodeWithText("回溯到这里").assertIsDisplayed()
+            ui.onNodeWithText("选择文字").performClick()
+            ui.onNodeWithText("完成").assertIsDisplayed().performClick()
+            ui.onNodeWithContentDescription("附件和工具").assertIsDisplayed().performClick()
+            ui.onNodeWithText("拍照上传").assertIsDisplayed()
+            ui.onNodeWithText("从相册选择图片").assertIsDisplayed()
+            ui.onNodeWithText("工具").performClick()
+            ui.onNodeWithText("网页读取").assertIsDisplayed()
+        } finally {
+            ui.runOnUiThread { ui.activity.viewModelStore.clear() }
+            database.close()
+            val edit = preferences.edit()
+            if (previous == null) edit.remove("enabled") else edit.putBoolean("enabled", previous)
+            edit.commit()
+        }
+    }
 
     @Test
     fun chartsRevealOneDetailRowAtATimeAndHistoryAppearsImmediately() {
@@ -398,11 +506,13 @@ class OpenUIChatTest {
         val tail = "风筝写完了这段正文，然后显示回复引用的来源。"
         val fixture = "前文\n\n${ChatWidget.OPENUI_FENCE}\n$first\n```\n\n$middle\n\n" +
             "${ChatWidget.OPENUI_FENCE}\nroot = Text(\"第二张卡片\")\n```\n\n$tail"
-        val sources = (1..4).map { index ->
-            ChatWebSource("https://example.invalid/$index", "网页编号 $index", cited = index == 2)
+        val sources = listOf(2, 1, 3, 4).map { index ->
+            ChatWebSource("https://example.invalid/$index", "网页编号 $index", cited = index != 4)
         }
         val details = ChatResponseDetails(usedWebSearch = true, sources = sources)
+        val stopPrompt = "测试停止回复"
         val release = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Nothing>()
         val provider = ProviderProfileEntity(name = "本地测试", providerType = "openai_compatible", baseUrl = "https://example.invalid")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "fixture")
         val conversations = ConversationRepository(database)
@@ -416,6 +526,7 @@ class OpenUIChatTest {
             val executor = object : TurnExecutor {
                 override val mode = "direct"
                 override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) {
+                    if (userMessage.text == stopPrompt) stopped.await()
                     release.await()
                     messages.updateMessage(assistantMessage.copy(
                         text = fixture,
@@ -423,7 +534,10 @@ class OpenUIChatTest {
                         responseDetailsJson = Json.encodeToString(ChatResponseDetails.serializer(), details),
                     ))
                 }
-                override fun cancel() { release.cancel() }
+                override fun cancel() {
+                    release.cancel()
+                    stopped.cancel()
+                }
             }
             val factory = viewModelFactory {
                 initializer {
@@ -439,7 +553,8 @@ class OpenUIChatTest {
             }
             ui.setContent { ChatScreen(conversationId, onBack = {}) }
             ui.waitUntil(5_000) { viewModel.uiState.value.model?.id == model.id }
-            ui.onNode(hasSetTextAction()).performTextReplacement("走正式聊天入口")
+            val draft = ui.onNode(hasSetTextAction())
+            draft.performClick().assertIsFocused().performTextReplacement("走正式聊天入口")
             ui.onNodeWithContentDescription("发送").performClick()
             ui.mainClock.autoAdvance = false
             release.complete(Unit)
@@ -498,13 +613,23 @@ class OpenUIChatTest {
             finishPreview.assertDoesNotExist()
             val source = ui.onNodeWithText("网页编号 3").assertIsDisplayed().fetchSemanticsNode()
             val viewport = scroll.fetchSemanticsNode().boundsInRoot
-            val composer = ui.onNodeWithText("能力").fetchSemanticsNode().boundsInRoot
+            val composer = ui.onNodeWithContentDescription("附件和工具").fetchSemanticsNode().boundsInRoot
             assertTrue(source.boundsInRoot.bottom <= viewport.bottom)
             assertTrue(viewport.bottom < composer.top)
             ui.onNodeWithText("网页编号 4").assertDoesNotExist()
             ui.mainClock.autoAdvance = true
+            draft.assertIsNotFocused()
             ui.onNodeWithText("搜索详情").performClick()
-            ui.onNodeWithText("网页编号 4").assertExists()
+            ui.onNodeWithText("4. 网页编号 4").assertExists()
+            draft.performClick().assertIsFocused().performTextReplacement(stopPrompt)
+            sendButton.performClick()
+            ui.onNodeWithContentDescription("停止生成").performClick()
+            ui.waitUntil(5_000) {
+                viewModel.messages.value?.lastOrNull()?.status == MessageEntity.STATUS_CANCELLED && !viewModel.isSending.value
+            }
+            sendButton.assertExists()
+            draft.assertIsNotFocused()
+            draft.performClick().assertIsFocused()
         } finally {
             ui.mainClock.autoAdvance = true
             ui.runOnUiThread { ui.activity.viewModelStore.clear() }

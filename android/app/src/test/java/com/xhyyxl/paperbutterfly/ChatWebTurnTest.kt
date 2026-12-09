@@ -8,6 +8,8 @@ import com.xhyyxl.paperbutterfly.domain.ChatWebImage
 import com.xhyyxl.paperbutterfly.domain.ChatImageSearch
 import com.xhyyxl.paperbutterfly.domain.ChatWidget
 import com.xhyyxl.paperbutterfly.domain.ChatWebTurn
+import com.xhyyxl.paperbutterfly.domain.citedSources
+import com.xhyyxl.paperbutterfly.domain.referenceSources
 import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
 import com.xhyyxl.paperbutterfly.domain.WebPageFetchResult
 import com.xhyyxl.paperbutterfly.domain.WebPageReader
@@ -32,6 +34,13 @@ class ChatWebTurnTest {
     private val first = URI("https://docs.example.org/first")
     private val second = URI("https://docs.example.org/second")
     private val previous = ChatResponseDetails(sources = listOf(ChatWebSource(second.toString(), "Found"), ChatWebSource(first.toString(), "Cited", true)))
+
+    @Test
+    fun replySourcesPromoteRecordedLinksWithoutReorderingHistoricalOrdinals() {
+        assertEquals(listOf(first.toString()), previous.citedSources("[Unknown](https://example.org/unconfirmed)").map { it.url })
+        assertEquals(listOf(first.toString(), second.toString()), previous.citedSources("[Table]($second#page=1)").map { it.url })
+        assertEquals(listOf(first.toString(), second.toString()), previous.referenceSources.map { it.url })
+    }
 
     @Test fun resolvesVisibleSecondSourceAndScopesPageToolsWithoutSearchKey() = runBlocking {
         val reloaded = Json.decodeFromString<ChatResponseDetails>(Json.encodeToString(previous))

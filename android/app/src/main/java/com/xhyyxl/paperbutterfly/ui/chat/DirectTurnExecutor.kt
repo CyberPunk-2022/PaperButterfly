@@ -213,7 +213,7 @@ internal class DirectTurnExecutor(
             }
             updateLiveDetails { it.copy(webImages = displayImages, imageComparison = preparation?.compareImages == true) }
             ensureActive()
-            progress.status.value = "正在请求 ${mainModel.displayName}…"
+            progress.status.value = appText("正在请求 {model}…").replace("{model}", mainModel.displayName)
             val searchAgain: (suspend (String) -> ImageDisplaySearchResult)? =
                 if (imageLookup != null && imageSearch?.query != null && imageSearch.images.isEmpty() && searchKey != null) {
                     val attempted = mutableSetOf(imageQueryKey(imageSearch.query))
@@ -410,7 +410,7 @@ internal class DirectTurnExecutor(
         return ChatMediaAvailability(isConfigured(CreatedMedia.Kind.IMAGE), isConfigured(CreatedMedia.Kind.VIDEO))
     }
 
-    suspend fun capabilitySummary(): String {
+    suspend fun toolAvailability(): ChatToolAvailability {
         val media = mediaAvailability()
         val nativeSearch = state.provider?.let { provider ->
             state.model?.let { model -> supportsDeepSeekWebSearch(provider.baseUrl, model.modelIdentifier) }
@@ -418,12 +418,7 @@ internal class DirectTurnExecutor(
         val hasBocha = withContext(Dispatchers.IO) {
             runCatching { !apiKeyStore.getApiKey(WebResearchOptions.BOCHA_CREDENTIAL_ID).isNullOrBlank() }.getOrDefault(false)
         }
-        return listOf(
-            "网页读取 · 可用，发送链接即可",
-            "联网搜索 · ${if (nativeSearch || hasBocha) "已配置" else "可在多步查证中配置博查"}",
-            "生图 · ${if (media.imageConfigured) "已配置" else "待配置"}",
-            "视频 · ${if (media.videoConfigured) "已配置" else "待配置"}"
-        ).joinToString("\n")
+        return ChatToolAvailability(nativeSearch || hasBocha, media.imageConfigured, media.videoConfigured)
     }
 
     private suspend fun executeCreation(plan: ChatCreationPlan, history: List<MessageEntity>, assistant: MessageEntity,

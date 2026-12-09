@@ -6,6 +6,7 @@ import UIKit
 import PaperButterflyCore
 
 struct ConversationView: View {
+    @Environment(\.openChatSettings) private var openChatSettings
     let conversation: ConversationEntity
     let character: CharacterProfileEntity?
     let availableModels: [ModelProfileEntity]
@@ -20,7 +21,8 @@ struct ConversationView: View {
     @State private var isPresentingTitleEditor = false
     @State private var isPresentingCharacterEditor = false
     @State private var replyToRewrite: MessageEntity?
-    @State private var capabilitySummary: String?
+    @State private var toolAvailability: (search: Bool, image: Bool, video: Bool)?
+    @State private var showingTools = false
     @AppStorage(GenerativeUIPreferences.enabled) private var generativeUIEnabled = false
     @FocusState private var isDraftFocused: Bool
 
@@ -79,9 +81,15 @@ struct ConversationView: View {
             isSending: controller.isSending,
             onRewind: { rewindCandidate = $0 },
             onRewrite: { replyToRewrite = $0 },
-            onResumeVideo: controller.resumeVideo,
+            onResumeVideo: { message in
+                dismissDraftKeyboard()
+                controller.resumeVideo(message)
+            },
             onBackgroundTap: { isDraftFocused = false },
-            onCardSend: { controller.send(history: messages, cardMessage: $0) }
+            onCardSend: { cardMessage in
+                dismissDraftKeyboard()
+                controller.send(history: messages, cardMessage: cardMessage)
+            }
         ) { isPresenting, showCompleteReply in
             if let statusText = controller.statusText,
                !messages.contains(where: { $0.id == controller.liveResponseMessageID }) {
@@ -103,8 +111,11 @@ struct ConversationView: View {
                 imageAttachments: controller.imageAttachments,
                 isBusy: controller.isSending || isPresenting,
                 stopLabel: controller.isSending ? "停止生成" : "显示完整回复",
-                onShowCapabilities: { Task { capabilitySummary = await controller.capabilitySummary() } },
-                onSend: { controller.send(history: messages) },
+                onShowCapabilities: { showingTools = true },
+                onSend: {
+                    dismissDraftKeyboard()
+                    controller.send(history: messages)
+                },
                 onStop: controller.isSending ? controller.stop : showCompleteReply,
                 onOpenCamera: openCamera,
                 onAppendImage: controller.appendImageAttachment,
@@ -159,10 +170,45 @@ struct ConversationView: View {
         .sheet(isPresented: $isPresentingTitleEditor) {
             ConversationTitleEditor(conversation: conversation)
         }
-        .alert("对话能力", isPresented: Binding(get: { capabilitySummary != nil }, set: { if !$0 { capabilitySummary = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(capabilitySummary ?? "")
+        .sheet(isPresented: $showingTools, onDismiss: { toolAvailability = nil }) {
+            NavigationStack {
+                List {
+                    if let toolAvailability {
+                        LabeledContent(AppLocalization.text("网页读取", "Read Pages"),
+                                       value: AppLocalization.text("发送链接即可", "Send a link"))
+                        if toolAvailability.search {
+                            toolAvailable("联网搜索", "Web Search")
+                        } else {
+                            Button {
+                                showingTools = false
+                                openChatSettings()
+                            } label: { toolNeedsSetup("联网搜索", "Web Search") }
+                        }
+                        if toolAvailability.image {
+                            toolAvailable("生图", "Image Generation")
+                        } else {
+                            NavigationLink { MediaModelEditor(kind: .image) }
+                                label: { toolNeedsSetup("生图", "Image Generation") }
+                        }
+                        if toolAvailability.video {
+                            toolAvailable("视频", "Video Generation")
+                        } else {
+                            NavigationLink { MediaModelEditor(kind: .video) }
+                                label: { toolNeedsSetup("视频", "Video Generation") }
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .task {
+                    let availability = await controller.toolAvailability()
+                    if !Task.isCancelled { toolAvailability = availability }
+                }
+                .navigationTitle(AppLocalization.text("工具", "Tools"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showingTools = false } } }
+            }
+            .presentationDetents([.medium, .large])
         }
         .confirmationDialog(
             "回溯对话",
@@ -260,6 +306,21 @@ struct ConversationView: View {
 
     private var visionModels: [ModelProfileEntity] {
         availableModels.filter { $0.capabilities.contains(.vision) }
+    }
+
+    private func dismissDraftKeyboard() {
+        guard isDraftFocused else { return }
+        isDraftFocused = false
+        // Resign before the input is disabled so re-enabling it cannot restore the keyboard.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func toolAvailable(_ title: String, _ english: String) -> some View {
+        LabeledContent(AppLocalization.text(title, english), value: AppLocalization.text("可用", "Available"))
+    }
+
+    private func toolNeedsSetup(_ title: String, _ english: String) -> some View {
+        LabeledContent(AppLocalization.text(title, english), value: AppLocalization.text("去配置", "Set Up"))
     }
 
     private var currentModelSupportsVision: Bool {
@@ -587,8 +648,9 @@ private struct MessageList<Footer: View>: View {
     private var sourcePlayback: SourcePlayback? {
         guard liveResponseMessageID == nil, bufferedText == nil, pendingCardID == nil,
               let message = messages.last, sourceEntranceCount(for: message) != nil,
-              let details = message.responseDetails, details.usedWebSearch, !details.sources.isEmpty else { return nil }
-        return SourcePlayback(messageID: message.id, count: min(MessageWebSources.previewLimit, details.sources.count))
+              let details = message.responseDetails else { return nil }
+        let count = min(MessageWebSources.previewLimit, citedMessageSources(message, details: details).count)
+        return count > 0 ? SourcePlayback(messageID: message.id, count: count) : nil
     }
 
     private var presentationSkipped: Bool {
@@ -719,10 +781,10 @@ private struct MessageBubble: View {
     let onResumeVideo: (MessageEntity) -> Void
     @State private var didCopy = false
     @State private var displayedLead = ""
+    @State private var isSelectingText = false
 
-    private var richReply: Bool {
-        message.role == .assistant && character == nil && (responseDetails?.usedWebSearch == true ||
-            generativeReply?.blocks.contains { $0.payload?.surface != nil } == true)
+    private var isConversationReply: Bool {
+        message.role == .assistant && character == nil
     }
 
     private var pacesLead: Bool {
@@ -730,6 +792,9 @@ private struct MessageBubble: View {
     }
 
     var body: some View {
+        let showSources = message.role == .assistant && pendingCardID == nil && !isRevealingText && liveStatus == nil
+        let citedSources = showSources && message.status == .completed
+            ? responseDetails.map { citedMessageSources(message, details: $0) } ?? [] : []
         HStack(alignment: .top, spacing: 8) {
             if message.role == .user {
                 Spacer(minLength: 48)
@@ -763,6 +828,14 @@ private struct MessageBubble: View {
                     ChatImageGallery(images: images, comparison: comparesImages && images.count == 2)
                 }
 
+                if let lead = citedSources.first, visibleSourceCount != 0 {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(AppLocalization.text("关键来源", "Key Source"), systemImage: "link")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        MessageWebSourceLink(source: lead)
+                    }
+                }
+
                 if message.text.isEmpty && message.status == .pending && responseDetails == nil {
                     ProgressView()
                         .controlSize(.small)
@@ -783,9 +856,9 @@ private struct MessageBubble: View {
                     )
                 }
 
-                if pendingCardID == nil, !isRevealingText, let responseDetails, responseDetails.usedWebSearch, liveStatus == nil {
+                if showSources, let responseDetails, responseDetails.usedWebSearch || !citedSources.isEmpty {
                     MessageWebSources(details: responseDetails, isComplete: message.status == .completed,
-                                      visibleCount: visibleSourceCount)
+                                      citedSources: citedSources, visibleCount: visibleSourceCount)
                 }
 
                 if message.status == .failed {
@@ -801,7 +874,7 @@ private struct MessageBubble: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if pendingCardID == nil && !isRevealingText {
+                if message.role != .user && pendingCardID == nil && !isRevealingText {
                     HStack(spacing: 8) {
                         if let copyText {
                             Button {
@@ -834,12 +907,12 @@ private struct MessageBubble: View {
                     }
                 }
             }
-            .padding(richReply ? 4 : 12)
-            .frame(maxWidth: richReply ? .infinity : nil, alignment: .leading)
+            .padding(isConversationReply ? 4 : 12)
+            .frame(maxWidth: isConversationReply ? .infinity : nil, alignment: .leading)
             .background(
                 message.role == .user
                     ? Color.accentColor.opacity(0.16)
-                    : (richReply ? Color.clear : Color.secondary.opacity(0.12)),
+                    : (isConversationReply ? Color.clear : Color.secondary.opacity(0.12)),
                 in: RoundedRectangle(cornerRadius: 16)
             )
             .background {
@@ -848,12 +921,24 @@ private struct MessageBubble: View {
                 }
             }
             .contextMenu {
-                if character != nil, canRewind, message.canRewriteCharacterReply {
+                if message.role == .user {
+                    if let copyText {
+                        Button("复制", systemImage: "doc.on.doc") { copyToPasteboard(copyText) }
+                        Button(AppLocalization.text("选择文字", "Select Text"), systemImage: "text.cursor") {
+                            isSelectingText = true
+                        }
+                    }
+                    Button("回溯到这里", systemImage: "arrow.uturn.backward") { onRewind(message) }
+                        .disabled(!canRewind)
+                } else if character != nil, canRewind, message.canRewriteCharacterReply {
                     Button("改写", systemImage: "pencil") { onRewrite(message) }
                 }
             }
+            .sheet(isPresented: $isSelectingText) {
+                MessageTextSelection(text: message.text)
+            }
 
-            if message.role != .user && !richReply {
+            if message.role != .user && !isConversationReply {
                 Spacer(minLength: character == nil ? 48 : 12)
             }
         }
@@ -906,6 +991,43 @@ private struct MessageBubble: View {
             try? await Task.sleep(for: .seconds(1.2))
             didCopy = false
         }
+    }
+}
+
+private struct MessageTextSelection: View {
+    @Environment(\.dismiss) private var dismiss
+    let text: String
+
+    var body: some View {
+        NavigationStack {
+            SelectableMessageText(text: text)
+                .padding(.horizontal)
+                .navigationTitle(AppLocalization.text("选择文字", "Select Text"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+private struct SelectableMessageText: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.adjustsFontForContentSizeCategory = true
+        view.font = .preferredFont(forTextStyle: .body)
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        if view.text != text { view.text = text }
     }
 }
 
@@ -1013,7 +1135,7 @@ private struct MessageDisclosure<Content: View>: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(AppLocalization.text(title)))
             .accessibilityValue(isExpanded ? Text("已展开") : Text("已收起"))
-            .accessibilityHint(Text(subtitle ?? ""))
+            .accessibilityHint(Text(AppLocalization.text(subtitle ?? "")))
 
             if isExpanded {
                 content()
@@ -1077,7 +1199,7 @@ private struct MessageActivityTimeline: View {
         } else if let liveStatus {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(liveStatus).font(.footnote).foregroundStyle(.secondary)
+                Text(AppLocalization.text(liveStatus)).font(.footnote).foregroundStyle(.secondary)
             }
             .frame(minHeight: 32)
         }
@@ -1156,17 +1278,23 @@ private struct MessageActivityRow: View {
     }
 }
 
+private func citedMessageSources(_ message: MessageEntity, details: ChatResponseDetails) -> [ChatWebSource] {
+    let programs = message.generativeReply?.blocks.compactMap { $0.payload?.surface?.program } ?? []
+    return details.citedSources(in: ([message.text] + programs).joined(separator: "\n"))
+}
+
 private struct MessageWebSources: View {
     static let previewLimit = 3
     static let animationMillis = 390
     let details: ChatResponseDetails
     let isComplete: Bool
+    let citedSources: [ChatWebSource]
     let visibleCount: Int?
 
     var body: some View {
-        let sources = details.sources.filter(\.cited) + details.sources.filter { !$0.cited }
-        let preview = sources.prefix(Self.previewLimit)
-        let displayed = preview.prefix(visibleCount ?? preview.count)
+        let sources = details.referenceSources
+        let preview = citedSources.prefix(Self.previewLimit)
+        let displayed = preview.prefix(visibleCount ?? preview.count).dropFirst()
         VStack(alignment: .leading, spacing: 8) {
             let title = sources.isEmpty
                 ? (isComplete ? "搜索未返回可用来源" : "联网搜索")
@@ -1181,7 +1309,7 @@ private struct MessageWebSources: View {
                         removal: .identity
                     ))
             }
-            if displayed.count == preview.count && (!details.searchQueries.isEmpty || sources.count > preview.count) {
+            if (visibleCount ?? preview.count) >= preview.count && (!details.searchQueries.isEmpty || !sources.isEmpty) {
                 MessageDisclosure("搜索详情") {
                     VStack(alignment: .leading, spacing: 8) {
                         if !details.searchQueries.isEmpty {
@@ -1191,7 +1319,9 @@ private struct MessageWebSources: View {
                                     .textSelection(.enabled)
                             }
                         }
-                        ForEach(sources.dropFirst(preview.count)) { MessageWebSourceLink(source: $0) }
+                        ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
+                            MessageWebSourceLink(source: source, number: index + 1)
+                        }
                     }
                     .padding(.top, 6)
                 }
@@ -1206,11 +1336,13 @@ private struct MessageWebSources: View {
 private struct MessageWebSourceLink: View {
     let source: ChatWebSource
     var showsFullURL = false
+    var number: Int? = nil
 
     var body: some View {
         Link(destination: source.url) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: source.title ?? source.url.host ?? source.url.absoluteString)
+                let title = source.title ?? source.url.host ?? source.url.absoluteString
+                Text(verbatim: number.map { "\($0). \(title)" } ?? title)
                     .font(.footnote.weight(.medium))
                     .lineLimit(2)
                 if let host = source.url.host {
@@ -1630,26 +1762,10 @@ private struct ComposerView: View {
     let onRemoveImage: (UUID) -> Void
 
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var showingPhotoPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: onShowCapabilities) {
-                HStack(spacing: 8) {
-                    Label("能力", systemImage: "sparkles")
-                        .foregroundStyle(.primary)
-                    Text("搜索 · 读网页 · 生图 · 视频")
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .font(.footnote)
-                .frame(minHeight: 30)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("对话能力")
-
             if !imageAttachments.isEmpty {
                 DraftImageStrip(
                     attachments: imageAttachments,
@@ -1658,40 +1774,27 @@ private struct ComposerView: View {
             }
 
             HStack(alignment: .bottom, spacing: 10) {
-                Button(action: onOpenCamera) {
-                    Image(systemName: "camera")
-                        .font(.system(size: 23, weight: .semibold))
+                Menu {
+                    Button("拍照上传", systemImage: "camera", action: onOpenCamera)
+                    Button("从相册选择图片", systemImage: "photo.on.rectangle") { showingPhotoPicker = true }
+                    Button(AppLocalization.text("工具", "Tools"), systemImage: "sparkles", action: onShowCapabilities)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .disabled(isBusy)
-                .accessibilityLabel("拍照上传")
+                .accessibilityLabel(AppLocalization.text("附件和工具", "Attachments and Tools"))
 
                 TextField("发消息…", text: $draft, axis: .vertical)
-                    .font(.system(size: 17))
+                    .font(.body)
                     .lineLimit(1...5)
                     .textFieldStyle(.plain)
                     .focused(isDraftFocused)
                     .disabled(isBusy)
                     .padding(.vertical, 7)
-
-                PhotosPicker(
-                    selection: $selectedPhotoItems,
-                    maxSelectionCount: 8,
-                    matching: .images
-                ) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 22, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 34, height: 34)
-                }
-                .buttonStyle(.plain)
-                .disabled(isBusy)
-                .accessibilityLabel("从相册选择图片")
-                .onChange(of: selectedPhotoItems) { _, items in
-                    loadSelectedPhotos(items)
-                }
 
                 sendOrStopButton
             }
@@ -1711,6 +1814,9 @@ private struct ComposerView: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .background(.ultraThinMaterial)
+        .photosPicker(isPresented: $showingPhotoPicker, selection: $selectedPhotoItems,
+                      maxSelectionCount: 8, matching: .images)
+        .onChange(of: selectedPhotoItems) { _, items in loadSelectedPhotos(items) }
     }
 
     @ViewBuilder

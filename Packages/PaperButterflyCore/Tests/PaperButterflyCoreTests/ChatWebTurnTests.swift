@@ -14,6 +14,13 @@ final class ChatWebTurnTests: XCTestCase {
         return reply
     }
 
+    func testReplySourcesPromoteRecordedLinksWithoutReorderingHistoricalOrdinals() {
+        let reply = previousReply()
+        XCTAssertEqual(reply.citedSources(in: "[Unknown](https://example.org/unconfirmed)").map(\.url), [first])
+        XCTAssertEqual(reply.citedSources(in: "[Table](\(second)#page=1)").map(\.url), [first, second])
+        XCTAssertEqual(reply.referenceSources.map(\.url), [first, second])
+    }
+
     func testResolvesVisibleSecondSourceAndScopesPageToolsWithoutSearchKey() async throws {
         let saved = try JSONEncoder().encode(previousReply())
         let reloaded = try JSONDecoder().decode(ChatResponseDetails.self, from: saved)

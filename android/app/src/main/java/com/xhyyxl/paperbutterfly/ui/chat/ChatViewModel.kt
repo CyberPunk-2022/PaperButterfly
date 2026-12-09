@@ -410,7 +410,7 @@ class ChatViewModel internal constructor(
         conversationRepository.rewriteCharacterReply(conversationId, messageId, text)
     }
 
-    suspend fun capabilitySummary(): String = directExecutor(_uiState.value, progress).capabilitySummary()
+    suspend fun toolAvailability(): ChatToolAvailability = directExecutor(_uiState.value, progress).toolAvailability()
 
     private fun serializeAttachments(
         attachments: List<PersistedMessageImageAttachment>

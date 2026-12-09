@@ -625,6 +625,32 @@ Swift 核心 83 项、iOS 聊天执行 21 项、Android 本地 115 项及仪器 
 
 同一台 iPhone 和模拟器均在独立会话中用已保存的回复执行回溯重发。真机确认卡片分段入场，流程图、表格和尾部正文完整显示，列表可滚动，回复完成后可返回聊天列表。随后用签名的常规修复包覆盖测试包，打开原会话核对已保存的卡片、正文、搜索来源和所选模型均可读取。
 
+### 普通对话的助手回复排版
+
+2026-12-09。在 iPhone 17（iOS 27）和 Pixel 7（Android 14）模拟器打开含相同两轮历史消息的普通对话。UI 测试确认纯文字回复与卡片前的正文左侧对齐。对照双端画面，助手回复直接显示在聊天背景上，卡片保留组件边框，用户消息保持右侧气泡，复制和回溯均显示在对应回复下方。Android 另通过卡片、后续正文和搜索来源按序呈现的用例。[iOS UI 测试](../../PaperButterflyUITests/ConversationSearchUITests.swift) · [Android UI 测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+基线 `7f8e017` 的 iOS 对齐用例量得两种正文的起点分别为 28 和 20 pt，候选版的对齐断言通过。Android 调试构建、134 项 JVM 测试以及上述两项 UI 测试通过。iOS 应用测试通过 43 项，两项图片搜索用例的失败在基线作同样复测时重现。本次使用历史消息夹具验收排版，设备覆盖为模拟器。
+
+### 消息菜单、输入栏与英文历史列表
+
+2026-12-09。iPhone 17 和 Pixel 7 模拟器打开相同历史夹具，核对用户消息正文的常驻气泡、助手回复下方的操作图标以及单行输入栏。长按用户消息后可打开复制、选择文字和回溯菜单，从加号可打开拍照、相册和工具。空会话列表的配置入口可打开原有服务商编辑器，取消后回到对话列表。
+
+iOS 从中文列表经设置切为英语，核对已显示过的小时、天数和标题同时切换，重新打开应用后仍使用英语。Android 从设置切换到英语并重建 Activity，核对列表标题及配置入口。两端构建均编译了不含文字的系统启动资源，应用内品牌名随已保存语言选择。
+
+已保存的回复夹具覆盖关键来源先于正文、候选来源折叠、编号保留和来源分批入场。Swift Core 的 4 项来源与历史追问测试通过，Android 的 135 项 JVM 测试、11 项模拟器测试通过。界面验收使用模拟器和已保存回复，尚待实体设备复测。[iOS 界面测试](../../PaperButterflyUITests/ConversationSearchUITests.swift) · [Android 界面测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+### 当前界面的 README 实录
+
+2026-12-09。用 iPhone 17 模拟器的普通对话入口分别发送中英文黄金走势与铃屋什造问题。黄金回复由 DeepSeek 实时生成，保存的两条回复均有联网搜索和网页阅读记录。核对图表的 2026 年 6–11 月价格与世界银行 9 月刊及 12 月刊一致，首尾月跌幅为约 9.6%。[世界银行 9 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [12 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
+
+人物资料卡采用动画官网角色图。四次提问都省去要求附来源的句子，黄金实录仍可看到应用提供的搜索来源。成片保留查证活动、彩色标签、图表、逐月价格以及人物卡片和图片入场。各段按 iPhone 整屏比例压缩为 402 × 874，README 并排播放。[中文实录](../reviews/evidence/README_GOLD_AND_JUUZOU_ZH_2026-12-09.gif) · [英文实录](../reviews/evidence/README_GOLD_AND_JUUZOU_EN_2026-12-09.gif) · [动画官网角色页](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
+
+### 图库语言与 README 动图
+
+2026-12-09。iOS 消息内图库标题和大图预览操作接入共享文案目录。iPhone 17 模拟器以两种应用语言分别打开同一条历史图片消息，核对图库标题。Pixel 7 模拟器检查中英文标题并打开、关闭英文大图预览。两项 UI 用例通过。英文实际聊天录屏中，图库显示「Images」，查证进度显示英文。[iOS 用例](../../PaperButterflyUITests/AppLanguageUITests.swift) · [Android 用例](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+把反馈中的人物表格帧与原始录屏对照，残影来自 GIF 导出时跨帧保留了颜色相近的旧像素。重新导出时按每帧原始画面做颜色量化，逐帧解码核对单片和并排版本。 中文黄金动图重新按录屏的连续时间轴取帧，保留标签、折线图、逐月明细到搜索来源的显示顺序，去掉分段定位造成的回跳。
+
 
 ## 卡片回弹与列表粗体
 
@@ -680,6 +706,8 @@ iPhone 17 模拟器使用聊天长卡样例采集分时画面，确认「升学�
 2026-12-04。在 iPhone 17 模拟器的带标签栏聊天页中，旧布局在输入面板顶边位于屏幕第 682 点时，把消息滚动区一直算到第 874 点。修复后，输入面板单独参与布局，消息区按剩余空间裁剪。实测空闲、键盘弹出、多行草稿对应的聊天底边分别为 682、436、约 356 点，均与输入面板顶边对齐。
 
 iOS 用固定回复复测了流式正文的末行、长卡最后一节和末条来源，三处均能滚到输入面板上方。打开长历史会话时仍能看到最新消息。Android 的输入面板已经与消息列表分开，模拟器回归从聊天发送入口检查了来源、列表和输入面板的纵向位置。实体设备留待复测。[iOS 聊天布局](../../PaperButterfly/Features/Chat/ConversationView.swift) · [Android 滚动回归](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
+
+2026-12-09。iPhone 17 模拟器从输入框打字并发送固定回复，确认自然结束和点击「停止生成」之后键盘均保持收起，再点输入框可打开键盘。Pixel 7 模拟器在卡片、后续正文和来源播放完成后检查输入框处于失焦状态，也验证了手动停止和再次点击输入框的焦点变化。[Android 界面测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/OpenUIChatTest.kt)
 
 ## 聊天气泡随卡片入场展开
 

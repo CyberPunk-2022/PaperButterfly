@@ -313,6 +313,7 @@ struct ConversationSearchList<Rows: View, Feedback: View>: View {
     let search: ConversationSearchState
     let focused: FocusState<Bool>.Binding
     var grouped = false
+    var feedbackIsInteractive = false
     @ViewBuilder let rows: Rows
     @ViewBuilder let feedback: Feedback
     @State private var headerHeight: CGFloat = 0
@@ -337,7 +338,7 @@ struct ConversationSearchList<Rows: View, Feedback: View>: View {
             feedback
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.top, headerHeight)
-                .allowsHitTesting(false)
+                .allowsHitTesting(feedbackIsInteractive)
         }
     }
 }
@@ -386,6 +387,7 @@ struct ConversationSearchBar: View {
 }
 
 struct ConversationSearchRow: View {
+    @Environment(\.locale) private var locale
     let result: ConversationSearchResult
 
     var body: some View {
@@ -393,7 +395,7 @@ struct ConversationSearchRow: View {
             HStack {
                 Text(result.title).font(.headline).lineLimit(1)
                 Spacer()
-                Text(ConversationRelativeTimeFormatter.string(from: result.time))
+                Text(ConversationRelativeTimeFormatter.string(from: result.time, locale: locale))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let snippet = result.snippet {
@@ -403,7 +405,7 @@ struct ConversationSearchRow: View {
             }
             if result.matchCount > 1 {
                 (Text(AppLocalization.text("共 ", "")).foregroundStyle(.secondary)
-                 + Text(result.matchCount.formatted()).bold().foregroundStyle(Color.accentColor)
+                 + Text(result.matchCount.formatted()).bold().foregroundStyle(Color.searchMatch)
                  + Text(AppLocalization.text(" 条相关聊天记录", " matching messages")).foregroundStyle(.secondary))
                     .font(.caption)
             }
@@ -413,6 +415,7 @@ struct ConversationSearchRow: View {
 }
 
 struct ConversationSearchMatchesView: View {
+    @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     let destination: ConversationSearchMatchesDestination
@@ -494,7 +497,7 @@ struct ConversationSearchMatchesView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 Text(destination.title)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.searchMatch)
                     .lineLimit(1)
                 Text(destination.query)
                     .lineLimit(1)
@@ -550,7 +553,7 @@ struct ConversationSearchMatchesView: View {
                     HStack {
                         Text(sender).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text(ConversationRelativeTimeFormatter.string(from: match.time))
+                        Text(ConversationRelativeTimeFormatter.string(from: match.time, locale: locale))
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -570,7 +573,15 @@ struct ConversationSearchMatchesView: View {
 private extension SearchSnippet {
     func highlightedText(foreground: Color = .secondary) -> Text {
         Text(before).foregroundStyle(foreground)
-        + Text(match).foregroundStyle(Color.accentColor)
+        + Text(match).fontWeight(.semibold).foregroundStyle(Color.searchMatch)
         + Text(after).foregroundStyle(foreground)
     }
+}
+
+private extension Color {
+    static let searchMatch = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 124.0 / 255, green: 184.0 / 255, blue: 1, alpha: 1)
+            : UIColor(red: 0, green: 95.0 / 255, blue: 204.0 / 255, alpha: 1)
+    })
 }

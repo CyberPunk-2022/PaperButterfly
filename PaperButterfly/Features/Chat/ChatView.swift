@@ -4,6 +4,7 @@ import SwiftData
 
 struct ChatView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.locale) private var locale
     @EnvironmentObject private var container: AppContainer
     @Query(filter: #Predicate<ConversationEntity> { $0.characterID == nil },
            sort: \ConversationEntity.updatedAt, order: .reverse)
@@ -19,10 +20,12 @@ struct ChatView: View {
     @State private var draftConversation: ConversationEntity?
     @State private var errorMessage: String?
     @State private var conversationToRename: ConversationEntity?
+    @State private var isPresentingProviderEditor = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            ConversationSearchList(search: search, focused: $searchFocused, grouped: true) {
+            ConversationSearchList(search: search, focused: $searchFocused, grouped: true,
+                                   feedbackIsInteractive: search.query.isEmpty && conversations.isEmpty && models.isEmpty) {
                 if search.query.isEmpty {
                     ForEach(conversations) { conversation in
                         conversationLink(conversation, result: nil)
@@ -38,8 +41,14 @@ struct ChatView: View {
                 if search.query.isEmpty {
                     if conversations.isEmpty && models.isEmpty {
                         ContentUnavailableView(
-                            "尚未配置模型", systemImage: "server.rack",
-                            description: Text("请先在设置中添加服务商和模型。")
+                            label: { Label("尚未配置模型", systemImage: "server.rack") },
+                            description: { Text(AppLocalization.text("添加服务商并选择模型，即可开始对话。", "Add a provider and choose a model to start chatting.")) },
+                            actions: {
+                                Button(AppLocalization.text("配置聊天模型", "Set Up a Chat Model")) {
+                                    isPresentingProviderEditor = true
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         )
                     } else if conversations.isEmpty {
                         ContentUnavailableView(
@@ -58,7 +67,7 @@ struct ChatView: View {
             .task(id: searchRevision) {
                 await search.refresh(searchRevision.query, context: modelContext, characters: false)
             }
-            .navigationTitle("纸蝴蝶")
+            .navigationTitle(locale.language.languageCode?.identifier == "en" ? "PaperButterfly" : "纸蝴蝶")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("新对话", systemImage: "square.and.pencil") {
@@ -88,6 +97,10 @@ struct ChatView: View {
             }
             .sheet(item: $conversationToRename) { conversation in
                 ConversationTitleEditor(conversation: conversation)
+            }
+            .sheet(isPresented: $isPresentingProviderEditor) {
+                ProviderEditorView()
+                    .environmentObject(container)
             }
             .alert(
                 "操作失败",
@@ -216,6 +229,7 @@ private struct ConversationConfiguration {
 }
 
 private struct ConversationRow: View {
+    @Environment(\.locale) private var locale
     let conversation: ConversationEntity
 
     var body: some View {
@@ -223,7 +237,7 @@ private struct ConversationRow: View {
             Text(conversation.title == "新对话" ? AppLocalization.text("新对话") : conversation.title)
                 .font(.headline)
                 .lineLimit(1)
-            Text(ConversationRelativeTimeFormatter.string(from: conversation.updatedAt))
+            Text(ConversationRelativeTimeFormatter.string(from: conversation.updatedAt, locale: locale))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -232,11 +246,12 @@ private struct ConversationRow: View {
 }
 
 enum ConversationRelativeTimeFormatter {
-    static func string(from date: Date, now: Date = Date()) -> String {
+    static func string(from date: Date, now: Date = Date(), locale: Locale) -> String {
         let interval = max(0, now.timeIntervalSince(date))
-        if AppLocalization.language == .english, (60..<604_800).contains(interval) {
+        let isEnglish = locale.language.languageCode?.identifier == "en"
+        if isEnglish, (60..<604_800).contains(interval) {
             let formatter = RelativeDateTimeFormatter()
-            formatter.locale = AppLanguage.english.locale
+            formatter.locale = locale
             formatter.unitsStyle = .full
             var elapsed = DateComponents()
             switch interval {
@@ -249,7 +264,7 @@ enum ConversationRelativeTimeFormatter {
 
         switch interval {
         case ..<60:
-            return AppLocalization.text("刚刚")
+            return isEnglish ? "Just now" : "刚刚"
         case ..<3_600:
             return "\(Int(interval / 60)) 分钟前"
         case ..<86_400:
@@ -262,7 +277,7 @@ enum ConversationRelativeTimeFormatter {
                     .year()
                     .month(.twoDigits)
                     .day(.twoDigits)
-                    .locale(AppLocalization.language.locale)
+                    .locale(locale)
             )
         }
     }

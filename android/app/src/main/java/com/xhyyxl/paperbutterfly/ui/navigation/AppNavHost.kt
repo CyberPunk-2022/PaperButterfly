@@ -106,11 +106,13 @@ private enum class AppTab(
 @Composable
 internal fun AppNavHost(updates: UpdateViewModel, navController: NavHostController = rememberNavController()) {
     val backStackEntry by navController.currentBackStackEntryAsState()
+    val route = backStackEntry?.destination?.route
+    val tabDestination = if (route == Routes.PROVIDER_EDIT) navController.previousBackStackEntry?.destination
+        else backStackEntry?.destination
     val selectedTab = AppTab.entries.firstOrNull { tab ->
-        backStackEntry?.destination?.hierarchy?.any { destination -> destination.route == tab.route } == true
+        tabDestination?.hierarchy?.any { destination -> destination.route == tab.route } == true
     } ?: AppTab.Conversations
     val density = LocalDensity.current
-    val route = backStackEntry?.destination?.route
     val showTabs = WindowInsets.ime.getBottom(density) == 0 &&
         route != Routes.CONVERSATION_MATCHES && route != Routes.CHARACTER_MATCHES
     val bottomSystemInsets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
@@ -239,6 +241,13 @@ private fun NavGraphBuilder.conversationMatchDestination(navController: NavHostC
 
 @Composable
 private fun AppDestinations(navController: NavHostController, updates: UpdateViewModel) {
+    fun configureTool(kind: CreatedMedia.Kind?) {
+        navController.navigate(when (kind) {
+            CreatedMedia.Kind.IMAGE -> Routes.IMAGE_MODEL_SETTINGS
+            CreatedMedia.Kind.VIDEO -> Routes.VIDEO_MODEL_SETTINGS
+            null -> Routes.SETTINGS_TAB
+        }) { launchSingleTop = true }
+    }
     val editorDialogProperties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
     NavHost(
@@ -287,7 +296,8 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
                         if (navController.currentDestination?.route == Routes.CONVERSATIONS) {
                             navController.navigate(Routes.draftChat(UUID.randomUUID().toString(), modelId))
                         }
-                    }
+                    },
+                    onConfigureModel = { navController.navigate(Routes.providerEdit()) { launchSingleTop = true } }
                 )
             }
             conversationMatchDestination(navController, characters = false)
@@ -314,7 +324,8 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
                     conversationId = conversationId,
                     onBack = { navController.popBackStack() },
                     draftModelId = draftModelId,
-                    initialScrollToMessageId = backStackEntry.arguments?.getString(Routes.ARG_INITIAL_MESSAGE_ID)
+                    initialScrollToMessageId = backStackEntry.arguments?.getString(Routes.ARG_INITIAL_MESSAGE_ID),
+                    onConfigureTool = ::configureTool
                 )
             }
         }
@@ -351,6 +362,7 @@ private fun AppDestinations(navController: NavHostController, updates: UpdateVie
                     conversationId = conversationId,
                     onBack = { navController.popBackStack() },
                     isCharacterRoute = true,
+                    onConfigureTool = ::configureTool,
                     initialScrollToMessageId = entry.arguments?.getString(Routes.ARG_INITIAL_MESSAGE_ID)
                 )
             }

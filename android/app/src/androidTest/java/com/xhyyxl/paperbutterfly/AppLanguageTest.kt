@@ -36,6 +36,14 @@ class AppLanguageTest {
         ui.onNodeWithText("Provider Name").assertExists()
         ui.onNodeWithText("Cancel").performClick()
 
+        ui.onNodeWithText("Chats").performClick()
+        ui.onNodeWithText("PaperButterfly").assertExists()
+        ui.onNodeWithText("Set Up a Chat Model").performClick()
+        ui.onNodeWithText("Provider Name").assertExists()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Set Up a Chat Model").assertExists()
+        ui.onNodeWithText("Settings").performClick()
+
         ui.activityRule.scenario.recreate()
         ui.onNodeWithText("Providers & Models").assertExists()
         ui.onNodeWithText("English").performClick()

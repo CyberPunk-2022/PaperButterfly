@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
@@ -202,9 +203,10 @@ internal fun ConversationSearchRowText(result: ConversationSearchResult, modifie
             SearchSnippetText(snippet)
         }
         if (result.matchCount > 1) {
+            val matchColor = searchMatchColor()
             Text(buildAnnotatedString {
                 append(appText("共 ", ""))
-                withStyle(SpanStyle(color = colors.primary, fontWeight = FontWeight.Bold)) {
+                withStyle(SpanStyle(color = matchColor, fontWeight = FontWeight.Bold)) {
                     append(result.matchCount.toString())
                 }
                 append(appText(" 条相关聊天记录", " matching messages"))
@@ -214,12 +216,19 @@ internal fun ConversationSearchRowText(result: ConversationSearchResult, modifie
 }
 
 @Composable
+private fun searchMatchColor(): Color = if (MaterialTheme.colorScheme.surface.luminance() < 0.25f) {
+    Color(0xFF7CB8FF)
+} else {
+    Color(0xFF005FCC)
+}
+
+@Composable
 private fun SearchSnippetText(snippet: SearchSnippet, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    val colors = MaterialTheme.colorScheme
+    val matchColor = searchMatchColor()
     Text(
         buildAnnotatedString {
             append(snippet.text.substring(0, snippet.highlightStart))
-            withStyle(SpanStyle(color = colors.primary)) {
+            withStyle(SpanStyle(color = matchColor, fontWeight = FontWeight.SemiBold)) {
                 append(snippet.text.substring(snippet.highlightStart, snippet.highlightEnd))
             }
             append(snippet.text.substring(snippet.highlightEnd))
@@ -321,7 +330,7 @@ private fun MatchScopeBar(title: String, query: String, onBack: () -> Unit, onCa
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Search, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
-                color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = searchMatchColor(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(query, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

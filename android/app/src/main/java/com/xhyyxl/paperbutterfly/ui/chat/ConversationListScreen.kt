@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -67,7 +68,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
-import com.xhyyxl.paperbutterfly.R
 import com.xhyyxl.paperbutterfly.data.entity.ConversationEntity
 import com.xhyyxl.paperbutterfly.data.repository.ConversationSearchResult
 import com.xhyyxl.paperbutterfly.ui.navigation.LocalTabBarPadding
@@ -94,7 +93,8 @@ import kotlin.math.roundToInt
 fun ConversationListScreen(
     onOpenConversation: (String, String?) -> Unit,
     onOpenMatches: (ConversationSearchResult, String) -> Unit,
-    onNewConversation: (String) -> Unit
+    onNewConversation: (String) -> Unit,
+    onConfigureModel: () -> Unit
 ) {
     val application = LocalContext.current.applicationContext as PaperButterflyApplication
     val viewModel: ConversationListViewModel = viewModel(
@@ -129,7 +129,7 @@ fun ConversationListScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (showsList && showsCompactTitle) {
-                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+                    Text(appText("纸蝴蝶", "PaperButterfly"), style = MaterialTheme.typography.titleMedium)
                 }
                 AppToolbarButton(
                     icon = NewConversationIcon,
@@ -152,7 +152,12 @@ fun ConversationListScreen(
                         !uiState.hasModels -> ChatEmptyState(
                             icon = ServerRackIcon,
                             title = appText("尚未配置模型"),
-                            description = appText("请先在设置中添加服务商和模型。")
+                            description = appText("添加服务商并选择模型，即可开始对话。", "Add a provider and choose a model to start chatting."),
+                            action = {
+                                Button(onClick = onConfigureModel) {
+                                    Text(appText("配置聊天模型", "Set Up a Chat Model"))
+                                }
+                            }
                         )
                         else -> ChatEmptyState(
                             icon = Icons.Outlined.ChatBubbleOutline,
@@ -204,7 +209,7 @@ fun ConversationListScreen(
 @Composable
 private fun ConversationListTitle() {
     Text(
-        text = stringResource(R.string.app_name),
+        text = appText("纸蝴蝶", "PaperButterfly"),
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).semantics { heading() },
         style = MaterialTheme.typography.headlineLarge
     )

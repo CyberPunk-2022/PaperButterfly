@@ -163,7 +163,8 @@ private fun GalleryPreview(image: ChatWebImage, modifier: Modifier, onClick: () 
     GalleryPhoto(
         image,
         modifier.clip(RoundedCornerShape(9.dp)).clickable(role = Role.Button, onClick = onClick).semantics {
-            contentDescription = image.title?.let { "查看大图，$it" } ?: appText("查看大图")
+            contentDescription = image.title?.let { appText("查看大图，{title}").replace("{title}", it) }
+                ?: appText("查看大图")
         },
         large = false
     )
@@ -187,7 +188,8 @@ private fun GallerySource(image: ChatWebImage) {
             TextButton(
                 onClick = { uriHandler.openUri(link.toASCIIString()) },
                 modifier = Modifier.semantics {
-                    contentDescription = if (source != null) appText("打开图片来源，$host", "Open image source, $host") else appText("打开图片链接，$host", "Open image link, $host")
+                    contentDescription = appText(if (source != null) "打开图片来源，{host}" else "打开图片链接，{host}")
+                        .replace("{host}", host)
                 }
             ) { Text(host, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
@@ -204,11 +206,11 @@ private fun GalleryPagination(pager: PagerState, count: Int) {
     ) {
         IconButton(enabled = pager.currentPage > 0, onClick = {
             scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
-        }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一张图片") }
+        }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = appText("上一张图片")) }
         Text("${pager.currentPage + 1} / $count", style = MaterialTheme.typography.labelMedium)
         IconButton(enabled = pager.currentPage + 1 < count, onClick = {
             scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
-        }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一张图片") }
+        }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = appText("下一张图片")) }
     }
 }
 

@@ -20,7 +20,8 @@ struct ChatImageGallery: View {
     }
 
     var body: some View {
-        ImageGallerySurface(title: title ?? (comparison ? "图片对比" : "图片"), icon: "photo.on.rectangle", note: note) {
+        ImageGallerySurface(title: title ?? AppLocalization.text(comparison ? "图片对比" : "图片"),
+                            icon: "photo.on.rectangle", note: note) {
             if comparison && images.count == 2 {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 10, alignment: .top)], spacing: 12) {
                     ForEach(images.indices, id: \.self) { index in
@@ -51,7 +52,7 @@ struct ChatImageGallery: View {
                     }
                 }
                 .padding(12)
-                .navigationTitle("图片")
+                .navigationTitle(AppLocalization.text("图片"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
@@ -108,7 +109,8 @@ struct ChatImageGallery: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(image.title.map { "查看大图，" + $0 } ?? "查看大图")
+        .accessibilityLabel(image.title.map { AppLocalization.text("查看大图，{title}").replacingOccurrences(of: "{title}", with: $0) }
+                            ?? AppLocalization.text("查看大图"))
     }
 
     private func openPreview() {
@@ -160,7 +162,8 @@ private struct GallerySource: View {
                         .font(.footnote)
                         .lineLimit(1)
                 }
-                .accessibilityLabel(image.sourceURL != nil ? "打开图片来源，\(host)" : "打开图片链接，\(host)")
+                .accessibilityLabel(AppLocalization.text(image.sourceURL != nil ? "打开图片来源，{host}" : "打开图片链接，{host}")
+                    .replacingOccurrences(of: "{host}", with: host))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -194,7 +197,7 @@ private struct GalleryPagination: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .accessibilityLabel(label)
+        .accessibilityLabel(AppLocalization.text(label))
     }
 }
 
@@ -215,7 +218,7 @@ private struct GalleryPhoto: View {
                         .aspectRatio(contentMode: large || image.portraitFor != nil ? .fit : .fill)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .clipped()
-                        .accessibilityLabel(image.title ?? "图片")
+                        .accessibilityLabel(image.title ?? AppLocalization.text("图片"))
                 } else if failed {
                     Label("图片加载失败", systemImage: "photo")
                         .font(.footnote)

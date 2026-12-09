@@ -7,6 +7,7 @@ import SwiftData
 enum ConversationSearchFixtures {
     static func seed(_ store: ModelContainer, includeHTML: Bool = false) throws {
         let context = store.mainContext
+        if ProcessInfo.processInfo.arguments.contains("-conversation-empty-store") { return }
         let provider = ProviderProfileEntity(name: "Search fixture", providerType: .openAICompatible,
                                              baseURLString: "https://example.invalid/v1")
         let model = ModelProfileEntity(providerID: provider.id, displayName: "Search fixture",
@@ -31,6 +32,21 @@ enum ConversationSearchFixtures {
         context.insert(model)
         context.insert(chat)
         context.insert(unrelated)
+        if ProcessInfo.processInfo.arguments.contains("-conversation-language-fixture") {
+            chat.updatedAt = Date().addingTimeInterval(-86_420)
+            unrelated.updatedAt = Date().addingTimeInterval(-3_620)
+        }
+        if ProcessInfo.processInfo.arguments.contains("-conversation-gallery-language") {
+            let gallery = ConversationEntity(title: "Gallery Language Fixture", modelProfileID: model.id)
+            let message = MessageEntity(conversationID: gallery.id, role: .assistant, text: "Gallery fixture")
+            if let image = ChatWebImage(url: "https://example.invalid/gallery.png") {
+                var details = ChatResponseDetails()
+                details.setDisplayImages([image])
+                message.responseDetails = details
+            }
+            context.insert(gallery)
+            context.insert(message)
+        }
         context.insert(role)
         context.insert(roleChat)
         for message in [card, opening, user] { context.insert(message) }
@@ -97,6 +113,35 @@ enum ConversationSearchFixtures {
                 createdAt: Date(timeIntervalSince1970: 1))
             context.insert(webpage)
             context.insert(message)
+        }
+        if ProcessInfo.processInfo.arguments.contains("-conversation-reply-layout") {
+            let chat = ConversationEntity(title: "回复排版", modelProfileID: model.id)
+            context.insert(chat)
+            let turns: [(ChatRole, String)] = [
+                (.user, "中午好"), (.assistant, "欢迎回来。今天想聊些什么？"),
+                (.user, "帮我整理今天的安排"), (.assistant, "可以从这两件事开始。")
+            ]
+            for (index, turn) in turns.enumerated() {
+                let message = MessageEntity(conversationID: chat.id, role: turn.0, text: turn.1,
+                                            createdAt: Date(timeIntervalSince1970: Double(index)))
+                if index == turns.count - 1 {
+                    let includesSource = ProcessInfo.processInfo.arguments.contains("-conversation-key-source")
+                    let program = includesSource
+                        ? #"root = Card([Text("今日安排"), Text("[参考日程](https://example.org/official)")])"#
+                        : #"root = Card([Text("今日安排"), Text("上午整理笔记，下午准备汇报。")])"#
+                    let surface = GenerativeReplyBlock.Surface(surfaceId: "reply-layout", messageID: message.id,
+                        catalogVersion: GenerativeUICatalog.version, program: program)
+                    message.generativeReply = GenerativeReply(blocks: [
+                        .markdown(turn.1), .surface(surface, fallbackText: "上午整理笔记，下午准备汇报。")
+                    ])
+                    message.text = message.generativeReply?.textSnapshot ?? turn.1
+                    if includesSource {
+                        let details = #"{"reasoning":"","webSearchEnabled":true,"usedWebSearch":true,"searchQueries":["日程"],"sources":[{"url":"https://example.org/result","title":"搜索候选","cited":false},{"url":"https://example.org/official#1","title":"官方日程表","cited":false}]}"#
+                        message.responseDetails = try JSONDecoder().decode(ChatResponseDetails.self, from: Data(details.utf8))
+                    }
+                }
+                context.insert(message)
+            }
         }
         try context.save()
     }

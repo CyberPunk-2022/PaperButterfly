@@ -13,16 +13,16 @@
 - **Bring your own API:** Connect a service that uses the OpenAI or Anthropic API format. No PaperButterfly server to deploy. Model access, content rules, and pricing depend on your provider.
 
 <p align="center">
-  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_EN_2026-12-09.gif" width="704" alt="Two full-screen iPhone recordings, with coffee sales on the left and colored gold price badges, a line chart, and sources on the right">
+  <img src="docs/reviews/evidence/README_GOLD_AND_JUUZOU_EN_2026-12-09.gif" width="704" alt="Two full-screen iPhone recordings in English showing a gold price chart on the left and a Juuzou Suzuya profile card on the right">
 </p>
 
-Both full-screen iPhone recordings show English prompts and live replies. The coffee demo creates a sales trend and horizontal ranking from sample figures. In the gold demo, the model looks up World Bank monthly prices from June to November 2026. Colored badges show the high, low, and overall change above the chart. Monthly prices in US dollars per troy ounce and sources follow. [World Bank September report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [December report](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
+Two live chats recorded on an iPhone simulator. On the left, the app searches for gold prices and shows colored badges, a line chart, monthly figures, and its search sources. On the right, it builds a Juuzou Suzuya character profile with an illustration from the official anime site. [Tokyo Ghoul character page](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
 
-[Watch the coffee dashboard on its own](docs/reviews/evidence/OPENUI_COFFEE_FESTIVAL_DEMO_EN_2026-12-09.gif) · [Watch the gold chart on its own](docs/reviews/evidence/OPENUI_GOLD_PRICE_DEMO_EN_2026-12-09.gif)
+[Watch the gold price trend](docs/reviews/evidence/README_GOLD_TREND_EN_2026-12-09.gif) · [Watch the Juuzou Suzuya profile](docs/reviews/evidence/README_JUUZOU_SUZUYA_EN_2026-12-09.gif)
 
 ## Quick start
 
-Download the signed Android APK from [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) or the [GitCode project](https://gitcode.com/CyberPunk-2022/PaperButterfly). For iOS, [build from source](#build-from-source) and install the app on a device. The minimum versions are iOS 18 and Android 8.0 (API 26). The app interface currently uses Simplified Chinese. The steps below include the labels to look for.
+Download the signed Android APK from [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) or the [GitCode project](https://gitcode.com/CyberPunk-2022/PaperButterfly). For iOS, [build from source](#build-from-source) and install the app on a device. The minimum versions are iOS 18 and Android 8.0 (API 26). Switch between English and Simplified Chinese in **Settings → Language**.
 
 1. Open **Settings → Add provider** (**设置 → 添加服务商**). Choose a preset or enter a custom Base URL, then supply the API key issued by your provider.
 2. Tap **Test connection and fetch models** (**测试连接并获取模型**) and select a chat model. If your provider does not expose a model list, enter the model ID manually.

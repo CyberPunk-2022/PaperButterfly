@@ -257,19 +257,14 @@ final class ChatSessionController: ObservableObject {
         return ChatMediaAvailability(imageConfigured: image, videoConfigured: video)
     }
 
-    func capabilitySummary() async -> String {
+    func toolAvailability() async -> (search: Bool, image: Bool, video: Bool) {
         let media = await mediaAvailability()
         let nativeSearch = URL(string: provider.baseURLString).map {
             DeepSeekWebSearch.isAvailable(baseURL: $0, model: model.modelIdentifier)
         } ?? false
         let bocha = try? await container.credentialStore.apiKey(for: WebResearchOptions.bochaCredentialID)
         let search = nativeSearch || bocha?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        return """
-        网页读取 · 可用，发送链接即可
-        联网搜索 · \(search ? "已配置" : "可在多步查证中配置博查")
-        生图 · \(media.imageConfigured ? "已配置" : "待配置")
-        视频 · \(media.videoConfigured ? "已配置" : "待配置")
-        """
+        return (search, media.imageConfigured, media.videoConfigured)
     }
 
     func executeCreation(_ plan: ChatCreationPlan, messages: [MessageEntity], assistant: MessageEntity,

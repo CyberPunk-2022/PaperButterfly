@@ -12,6 +12,26 @@ public extension ChatResponseDetails {
             return page
         }
     }
+
+    /// Only promote provider citations or reply links corroborated by this turn's tools.
+    func citedSources(in reply: String) -> [ChatWebSource] {
+        var seen = Set<String>()
+        let readPages = activityTimeline.compactMap { activity -> ChatWebSource? in
+            guard activity.state == .completed, activity.kind == .fetchPage || activity.kind == .readPage else { return nil }
+            return activity.page
+        }
+        let recorded = (referenceSources + readPages).filter { seen.insert(sourceKey($0.url)).inserted }
+        let byURL = Dictionary(uniqueKeysWithValues: recorded.map { (sourceKey($0.url), $0) })
+        let explicit = WebPageReader.links(in: reply, limit: 64).compactMap { byURL[sourceKey($0)] }
+        seen.removeAll()
+        return (recorded.filter(\.cited) + explicit).filter { seen.insert(sourceKey($0.url)).inserted }
+    }
+
+    private func sourceKey(_ url: URL) -> String {
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        parts?.fragment = nil
+        return parts?.url?.absoluteString ?? url.absoluteString
+    }
 }
 
 public struct ChatWebTurn {

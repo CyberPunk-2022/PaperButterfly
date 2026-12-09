@@ -13,16 +13,16 @@
 - **自带 API**：可接 OpenAI 或 Anthropic 格式的服务，无需部署纸蝴蝶服务端。可用模型、内容规则和费用由接入的服务决定。
 
 <p align="center">
-  <img src="docs/reviews/evidence/OPENUI_SIDE_BY_SIDE_DEMO_2026-12-09.gif" width="704" alt="两段 iPhone 整屏实录，左侧展示咖啡销量，右侧展示黄金高低点彩色标签、月均价走势和来源">
+  <img src="docs/reviews/evidence/README_GOLD_AND_JUUZOU_ZH_2026-12-09.gif" width="704" alt="两段 iPhone 中文整屏实录，左侧是黄金价格走势图，右侧是铃屋什造角色资料卡">
 </p>
 
-两段都是 iPhone 整屏实录。左侧从示例销量生成趋势和横向排行。右侧由模型联网查询 2026 年 6–11 月黄金月均价，用彩色标签展示区间高点、低点和涨跌幅，随后绘制走势、列出各月价格及来源。价格单位为美元/金衡盎司。[世界银行 9 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-September-2026.pdf#page=2) · [12 月刊](https://thedocs.worldbank.org/en/doc/74e8be41ceb20fa0da750cda2f6b9e4e-0050012026/related/CMO-Pink-Sheet-December-2026.pdf#page=2)
+两段都是 iPhone 模拟器整屏实录。左侧联网查询黄金价格，依次呈现彩色标签、走势图、逐月价格和搜索来源。右侧生成铃屋什造的角色资料卡，并展示《东京喰种》动画官网的角色图。[动画官网角色页](https://www.marv.jp/special/tokyoghoul/first/chara_16.html)
 
-[单独观看咖啡销量](docs/reviews/evidence/OPENUI_COFFEE_FESTIVAL_DEMO_2026-12-09.gif) · [单独观看黄金走势](docs/reviews/evidence/OPENUI_GOLD_PRICE_DEMO_2026-12-09.gif)
+[单独观看黄金走势](docs/reviews/evidence/README_GOLD_TREND_ZH_2026-12-09.gif) · [单独观看铃屋什造资料卡](docs/reviews/evidence/README_JUUZOU_SUZUYA_2026-12-09.gif)
 
 ## 快速开始
 
-Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) 或 [GitCode 项目发行版](https://gitcode.com/CyberPunk-2022/PaperButterfly) 下载签名 APK。iOS 用户可以[从源码构建](#从源码构建)并安装到设备。iOS 需要 iOS 18 或更新版本，Android 需要 Android 8.0（API 26）或更新版本。
+Android 用户可以从 [GitHub Releases](https://github.com/CyberPunk-2022/PaperButterfly/releases) 或 [GitCode 项目发行版](https://gitcode.com/CyberPunk-2022/PaperButterfly) 下载签名 APK。iOS 用户可以[从源码构建](#从源码构建)并安装到设备。iOS 需要 iOS 18 或更新版本，Android 需要 Android 8.0（API 26）或更新版本。可在 **设置 → 语言** 切换简体中文和英语。
 
 1. 打开 **设置 → 添加服务商**，选一个预设或使用自定义 Base URL，填写服务商提供的 API Key。
 2. 点 **测试连接并获取模型**，从列表选择聊天模型。服务商未开放模型列表时，可以手动填入模型 ID。

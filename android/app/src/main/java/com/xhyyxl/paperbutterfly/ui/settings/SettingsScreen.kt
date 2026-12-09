@@ -220,6 +220,8 @@ internal fun SettingsScreen(
                     }
                 }
             }
+            SettingsDivider()
+            SettingsLink(appText("模型管理"), onClick = onOpenModels)
         }
         Column {
             SettingsGroup(appText("多步查证")) {
@@ -255,11 +257,6 @@ internal fun SettingsScreen(
                 }
             }
             SettingsNote(appText("优先使用模型的原生联网搜索。配置博查后，其他支持工具调用的模型也可以按需搜索。"))
-        }
-        SettingsGroup(appText("图片")) {
-            SettingsLink(appText("模型管理"), onClick = onOpenModels)
-            SettingsDivider()
-            SettingsNote(appText("为模型标记“支持图片”后，可在每个对话的右上角选择视觉辅助模型。"))
         }
         SettingsGroup(appText("创作模型")) {
             SettingsLink(appText("配置生图模型")) { onOpenMedia(CreatedMedia.Kind.IMAGE) }

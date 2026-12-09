@@ -8,6 +8,17 @@ val ChatResponseDetails.referenceSources: List<ChatWebSource>
     else activities.filter { it.state == ActivityState.COMPLETED && it.kind in setOf(ActivityKind.FETCH_PAGE, ActivityKind.READ_PAGE) }
         .mapNotNull { it.page }.distinctBy { it.url }
 
+/** Only promote provider citations or reply links corroborated by this turn's tools. */
+fun ChatResponseDetails.citedSources(reply: String): List<ChatWebSource> {
+    val readPages = activities.filter {
+        it.state == ActivityState.COMPLETED && (it.kind == ActivityKind.FETCH_PAGE || it.kind == ActivityKind.READ_PAGE)
+    }.mapNotNull { it.page }
+    val recorded = (referenceSources + readPages).distinctBy { it.url.substringBefore('#') }
+    val byUrl = recorded.associateBy { it.url.substringBefore('#') }
+    val explicit = WebPageReader.links(reply, limit = 64).mapNotNull { byUrl[it.toString()] }
+    return (recorded.filter { it.cited } + explicit).distinctBy { it.url.substringBefore('#') }
+}
+
 class ChatWebTurn(question: String, latestSources: () -> ChatResponseDetails? = { null }) {
     val allowsNetwork = allowsNetwork(question)
     val allowsSearch: Boolean

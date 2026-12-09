@@ -2,6 +2,71 @@ import XCTest
 
 final class ConversationSearchUITests: XCTestCase {
     @MainActor
+    func testUserMessageLongPressExposesCopyAndTextSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-conversation-reply-layout", "-application.language", "zh-Hans"]
+        app.launch()
+        let conversation = find("回复排版", in: app)
+        XCTAssertTrue(conversation.waitForExistence(timeout: 8))
+        conversation.tap()
+        let message = find("中午好", in: app)
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["选择文字"].exists)
+        message.press(forDuration: 0.8)
+        let select = app.buttons["选择文字"]
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["复制"].exists)
+        XCTAssertTrue(app.buttons["回溯到这里"].exists)
+        select.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textViews.firstMatch.value as? String, "中午好")
+        app.buttons["完成"].tap()
+        let options = app.buttons["附件和工具"]
+        XCTAssertTrue(options.isHittable)
+        options.tap()
+        XCTAssertTrue(app.buttons["拍照上传"].exists)
+        XCTAssertTrue(app.buttons["从相册选择图片"].exists)
+        app.buttons["工具"].tap()
+        XCTAssertTrue(app.staticTexts["网页读取"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testCardCitationAppearsBeforeReplyAndSearchCandidatesStayFolded() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-conversation-reply-layout", "-conversation-key-source",
+                               "-application.language", "zh-Hans", "-generativeUIEnabled", "YES"]
+        app.launch()
+        let conversation = find("回复排版", in: app)
+        XCTAssertTrue(conversation.waitForExistence(timeout: 8))
+        conversation.tap()
+        let source = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "官方日程表")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertLessThan(source.frame.minY, find("可以从这两件事开始。", in: app).frame.minY)
+        XCTAssertFalse(find("搜索候选", in: app).exists)
+        app.buttons["搜索详情"].tap()
+        XCTAssertTrue(find("1. 搜索候选", in: app).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testPlainReplyAlignsWithCardReplyInChatHistory() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-conversation-reply-layout", "-generativeUIEnabled", "YES"]
+        app.launch()
+
+        let conversation = find("回复排版", in: app)
+        XCTAssertTrue(conversation.waitForExistence(timeout: 5))
+        conversation.tap()
+        let plainReply = find("欢迎回来。今天想聊些什么？", in: app)
+        let cardLead = find("可以从这两件事开始。", in: app)
+        XCTAssertTrue(find("今日安排", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(plainReply.isHittable)
+        XCTAssertTrue(cardLead.isHittable)
+        XCTAssertEqual(plainReply.frame.minX, cardLead.frame.minX, accuracy: 1)
+        XCTAssertGreaterThan(find("中午好", in: app).frame.minX, plainReply.frame.minX)
+        addScreenshot(app, "Plain and card replies")
+    }
+
+    @MainActor
     func testSearchBarScrollsWithConversationAndRoleLists() {
         let app = XCUIApplication()
         app.launchArguments = ["-conversation-search-fixture", "-conversation-search-scroll"]
@@ -80,7 +145,7 @@ final class ConversationSearchUITests: XCTestCase {
         addScreenshot(app, "Search matches in a conversation")
 
         oldest.tap()
-        XCTAssertTrue(app.buttons["拍照上传"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["附件和工具"].waitForExistence(timeout: 5))
         XCTAssertTrue(oldest.isHittable)
         XCTAssertFalse(header.exists)
         app.navigationBars.buttons["BackButton"].tap()
@@ -90,7 +155,7 @@ final class ConversationSearchUITests: XCTestCase {
         XCTAssertEqual(app.textFields["chat.search"].value as? String, "Weekly")
 
         single.tap()
-        XCTAssertTrue(app.buttons["拍照上传"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["附件和工具"].waitForExistence(timeout: 5))
         XCTAssertTrue(find("下次 Weekly 带上笔记", in: app).isHittable)
         XCTAssertFalse(header.exists)
         app.navigationBars.buttons["BackButton"].tap()
@@ -120,7 +185,7 @@ final class ConversationSearchUITests: XCTestCase {
         XCTAssertFalse(find("周五 Weekly 确认发布安排", in: app).exists)
         addScreenshot(app, "Search matches in role history")
         older.tap()
-        XCTAssertTrue(app.buttons["拍照上传"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["附件和工具"].waitForExistence(timeout: 5))
         XCTAssertTrue(older.isHittable)
         XCTAssertFalse(find("对一下今天的 Weekly", in: app).exists)
     }
