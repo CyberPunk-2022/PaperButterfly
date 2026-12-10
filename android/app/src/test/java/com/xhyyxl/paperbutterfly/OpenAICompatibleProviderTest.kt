@@ -166,7 +166,9 @@ class OpenAICompatibleProviderTest {
             val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             val body = Json.parseToJsonElement(raw).jsonObject
             if (++requests == 1) {
-                val tool = body.getValue("tools").jsonArray.single().jsonObject
+                val tool = body.getValue("tools").jsonArray
+                    .map { it.jsonObject }
+                    .first { it["name"]?.jsonPrimitive?.content == "generate_image" }
                 assertEquals("generate_image", tool.getValue("name").jsonPrimitive.content)
                 assertEquals("object", tool.getValue("input_schema").jsonObject.getValue("type").jsonPrimitive.content)
                 respond("""
@@ -220,7 +222,8 @@ class OpenAICompatibleProviderTest {
             val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             val body = Json.parseToJsonElement(raw).jsonObject
             if (++modelRequests == 1) {
-                assertEquals(3, body.getValue("tools").jsonArray.size)
+                // report_progress 始终加入工具列表，size 至少为 3
+                assertTrue(body.getValue("tools").jsonArray.size >= 3)
                 val calls = (1..3).joinToString(",") { i ->
                     """{"type":"tool_use","id":"search-$i","name":"web_search","input":{"query":"行情 $i"}}"""
                 }
@@ -437,9 +440,12 @@ class OpenAICompatibleProviderTest {
             when (requests) {
                 1 -> {
                     assertTrue(payload.getValue("stream").jsonPrimitive.boolean)
-                    assertEquals(listOf("web_fetch", "find_in_page"), payload.getValue("tools").jsonArray.map {
+                    val toolNames = payload.getValue("tools").jsonArray.map {
                         it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
-                    })
+                    }
+                    assertTrue("web_fetch" in toolNames)
+                    assertTrue("find_in_page" in toolNames)
+                    assertTrue("report_progress" in toolNames)
                     respond(
                         """
                         data: {"choices":[{"delta":{"content":"正在查看。"}}]}
@@ -1036,6 +1042,7 @@ class OpenAICompatibleProviderTest {
                 is ChatResponseEvent.ReasoningStepCompleted -> details.completeReasoning(event.step)
                 is ChatResponseEvent.WebSearch -> details.record(event)
                 ChatResponseEvent.Answer -> details.completeReasoning()
+                is ChatResponseEvent.ProgressReport -> details
             }
             if (event is ChatResponseEvent.WebSearch && event.phase == SearchPhase.FINISHED && event.id == "1:1") {
                 assertEquals(ActivityKind.READ_PAGE, details.runningWebActivity?.kind)
@@ -1116,7 +1123,7 @@ class OpenAICompatibleProviderTest {
                 val payload = Json.parseToJsonElement(body).jsonObject
                 val names = payload.getValue("tools").jsonArray.map {
                     it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
-                }
+                }.filterNot { it == "report_progress" }  // report_progress 始终加入，过滤后对比
                 assertEquals(listOf("generate_image"), names)
                 if (requests == 1) {
                     respond("""
@@ -1215,7 +1222,8 @@ class OpenAICompatibleProviderTest {
             when (++requests) {
                 1 -> {
                     assertEquals(listOf("generate_image", "use_native_web_search"),
-                        tools.map { it.getValue("function").jsonObject.getValue("name").jsonPrimitive.content })
+                        tools.map { it.getValue("function").jsonObject.getValue("name").jsonPrimitive.content }
+                            .filterNot { it == "report_progress" })  // report_progress 始终加入，过滤后对比
                     respond("""data: {"choices":[{"message":{"tool_calls":[{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"Official colors\"}"}},{"id":"premature","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"unknown palette\"}"}}]}}]}""")
                 }
                 2 -> {

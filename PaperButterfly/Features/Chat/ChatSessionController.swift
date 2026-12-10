@@ -216,6 +216,19 @@ final class ChatSessionController: ObservableObject {
         observe(handle, for: assistant)
     }
 
+    /// 扫描当前对话里所有未完成的视频任务，自动开始查询。
+    /// App 进前台或对话打开时调用，不需要用户手动点击"查询视频结果"。
+    func resumePendingVideoTasks(in messages: [MessageEntity]) {
+        guard !isSending else { return }
+        guard let pending = messages.first(where: {
+            $0.role == .assistant &&
+            $0.status == .streaming &&
+            $0.responseDetails?.videoTask != nil &&
+            $0.executionMode == .direct
+        }) else { return }
+        resumeVideo(pending)
+    }
+
     private func runMediaTurn(_ assistant: MessageEntity, status: String = "正在准备创作…",
                               run: @MainActor () async throws -> Void) async {
         isSending = true
@@ -1006,6 +1019,18 @@ final class ChatSessionController: ObservableObject {
             assistantMessage.status = .completed
             statusText = nil
             saveResponseDetails(to: assistantMessage)
+        case let .progressReport(text):
+            // 模型调用 report_progress 工具——写入独立的进度消息，不打断当前 turn
+            let report = MessageEntity(
+                conversationID: conversation.id,
+                role: .assistant,
+                text: text,
+                status: .completed,
+                executionMode: .progressReport
+            )
+            modelContext.insert(report)
+            persistChanges()
+            return
         }
 
         persistChanges()
@@ -1079,7 +1104,8 @@ final class ChatSessionController: ObservableObject {
 
         requestMessages.append(
             contentsOf: history
-                .filter { $0.id != opening?.id && $0.status != .failed && $0.status != .cancelled }
+                .filter { $0.id != opening?.id && $0.status != .failed && $0.status != .cancelled
+                          && $0.executionMode != .progressReport }  // 进度消息不加入模型上下文
                 .compactMap { message in
                     let content = makeMessageContent(for: message)
                     guard !content.isEmpty else {

@@ -149,5 +149,8 @@ data class MessageEntity(
         const val STATUS_COMPLETED = "completed"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
+
+        /** 模型调用 report_progress 工具写入的进度消息，不加入历史上下文 */
+        const val EXECUTION_MODE_PROGRESS_REPORT = "progressReport"
     }
 }

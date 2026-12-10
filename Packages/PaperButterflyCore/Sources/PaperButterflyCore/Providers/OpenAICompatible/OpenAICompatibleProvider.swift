@@ -205,6 +205,10 @@ public struct OpenAICompatibleProvider: LLMProvider {
                                    ["query": AppLocalization.text("需要核实的问题")]))
         }
         guard !tools.isEmpty else { return result }
+        // report_progress 在工具循环里始终可用，不受其他工具配置影响
+        tools.append(.function("report_progress",
+                               AppLocalization.text("向用户发送一条进度消息然后继续执行任务，用于多步骤任务中告知用户当前阶段和下一步计划。任务完成后直接回复，不要调用此工具。"),
+                               ["message": AppLocalization.text("发给用户的进度说明，可含 Markdown，不超过 200 字。")]))
 
         var functionRequest = request
         functionRequest.webSearchEnabled = false
@@ -305,6 +309,15 @@ public struct OpenAICompatibleProvider: LLMProvider {
                             let value = try JSONEncoder().encode(["status": "not_generated", "message": message])
                             output = String(decoding: value, as: UTF8.self)
                         }
+                    } else if call.function.name == "report_progress" {
+                        // 解析 message 字段，发出 progressReport 事件，不占用工具调用预算
+                        let messageText = (try? JSONDecoder().decode([String: String].self, from: Data(call.function.arguments.utf8)))?["message"]?
+                            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        if !messageText.isEmpty {
+                            continuation.yield(.progressReport(messageText))
+                        }
+                        output = #"{"status":"delivered"}"#
+                        remaining += 1  // 进度汇报不消耗工具步骤预算
                     } else if !offersNativeSearch || call.function.name == WebResearchSession.imageSearchToolName,
                               let response = try await session?.execute(name: call.function.name, arguments: call.function.arguments, emit: {
                         continuation.yield(.researchActivity($0))

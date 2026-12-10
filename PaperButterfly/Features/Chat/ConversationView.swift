@@ -7,6 +7,7 @@ import PaperButterflyCore
 
 struct ConversationView: View {
     @Environment(\.openChatSettings) private var openChatSettings
+    @Environment(\.scenePhase) private var scenePhase
     let conversation: ConversationEntity
     let character: CharacterProfileEntity?
     let availableModels: [ModelProfileEntity]
@@ -138,6 +139,12 @@ struct ConversationView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        // 对话打开时自动恢复未完成的视频查询任务
+        .onAppear { controller.resumePendingVideoTasks(in: messages) }
+        // App 回到前台时重新触发（视频可能已在后台生成完成）
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { controller.resumePendingVideoTasks(in: messages) }
+        }
         .toolbar {
             if character == nil {
                 ToolbarItem(placement: .topBarLeading) {

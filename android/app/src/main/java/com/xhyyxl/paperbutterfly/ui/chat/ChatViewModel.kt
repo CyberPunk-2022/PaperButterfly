@@ -405,6 +405,19 @@ class ChatViewModel internal constructor(
         }
     }
 
+    /** 扫描当前对话里所有未完成的视频任务，自动开始查询。
+     *  App 进前台或对话打开时调用，不需要用户手动点击"查询视频结果"。 */
+    fun resumePendingVideoTasks(messages: List<MessageEntity>) {
+        if (_isSending.value) return
+        val pending = messages.firstOrNull {
+            it.role == MessageEntity.ROLE_ASSISTANT &&
+            it.status == MessageEntity.STATUS_STREAMING &&
+            it.responseDetailsJson.asChatResponseDetails()?.videoTask != null &&
+            (it.executionMode == null || it.executionMode == DirectTurnExecutor.MODE)
+        } ?: return
+        resumeVideo(pending)
+    }
+
     suspend fun rewriteCharacterReply(messageId: String, text: String) {
         check(!_isSending.value) { "正在生成中，请先停止再改写回复。" }
         conversationRepository.rewriteCharacterReply(conversationId, messageId, text)

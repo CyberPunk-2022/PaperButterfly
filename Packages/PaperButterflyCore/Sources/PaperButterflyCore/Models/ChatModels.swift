@@ -128,6 +128,8 @@ public enum ChatStreamEvent: Sendable, Equatable {
     case discardDraft
     case textDelta(String)
     case completed(usage: TokenUsage?, stoppedNormally: Bool = false)
+    /// 模型调用 `report_progress` 工具时发出。客户端写入一条进度消息后继续循环。
+    case progressReport(String)
 }
 
 public struct TokenUsage: Sendable, Equatable {

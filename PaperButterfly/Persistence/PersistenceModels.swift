@@ -432,6 +432,8 @@ final class MessageEntity {
 
 enum TurnExecutionMode: String {
     case direct
+    /// 模型调用 report_progress 工具写入的进度消息，不加入历史上下文
+    case progressReport
 }
 
 enum MessageStatus: String, Codable {

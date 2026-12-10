@@ -96,6 +96,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -370,6 +371,24 @@ fun ChatScreen(
                     if (followsLatest && !listState.isScrollInProgress) listState.scrollToItem(messages.size)
                 }
         }
+    }
+
+    // ─── 视频自动轮询 ───
+    // 对话打开时自动恢复未完成的视频查询任务
+    LaunchedEffect(conversationId) {
+        viewModel.resumePendingVideoTasks(messages)
+    }
+    // App 回到前台时重新触发（视频可能已在后台生成完成）
+    val latestMessagesForVideo by rememberUpdatedState(messages)
+    val activityForVideoPolling = LocalContext.current as? androidx.activity.ComponentActivity
+    DisposableEffect(conversationId) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.resumePendingVideoTasks(latestMessagesForVideo)
+            }
+        }
+        activityForVideoPolling?.lifecycle?.addObserver(observer)
+        onDispose { activityForVideoPolling?.lifecycle?.removeObserver(observer) }
     }
 
     // ─── 图片选取（相册 & 相机） ───

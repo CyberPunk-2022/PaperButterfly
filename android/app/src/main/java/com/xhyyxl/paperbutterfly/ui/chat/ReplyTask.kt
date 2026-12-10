@@ -151,7 +151,8 @@ internal class ReplyTask(
             val visionProvider = visionModel?.let { vm -> state.availableProviders.firstOrNull { it.id == vm.providerId } }
 
             val processedHistory = imageUnderstandingPipeline.prepareMessages(
-                messages = rawHistory,
+                // 进度消息不加入模型上下文
+                messages = rawHistory.filterNot { it.executionMode == MessageEntity.EXECUTION_MODE_PROGRESS_REPORT },
                 mainModel = mainModel,
                 visionModel = visionModel,
                 visionProvider = visionProvider,
@@ -275,6 +276,7 @@ internal class ReplyTask(
                 if (evidence != null && it.id == userMessage.id) it.copy(text = it.text + "\n\n" + evidence) else it
             }
             var toolLoopStopped = false
+            val pendingProgressReports = mutableListOf<String>()
             val request = ChatRequest(
                 provider = mainProvider,
                 model = mainModel,
@@ -296,7 +298,7 @@ internal class ReplyTask(
                 ),
                 onEvent = { event ->
                     if (event == ChatResponseEvent.ToolLoopStopped) toolLoopStopped = true
-                    handleResponseEvent(event)
+                    handleResponseEvent(event, onProgressReport = { text -> pendingProgressReports.add(text) })
                 },
                 webResearch = research,
                 creationTools = creationTools
@@ -313,6 +315,20 @@ internal class ReplyTask(
                 ""
             }
             currentCoroutineContext().ensureActive()
+
+            // 把本轮收集到的进度消息批量写入库，保证在正式回复前呈现
+            for (reportText in pendingProgressReports) {
+                val conversationId = state.conversation?.id ?: break
+                messageRepository.insertMessage(
+                    com.xhyyxl.paperbutterfly.data.entity.MessageEntity(
+                        conversationId = conversationId,
+                        role = MessageEntity.ROLE_ASSISTANT,
+                        text = reportText,
+                        status = MessageEntity.STATUS_COMPLETED,
+                        executionMode = MessageEntity.EXECUTION_MODE_PROGRESS_REPORT
+                    )
+                )
+            }
 
             val recoveredImages = progress.response.value?.details?.webImages.orEmpty()
             if (imagesOnly && imageLookup != null && recoveredImages.isNotEmpty()) {
@@ -574,7 +590,7 @@ internal class ReplyTask(
     private suspend fun runCreativeAgent(instructions: String, input: String): String =
         requestText(instructions, input, maximumOutputTokens = 2_048)
 
-    private fun handleResponseEvent(event: ChatResponseEvent) {
+    private fun handleResponseEvent(event: ChatResponseEvent, onProgressReport: (String) -> Unit = {}) {
         when (event) {
             is ChatResponseEvent.Status -> progress.status.value = event.text
             is ChatResponseEvent.ResearchActivity -> {
@@ -595,6 +611,7 @@ internal class ReplyTask(
                 }
             }
             ChatResponseEvent.Answer -> progress.status.value = "正在回答…"
+            is ChatResponseEvent.ProgressReport -> onProgressReport(event.text)
         }
     }
 

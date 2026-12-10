@@ -319,13 +319,17 @@ class OpenAICompatibleProvider(
             request.onEvent(ChatResponseEvent.ResearchActivity(it))
         } else null
         val result = ResearchResult(omittedMessages = previouslyOmitted, searchEvidence = searchEvidence)
-        val tools = buildList {
+        val baseTools = buildList {
             addAll(session?.tools.orEmpty().filter { !offersNativeSearch || it.function?.name == WebResearchSession.IMAGE_SEARCH_TOOL })
             addAll(creationDefinitions)
             if (offersNativeSearch) add(WebResearchTool.function("use_native_web_search",
                 appText("用 DeepSeek 查询公开资料。需要依据资料创作时，先查证，再按返回的证据调用创作工具。"), mapOf("query" to appText("需要核实的问题"))))
         }
-        if (tools.isEmpty()) return result
+        if (baseTools.isEmpty()) return result
+        // report_progress 只在已有其他工具时才加入，避免把普通请求拉进工具循环
+        val tools = baseTools + listOf(WebResearchTool.function("report_progress",
+            appText("向用户发送一条进度消息然后继续执行任务，用于多步骤任务中告知用户当前阶段和下一步计划。任务完成后直接回复，不要调用此工具。"),
+            mapOf("message" to appText("发给用户的进度说明，可含 Markdown，不超过 200 字。"))))
         val functionRequest = request.copy(webSearchEnabled = false, webResearch = request.webResearch.takeUnless { offersNativeSearch })
 
         val messages = mutableListOf<OpenAIMessage>()
@@ -410,6 +414,16 @@ class OpenAICompatibleProvider(
                                 request.onEvent(ChatResponseEvent.ResearchActivity(it))
                             } ?: """{"error":"原生搜索不可用，未取得可核实的资料。"}"""
                         }
+                    } else if (call.function.name == "report_progress") {
+                        // 解析 message 字段，发出 ProgressReport 事件，不占用工具调用预算
+                        val messageText = runCatching {
+                            json.parseToJsonElement(call.function.arguments).jsonObject.string("message")?.trim()
+                        }.getOrNull().orEmpty()
+                        if (messageText.isNotEmpty()) {
+                            request.onEvent(ChatResponseEvent.ProgressReport(messageText))
+                        }
+                        remaining++ // 进度汇报不消耗工具步骤预算
+                        """{"status":"delivered"}"""
                     } else if (tool != null && creation != null) {
                         when (val result = creation.execute(tool, call.function.arguments)) {
                             ChatCreationTools.Result.Generated -> {
