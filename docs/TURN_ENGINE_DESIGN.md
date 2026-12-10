@@ -222,11 +222,31 @@ let remaining = fallbackCreation?.steps.filter {
 
 两端的 `TurnExecutionRecord` 字段名和枚举值保持对齐，以便日后共享测试样例。
 
+## 意图路由改造（已完成，2026-12-10）
+
+原有的 `ChatTurnPlanner` 以 300 行正则做前置意图识别，问题在于无法处理组合意图（如"搜几张剧照再生一幅油画"——正则只识别"搜图"，`imagesOnly` 快捷路径直接结束 turn，生图请求永远到不了模型）。
+
+**已实施的改动**：
+
+- `ChatTurnPlanner.plan()` 删除 `creationSteps`/`allowsModelCreation`/`isImageCommand`/`isVideoCommand` 等正则判断，永远返回 `.reply` 或 `.mediaAvailability`
+- `ReplyTask` 删除 `imagesOnly` 快捷路径和 `fallbackCreation` 兜底步骤
+- `creationTools.allowExecution` 永远为 `true`，模型自己决定何时调用工具
+- `cardPrompt` 不再依赖 `fallbackCreation` 条件
+
+**保留的解析**：
+- `ImageSelection.resolve`：按"第六张"/"上一张"解析 `GalleryManifest` 中的素材 ID，不是意图猜测
+- `ChatWebTurn`：联网开关解析，不是意图猜测
+- `ChatTurnPlanner.planTool`：供模型工具调用时使用，根据工具类型和上下文构建 `ChatCreationPlan`
+
+**修复效果**：用户发"帮我调研'断背山'，搜几张剧照，再生一幅油画风格的图片"，模型现在可以完整执行：先 `search_images`，再 `generate_image`，不再被 `imagesOnly` 路径截断。
+
 ---
 
-## 重构顺序
+## 重构顺序（已完成）
 
-每步独立可验收，前序步骤不影响后续步骤的开始。
+四步均已在 `feature/turn-engine` 分支实施，Android 单测全部通过，iOS App target 编译通过。
+
+以下为原始验收条件记录，作为后续回归参考：
 
 ### 步骤一：TurnExecutionRecord 外显化
 
@@ -283,7 +303,7 @@ turn 开始前检查 record，从 phase 和 steps 决定恢复起点。
 
 ## 不在本提案范围内的改动
 
-- **ChatTurnPlanner**：随意图路由改为模型驱动后废弃，正则代码在步骤二完成后删除。保留 `ImageSelection.resolve`（从 `GalleryManifest` 按序号或"第六张"解析素材 ID）和 `ChatWebTurn`（联网开关解析），这两者不是意图猜测，而是对用户明确指令的解析，双端均保留。
+- **ChatTurnPlanner 正则意图识别**：已废弃并删除（见"意图路由改造"节）。保留 `ImageSelection.resolve` 和 `ChatWebTurn`，这两者不是意图猜测。
 - **Provider 层 tool loop 和 ToolLoopDetector**：逻辑正确，不改动。
 - **ChatTurnContext / TurnContextBuilder**：作为独立工作项，参考 [MOBILE_AGENT_DESIGN.md](MOBILE_AGENT_DESIGN.md#代码职责) 的"优先整理上下文"条目推进，与本提案步骤可并行。
 - **Multi-agent 树**：单 agent 单对话，不引入子 agent 分叉机制。
