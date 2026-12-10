@@ -153,7 +153,7 @@ fun groupIntoTurns(events: List<TurnEvent>): List<TurnView> {
 
 // ── ChatResponseDetails.rebuild ───────────────────────────────────────
 
-fun ChatResponseDetails.Companion.rebuild(agentEvents: List<TurnEvent>): ChatResponseDetails {
+fun rebuildChatResponseDetails(agentEvents: List<TurnEvent>): ChatResponseDetails {
     var details = ChatResponseDetails()
     for (event in agentEvents) {
         when (val payload = event.payload) {
