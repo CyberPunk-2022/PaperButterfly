@@ -143,6 +143,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xhyyxl.paperbutterfly.PaperButterflyApplication
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
+import com.xhyyxl.paperbutterfly.domain.TurnView
+import com.xhyyxl.paperbutterfly.domain.TurnEventPayload
+import com.xhyyxl.paperbutterfly.domain.TurnMessageStatus
+import com.xhyyxl.paperbutterfly.domain.AgentMessagePayload
+import com.xhyyxl.paperbutterfly.domain.rebuildChatResponseDetails
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.domain.ActivityKind
 import com.xhyyxl.paperbutterfly.domain.CreatedMedia
@@ -193,6 +198,14 @@ data class ChatToolAvailability(val search: Boolean, val image: Boolean, val vid
  * 聊天页
  * 对应 iOS 端的 ConversationView：消息列表 + 图片附件 + 输入发送 + 模型选择
  */
+/** Minimal assistant message info extracted from TurnView, for ChatScreen state tracking. */
+private data class AgentMessageInfo(
+    val id: String,
+    val text: String,
+    val status: TurnMessageStatus,
+    val details: ChatResponseDetails
+)
+
 @Composable
 fun ChatScreen(
     conversationId: String,
@@ -211,8 +224,8 @@ fun ChatScreen(
     val character = uiState.character
     val allowsCardMarkup = !isCharacterRoute && uiState.conversation?.allowsGenerativeUI != false
     // Keep the lazy item content and its presentation state on the same message snapshot.
-    val loadedMessages by viewModel.messages.collectAsState()
-    val messages = loadedMessages.orEmpty()
+    val loadedTurns by viewModel.turns.collectAsState()
+    val turns = loadedTurns.orEmpty()
     val isSending by viewModel.isSending.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
@@ -224,11 +237,13 @@ fun ChatScreen(
     var showingTools by remember { mutableStateOf(false) }
     var isRenaming by rememberSaveable { mutableStateOf(false) }
     var isEditingCharacter by rememberSaveable { mutableStateOf(false) }
-    var replyToRewrite by remember { mutableStateOf<MessageEntity?>(null) }
+    var replyToRewrite by remember { mutableStateOf<String?>(null) } // agent event id
     val listState = rememberLazyListState()
     val focusManager = LocalFocusManager.current
 
-    val lastMessage = messages.lastOrNull()
+    val lastTurn = turns.lastOrNull()
+    val lastFinalAnswer = lastTurn?.finalAnswer
+    val lastAgentPayload = (lastFinalAnswer?.payload as? TurnEventPayload.AgentMessage)?.payload
     var targetConsumed by rememberSaveable(initialScrollToMessageId) { mutableStateOf(false) }
     val pendingSearchTarget = initialScrollToMessageId?.takeUnless { targetConsumed }
     val beforeSearchPosition = LocalBeforeSearchPosition.current
@@ -240,13 +255,17 @@ fun ChatScreen(
     var revealedSources by remember(lastSentAssistantId) { mutableIntStateOf(0) }
     var sourcesSettled by remember(lastSentAssistantId) { mutableStateOf(false) }
     var presentationSkipped by remember(lastSentAssistantId) { mutableStateOf(false) }
-    val currentAssistant = lastMessage?.takeIf {
-        it.id == lastSentAssistantId && it.id != replyOnEntry &&
-            (it.status == MessageEntity.STATUS_STREAMING || it.status == MessageEntity.STATUS_COMPLETED)
+    val currentAssistant: AgentMessageInfo? = lastFinalAnswer?.let { fa ->
+        val p = lastAgentPayload ?: return@let null
+        if (fa.id.toString() == lastSentAssistantId && fa.id.toString() != replyOnEntry &&
+            (p.status == TurnMessageStatus.streaming || p.status == TurnMessageStatus.completed))
+            AgentMessageInfo(id = fa.id.toString(), text = p.text, status = p.status,
+                             details = rebuildChatResponseDetails(lastTurn?.agentEvents.orEmpty()))
+        else null
     }
     val activeBlocks = remember(currentAssistant?.text, currentAssistant?.status, allowsCardMarkup) {
         currentAssistant?.let {
-            MarkdownBlockParser.parse(it.text, allowsCardMarkup, it.status == MessageEntity.STATUS_STREAMING)
+            MarkdownBlockParser.parse(it.text, allowsCardMarkup, it.status == TurnMessageStatus.streaming)
         }
     }
     fun trailingProse(card: Pair<Int, String>): MarkdownBlockParser.CardProse? {
@@ -254,7 +273,7 @@ fun ChatScreen(
         val block = activeBlocks?.getOrNull(card.first) as? MarkdownBlock.OpenUI ?: return null
         if (block.program != card.second) return null
         return MarkdownBlockParser.proseAfterCard(
-            assistant.text, block, assistant.status == MessageEntity.STATUS_STREAMING,
+            assistant.text, block, assistant.status == TurnMessageStatus.streaming,
         )
     }
     val replaySource = remember(replayAfter, currentAssistant?.text, currentAssistant?.status) {
@@ -279,10 +298,10 @@ fun ChatScreen(
         ?.firstNotNullOfOrNull { (index, block) ->
             (block as? MarkdownBlock.OpenUI)?.let { index to it.program }?.takeUnless { it in presentedCards }
         } else null
-    val animateSourcePreview = !presentationSkipped && currentAssistant?.status == MessageEntity.STATUS_COMPLETED &&
+    val animateSourcePreview = !presentationSkipped && currentAssistant?.status == TurnMessageStatus.completed &&
         ValueAnimator.areAnimatorsEnabled()
-    val sourceDetails = remember(currentAssistant?.responseDetailsJson) {
-        currentAssistant?.responseDetailsJson.asChatResponseDetails()
+    val sourceDetails = remember(currentAssistant?.id, currentAssistant?.details) {
+        currentAssistant?.details
     }
     val primarySourceCount = remember(sourceDetails, currentAssistant?.text) {
         sourceDetails?.citedSources(currentAssistant?.text.orEmpty())?.size ?: 0
@@ -290,9 +309,10 @@ fun ChatScreen(
     val sourcePreviewCount = if (animateSourcePreview && !isSending && pendingCard == null && !playingReplay) {
         minOf(WEB_SOURCE_PREVIEW_LIMIT, primarySourceCount)
     } else 0
-    val awaitingFinalMessage = lastMessage != null && lastMessage.id == lastSentAssistantId &&
-        lastMessage.id != replyOnEntry &&
-        (lastMessage.status == MessageEntity.STATUS_PENDING || lastMessage.status == MessageEntity.STATUS_STREAMING)
+    val awaitingFinalMessage = lastFinalAnswer != null &&
+        lastFinalAnswer.id.toString() == lastSentAssistantId &&
+        lastFinalAnswer.id.toString() != replyOnEntry &&
+        (lastAgentPayload?.status == TurnMessageStatus.pending || lastAgentPayload?.status == TurnMessageStatus.streaming)
     val isPresenting = !presentationSkipped &&
         (awaitingFinalMessage || pendingCard != null || playingReplay || (sourcePreviewCount > 0 && !sourcesSettled))
     val composerBusy = isSending || isPresenting
@@ -325,15 +345,18 @@ fun ChatScreen(
     LaunchedEffect(lastSentAssistantId) {
         if (lastSentAssistantId != null && pendingSearchTarget == null) followsLatest = true
     }
-    LaunchedEffect(pendingSearchTarget, loadedMessages, uiState.conversation?.id, uiState.isConfigurationMissing) {
+    LaunchedEffect(pendingSearchTarget, loadedTurns, uiState.conversation?.id, uiState.isConfigurationMissing) {
         val target = pendingSearchTarget ?: return@LaunchedEffect
         if (uiState.isConfigurationMissing) {
             targetConsumed = true
             return@LaunchedEffect
         }
-        val snapshot = loadedMessages ?: return@LaunchedEffect
-        if (uiState.conversation == null) return@LaunchedEffect
-        val index = snapshot.indexOfFirst { it.id == target }
+        if (loadedTurns == null || uiState.conversation == null) return@LaunchedEffect
+        // Find turn index by user event id or agent event id
+        val index = turns.indexOfFirst { turn ->
+            turn.userEvent.id.toString() == target ||
+            turn.agentEvents.any { it.id.toString() == target }
+        }
         if (index >= 0) {
             beforeSearchPosition(target)
             snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
@@ -362,31 +385,29 @@ fun ChatScreen(
     LaunchedEffect(currentAssistant?.id, pendingCard) {
         if (pendingSearchTarget == null && pendingCard != null && currentAssistant != null && followsLatest &&
             !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.none { it.key == currentAssistant.id }) {
-            listState.scrollToItem(messages.lastIndex)
+            listState.scrollToItem(turns.lastIndex)
         }
     }
-    LaunchedEffect(lastMessage?.id, messages.size, uiState.isConfigurationMissing, pendingCard, pendingSearchTarget) {
-        if (pendingSearchTarget == null && lastMessage != null && !uiState.isConfigurationMissing && pendingCard == null) {
-            snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == lastMessage.id }?.size }
+    LaunchedEffect(lastFinalAnswer?.id, turns.size, uiState.isConfigurationMissing, pendingCard, pendingSearchTarget) {
+        if (pendingSearchTarget == null && lastFinalAnswer != null && !uiState.isConfigurationMissing && pendingCard == null) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == turns.lastIndex }?.size }
                 .collect {
-                    if (followsLatest && !listState.isScrollInProgress) listState.scrollToItem(messages.size)
+                    if (followsLatest && !listState.isScrollInProgress) listState.scrollToItem(turns.size)
                 }
         }
     }
 
     // ─── 视频自动轮询 ───
-    // 对话打开时：分类中断消息 + 自动恢复视频查询
     LaunchedEffect(conversationId) {
-        viewModel.classifyInterruptedMessages(messages)
-        viewModel.resumePendingVideoTasks(messages)
+        viewModel.classifyInterruptedTurns(turns)
+        viewModel.resumePendingVideoTasks(turns)
     }
-    // App 回到前台时重新触发（视频可能已在后台生成完成）
-    val latestMessagesForVideo by rememberUpdatedState(messages)
+    val latestTurnsForVideo by rememberUpdatedState(turns)
     val activityForVideoPolling = LocalContext.current as? androidx.activity.ComponentActivity
     DisposableEffect(conversationId) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                viewModel.resumePendingVideoTasks(latestMessagesForVideo)
+                viewModel.resumePendingVideoTasks(latestTurnsForVideo)
             }
         }
         activityForVideoPolling?.lifecycle?.addObserver(observer)
@@ -522,7 +543,7 @@ fun ChatScreen(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (messages.isEmpty()) {
+                        if (turns.isEmpty()) {
                             item {
                                 ChatEmptyState(
                                     icon = ChatBubblesOutline,
@@ -534,22 +555,31 @@ fun ChatScreen(
                             }
                         }
 
-                        items(items = messages, key = { it.id }) { message ->
-                            MessageBubble(
-                                message = message,
+                        items(items = turns, key = { it.userEvent.id.toString() }) { turnView ->
+                            TurnBubbleGroup(
+                                turnView = turnView,
                                 character = character,
                                 allowsCardMarkup = allowsCardMarkup,
-                                liveDetails = liveResponse?.takeIf { it.messageId == message.id }?.details,
-                                liveStatus = statusMessage.takeIf { liveResponse?.messageId == message.id },
-                                preparedBlocks = if (message.id == currentAssistant?.id) activeDisplayBlocks else null,
-                                batchLiveProse = message.id == currentAssistant?.id && !presentationSkipped &&
-                                    allowsCardMarkup && OpenUIRuntime.enabled(application) && ValueAnimator.areAnimatorsEnabled(),
-                                pendingCard = pendingCard.takeIf { message.id == currentAssistant?.id },
-                                isRevealingText = playingReplay && message.id == currentAssistant?.id,
-                                visibleSourceCount = revealedSources.takeIf { animateSourcePreview && message.id == currentAssistant?.id },
-                                followPendingCard = followsLatest && !dragged,
+                                liveDetails = liveResponse?.takeIf {
+                                    turnView.agentEvents.any { e -> e.id.toString() == it.messageId }
+                                }?.details,
+                                liveStatus = liveResponse?.takeIf {
+                                    turnView.agentEvents.any { e -> e.id.toString() == it.messageId }
+                                }?.let { statusMessage },
+                                currentAssistantId = currentAssistant?.id,
+                                activeDisplayBlocks = activeDisplayBlocks,
+                                presentationSkipped = presentationSkipped,
+                                pendingCard = pendingCard,
+                                playingReplay = playingReplay,
+                                revealedSources = revealedSources,
+                                animateSourcePreview = animateSourcePreview,
+                                followsLatest = followsLatest,
+                                dragged = dragged,
+                                presentedCards = presentedCards,
                                 onCardPresented = { card ->
-                                    if (!presentationSkipped && message.id == currentAssistant?.id && card !in presentedCards) {
+                                    val assistantId = currentAssistant?.id
+                                    val isCurrentTurn = turnView.agentEvents.any { it.id.toString() == assistantId }
+                                    if (!presentationSkipped && isCurrentTurn && card !in presentedCards) {
                                         val prose = trailingProse(card)
                                         if (ValueAnimator.areAnimatorsEnabled() && prose != null && (prose.text.isNotEmpty() || prose.waiting)) {
                                             proseVisible = 0
@@ -560,20 +590,19 @@ fun ChatScreen(
                                 },
                                 canRewind = !composerBusy,
                                 onCardSend = if (composerBusy || !allowsCardMarkup) null else viewModel::sendCardMessage,
-                                onRewind = { viewModel.rewindToMessage(message, messages) },
-                                onRewrite = { replyToRewrite = message },
-                                onResumeVideo = { viewModel.resumeVideo(message) },
-                                onRetryInterrupted = { viewModel.retryInterrupted(message, messages) }
+                                onRewind = { viewModel.rewindToTurn(turnView, turns) },
+                                onRewrite = { agentEventId -> replyToRewrite = agentEventId },
+                                onResumeVideo = { entity -> viewModel.resumeVideo(entity, turns) },
+                                onRetryInterrupted = { entity -> viewModel.retryInterrupted(entity, turns) }
                             )
                         }
-                        if (messages.isNotEmpty()) {
-                            // An end item lets the list scroll to the bottom of replies taller than the viewport.
+                        if (turns.isNotEmpty()) {
                             item(key = "end") { Spacer(Modifier.size(0.dp)) }
                         }
                     }
                 }
 
-                statusMessage?.takeIf { messages.none { it.id == liveResponse?.messageId } }?.let { status ->
+                statusMessage?.takeIf { liveResponse == null || turns.none { turn -> turn.agentEvents.any { it.id.toString() == liveResponse?.messageId } } }?.let { status ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -644,11 +673,17 @@ fun ChatScreen(
         )
     }
 
-    replyToRewrite?.let { message ->
+    replyToRewrite?.let { agentEventId ->
+        // 找到原始文字用于编辑初始值
+        val originalText = turns.flatMap { it.agentEvents }
+            .firstOrNull { it.id.toString() == agentEventId }
+            ?.let { event ->
+                (event.payload as? TurnEventPayload.AgentMessage)?.payload?.text
+            } ?: ""
         CharacterReplyDialog(
-            initialText = message.text,
+            initialText = originalText,
             onDismiss = { replyToRewrite = null },
-            onSave = { viewModel.rewriteCharacterReply(message.id, it) }
+            onSave = { viewModel.rewriteCharacterReply(agentEventId, it) }
         )
     }
 
@@ -772,6 +807,140 @@ private fun ChatNavigationBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TurnBubbleGroup(
+    turnView: TurnView,
+    character: CharacterProfileEntity?,
+    allowsCardMarkup: Boolean,
+    liveDetails: ChatResponseDetails?,
+    liveStatus: String?,
+    currentAssistantId: String?,
+    activeDisplayBlocks: List<MarkdownBlock>?,
+    presentationSkipped: Boolean,
+    pendingCard: Pair<Int, String>?,
+    playingReplay: Boolean,
+    revealedSources: Int,
+    animateSourcePreview: Boolean,
+    followsLatest: Boolean,
+    dragged: Boolean,
+    presentedCards: Set<Pair<Int, String>>,
+    onCardPresented: (Pair<Int, String>) -> Unit,
+    canRewind: Boolean,
+    onCardSend: ((String) -> Unit)?,
+    onRewind: () -> Unit,
+    onRewrite: (String) -> Unit,
+    onResumeVideo: (com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) -> Unit,
+    onRetryInterrupted: (com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) -> Unit
+) {
+    val context = LocalContext.current
+    val application = context.applicationContext as com.xhyyxl.paperbutterfly.PaperButterflyApplication
+
+    // ── 用户气泡 ──────────────────────────────────────────────────────
+    val userPayload = (turnView.userEvent.payload as? TurnEventPayload.UserMessage)?.payload
+    if (userPayload != null) {
+        val userMsg = turnView.userEvent.toMessageEntity()
+        if (userMsg != null) {
+            MessageBubble(
+                message = userMsg,
+                character = character,
+                allowsCardMarkup = false,
+                liveDetails = null,
+                liveStatus = null,
+                preparedBlocks = null,
+                batchLiveProse = false,
+                pendingCard = null,
+                isRevealingText = false,
+                visibleSourceCount = null,
+                followPendingCard = false,
+                onCardPresented = {},
+                canRewind = canRewind,
+                onCardSend = null,
+                onRewind = onRewind,
+                onRewrite = {},
+                onResumeVideo = {},
+                onRetryInterrupted = {}
+            )
+        }
+    }
+
+    // ── 进度消息（report_progress commentary）────────────────────────
+    for (event in turnView.progressMessages) {
+        val p = (event.payload as? TurnEventPayload.AgentMessage)?.payload ?: continue
+        val progressMsg = event.toMessageEntity() ?: continue
+        MessageBubble(
+            message = progressMsg,
+            character = character,
+            allowsCardMarkup = false,
+            liveDetails = null,
+            liveStatus = null,
+            preparedBlocks = null,
+            batchLiveProse = false,
+            pendingCard = null,
+            isRevealingText = false,
+            visibleSourceCount = null,
+            followPendingCard = false,
+            onCardPresented = {},
+            canRewind = false,
+            onCardSend = null,
+            onRewind = {},
+            onRewrite = {},
+            onResumeVideo = {},
+            onRetryInterrupted = {}
+        )
+    }
+
+    // ── 助手正式回复 ──────────────────────────────────────────────────
+    val finalAnswer = turnView.finalAnswer
+    if (finalAnswer != null) {
+        val agentMsg = finalAnswer.toMessageEntity() ?: return
+        val isCurrentTurn = finalAnswer.id.toString() == currentAssistantId
+
+        // 注入 liveDetails 到 responseDetailsJson
+        val enrichedMsg = if (isCurrentTurn && liveDetails != null) {
+            val detailsJson = kotlinx.serialization.json.Json.encodeToString(
+                ChatResponseDetails.serializer(), liveDetails)
+            agentMsg.copy(responseDetailsJson = detailsJson)
+        } else agentMsg
+
+        MessageBubble(
+            message = enrichedMsg,
+            character = character,
+            allowsCardMarkup = allowsCardMarkup,
+            liveDetails = if (isCurrentTurn) liveDetails else null,
+            liveStatus = if (isCurrentTurn) liveStatus else null,
+            preparedBlocks = if (isCurrentTurn) activeDisplayBlocks else null,
+            batchLiveProse = isCurrentTurn && !presentationSkipped &&
+                allowsCardMarkup && com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.enabled(context) &&
+                android.animation.ValueAnimator.areAnimatorsEnabled(),
+            pendingCard = if (isCurrentTurn) pendingCard else null,
+            isRevealingText = playingReplay && isCurrentTurn,
+            visibleSourceCount = revealedSources.takeIf { animateSourcePreview && isCurrentTurn },
+            followPendingCard = followsLatest && !dragged,
+            onCardPresented = onCardPresented,
+            canRewind = canRewind,
+            onCardSend = if (canRewind && allowsCardMarkup) onCardSend else null,
+            onRewind = onRewind,
+            onRewrite = { onRewrite(finalAnswer.id.toString()) },
+            onResumeVideo = {
+                val events = application.database.turnEventDao()
+                val entity = kotlinx.coroutines.runBlocking {
+                    events.events(turnView.userEvent.conversationId.toString())
+                        .firstOrNull { it.id == finalAnswer.id.toString() }
+                }
+                entity?.let { onResumeVideo(it) }
+            },
+            onRetryInterrupted = {
+                val events = application.database.turnEventDao()
+                val entity = kotlinx.coroutines.runBlocking {
+                    events.events(turnView.userEvent.conversationId.toString())
+                        .firstOrNull { it.id == finalAnswer.id.toString() }
+                }
+                entity?.let { onRetryInterrupted(it) }
+            }
+        )
     }
 }
 

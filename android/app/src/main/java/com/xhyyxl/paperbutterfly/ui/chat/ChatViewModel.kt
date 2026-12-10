@@ -108,64 +108,6 @@ class ChatViewModel internal constructor(
                 initialValue = null
             )
 
-    /**
-     * 兼容桥接：把 TurnView 列表展开为 MessageEntity 列表，供 ChatScreen 现有渲染使用。
-     * 待 ChatScreen 完成迁移后删除。
-     */
-    @Suppress("DEPRECATION")
-    val messages: StateFlow<List<com.xhyyxl.paperbutterfly.data.entity.MessageEntity>?> =
-        turns.map { turnList ->
-            turnList?.flatMap { turn ->
-                val list = mutableListOf<com.xhyyxl.paperbutterfly.data.entity.MessageEntity>()
-                val uid = turn.userEvent.id.toString()
-                val uPayload = (turn.userEvent.payload as? TurnEventPayload.UserMessage)?.payload
-                if (uPayload != null) {
-                    list.add(com.xhyyxl.paperbutterfly.data.entity.MessageEntity(
-                        id = uid, conversationId = conversationId,
-                        role = com.xhyyxl.paperbutterfly.data.entity.MessageEntity.ROLE_USER,
-                        text = uPayload.text,
-                        status = com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_COMPLETED,
-                        createdAt = turn.userEvent.createdAt.time
-                    ))
-                }
-                val fa = turn.finalAnswer
-                if (fa != null) {
-                    val aPayload = (fa.payload as? TurnEventPayload.AgentMessage)?.payload
-                    if (aPayload != null) {
-                        val details = rebuildChatResponseDetails(turn.agentEvents)
-                        val detailsJson = if (details.hasSavedDetails)
-                            json.encodeToString(ChatResponseDetails.serializer(), details) else null
-                        list.add(com.xhyyxl.paperbutterfly.data.entity.MessageEntity(
-                            id = fa.id.toString(), conversationId = conversationId,
-                            parentMessageId = uid,
-                            role = com.xhyyxl.paperbutterfly.data.entity.MessageEntity.ROLE_ASSISTANT,
-                            text = aPayload.text,
-                            status = when (aPayload.status) {
-                                TurnMessageStatus.pending -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_PENDING
-                                TurnMessageStatus.streaming -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_STREAMING
-                                TurnMessageStatus.completed -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_COMPLETED
-                                TurnMessageStatus.failed -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_FAILED
-                                TurnMessageStatus.cancelled -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_CANCELLED
-                                TurnMessageStatus.interrupted -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_INTERRUPTED
-                                else -> com.xhyyxl.paperbutterfly.data.entity.MessageEntity.STATUS_STREAMING
-                            },
-                            modelIdentifier = aPayload.modelIdentifier,
-                            errorMessage = aPayload.errorMessage,
-                            responseDetailsJson = detailsJson,
-                            clientRequestId = fa.id.toString(),
-                            executionMode = DirectTurnExecutor.MODE,
-                            createdAt = fa.createdAt.time
-                        ))
-                    }
-                }
-                list
-            }
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = null
-        )
-
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 

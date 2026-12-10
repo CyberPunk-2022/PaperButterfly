@@ -101,3 +101,42 @@ internal class CreationTask(
             .execute(userMessage, assistantMessage)
     }
 }
+
+/** Convert TurnEvent (domain) to MessageEntity for legacy rendering. */
+internal fun com.xhyyxl.paperbutterfly.domain.TurnEvent.toMessageEntity(): MessageEntity? {
+    return when (payload) {
+        is com.xhyyxl.paperbutterfly.domain.TurnEventPayload.UserMessage -> {
+            val p = (payload as com.xhyyxl.paperbutterfly.domain.TurnEventPayload.UserMessage).payload
+            MessageEntity(
+                id = id.toString(), conversationId = conversationId.toString(),
+                role = MessageEntity.ROLE_USER, text = p.text,
+                status = MessageEntity.STATUS_COMPLETED,
+                clientRequestId = p.clientRequestId,
+                executionMode = p.executionMode,
+                createdAt = createdAt.time
+            )
+        }
+        is com.xhyyxl.paperbutterfly.domain.TurnEventPayload.AgentMessage -> {
+            val p = (payload as com.xhyyxl.paperbutterfly.domain.TurnEventPayload.AgentMessage).payload
+            MessageEntity(
+                id = id.toString(), conversationId = conversationId.toString(),
+                role = MessageEntity.ROLE_ASSISTANT, text = p.text,
+                status = when (p.status) {
+                    com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.pending -> MessageEntity.STATUS_PENDING
+                    com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.streaming -> MessageEntity.STATUS_STREAMING
+                    com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.completed -> MessageEntity.STATUS_COMPLETED
+                    com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.failed -> MessageEntity.STATUS_FAILED
+                    com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.cancelled -> MessageEntity.STATUS_CANCELLED
+                    com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.interrupted -> MessageEntity.STATUS_INTERRUPTED
+                    else -> MessageEntity.STATUS_STREAMING
+                },
+                modelIdentifier = p.modelIdentifier,
+                errorMessage = p.errorMessage,
+                clientRequestId = id.toString(),
+                executionMode = "direct",
+                createdAt = createdAt.time
+            )
+        }
+        else -> null
+    }
+}
