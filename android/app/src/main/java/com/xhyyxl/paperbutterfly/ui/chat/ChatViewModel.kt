@@ -411,11 +411,64 @@ class ChatViewModel internal constructor(
         if (_isSending.value) return
         val pending = messages.firstOrNull {
             it.role == MessageEntity.ROLE_ASSISTANT &&
-            it.status == MessageEntity.STATUS_STREAMING &&
+            (it.status == MessageEntity.STATUS_STREAMING || it.status == MessageEntity.STATUS_INTERRUPTED) &&
             it.responseDetailsJson.asChatResponseDetails()?.videoTask != null &&
             (it.executionMode == null || it.executionMode == DirectTurnExecutor.MODE)
         } ?: return
         resumeVideo(pending)
+    }
+
+    /** App 启动或对话打开时调用：把进程被杀时遗留的 streaming 消息修正为正确状态。 */
+    fun classifyInterruptedMessages(messages: List<MessageEntity>) {
+        if (_isSending.value) return
+        viewModelScope.launch {
+            var changed = false
+            messages.filter { it.role == MessageEntity.ROLE_ASSISTANT && it.status == MessageEntity.STATUS_STREAMING }.forEach { message ->
+                val details = message.responseDetailsJson.asChatResponseDetails()
+                val newStatus = if (details?.executionRecord?.phase == com.xhyyxl.paperbutterfly.domain.TurnPhase.FINISHED) {
+                    MessageEntity.STATUS_COMPLETED
+                } else {
+                    MessageEntity.STATUS_INTERRUPTED
+                }
+                messageRepository.updateMessage(message.copy(status = newStatus))
+                changed = true
+            }
+        }
+    }
+
+    /** 恢复一条被中断的助手消息，重新执行该 turn。 */
+    fun retryInterrupted(assistantMessage: MessageEntity, messages: List<MessageEntity>) {
+        if (_isSending.value || assistantMessage.status != MessageEntity.STATUS_INTERRUPTED) return
+        val userMessage = messages.lastOrNull {
+            it.role == MessageEntity.ROLE_USER && it.createdAt <= assistantMessage.createdAt
+        } ?: return
+        val characterId = _uiState.value.conversation?.characterId
+        if (!reserveCharacterTurn(characterId)) return
+        val executor = directExecutor(_uiState.value, progress)
+        // 重置 executionRecord.phase 为 CONTEXT_ASSEMBLY，保留已完成的素材
+        viewModelScope.launch {
+            val details = assistantMessage.responseDetailsJson.asChatResponseDetails()
+            val updatedRecord = details?.executionRecord?.copy(
+                phase = com.xhyyxl.paperbutterfly.domain.TurnPhase.CONTEXT_ASSEMBLY,
+                interrupted = false
+            )
+            val updatedDetails = details?.copy(executionRecord = updatedRecord)
+                ?: com.xhyyxl.paperbutterfly.domain.ChatResponseDetails(
+                    executionRecord = com.xhyyxl.paperbutterfly.domain.TurnExecutionRecord(
+                        phase = com.xhyyxl.paperbutterfly.domain.TurnPhase.CONTEXT_ASSEMBLY))
+            messageRepository.updateMessage(
+                assistantMessage.copy(
+                    status = MessageEntity.STATUS_STREAMING,
+                    errorMessage = null,
+                    responseDetailsJson = kotlinx.serialization.json.Json.encodeToString(updatedDetails)
+                )
+            )
+            launchTurn(characterId) {
+                executePersistedTurn(assistantMessage.id, executor) {
+                    executor.execute(userMessage, messageRepository.getMessageById(assistantMessage.id) ?: assistantMessage)
+                }
+            }
+        }
     }
 
     suspend fun rewriteCharacterReply(messageId: String, text: String) {

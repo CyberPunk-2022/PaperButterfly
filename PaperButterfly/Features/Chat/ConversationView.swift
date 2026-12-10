@@ -86,6 +86,10 @@ struct ConversationView: View {
                 dismissDraftKeyboard()
                 controller.resumeVideo(message)
             },
+            onRetryInterrupted: { message in
+                dismissDraftKeyboard()
+                controller.retryInterrupted(message, in: messages)
+            },
             onBackgroundTap: { isDraftFocused = false },
             onCardSend: { cardMessage in
                 dismissDraftKeyboard()
@@ -140,7 +144,10 @@ struct ConversationView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         // 对话打开时自动恢复未完成的视频查询任务
-        .onAppear { controller.resumePendingVideoTasks(in: messages) }
+        .onAppear {
+            controller.classifyInterruptedMessages(in: messages)
+            controller.resumePendingVideoTasks(in: messages)
+        }
         // App 回到前台时重新触发（视频可能已在后台生成完成）
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { controller.resumePendingVideoTasks(in: messages) }
@@ -399,6 +406,7 @@ private struct MessageList<Footer: View>: View {
     let onRewind: (MessageEntity) -> Void
     let onRewrite: (MessageEntity) -> Void
     let onResumeVideo: (MessageEntity) -> Void
+    let onRetryInterrupted: (MessageEntity) -> Void
     let onBackgroundTap: () -> Void
     let onCardSend: (String) -> Void
     @ViewBuilder let footer: (Bool, @escaping () -> Void) -> Footer
@@ -493,7 +501,8 @@ private struct MessageList<Footer: View>: View {
                         canRewind: !isSending && !isPresenting,
                         onRewind: onRewind,
                         onRewrite: onRewrite,
-                        onResumeVideo: onResumeVideo
+                        onResumeVideo: onResumeVideo,
+                        onRetryInterrupted: onRetryInterrupted
                     )
                     .id(message.id)
                 }
@@ -786,6 +795,7 @@ private struct MessageBubble: View {
     let onRewind: (MessageEntity) -> Void
     let onRewrite: (MessageEntity) -> Void
     let onResumeVideo: (MessageEntity) -> Void
+    let onRetryInterrupted: (MessageEntity) -> Void
     @State private var didCopy = false
     @State private var displayedLead = ""
     @State private var isSelectingText = false
@@ -816,6 +826,10 @@ private struct MessageBubble: View {
                 }
 
                 if let responseDetails {
+                    // 长任务进度卡：有 ≥2 步骤时显示
+                    if let record = responseDetails.executionRecord, record.steps.count >= 2 {
+                        TurnProgressCard(record: record, liveStatus: liveStatus)
+                    }
                     MessageActivityTimeline(details: responseDetails, liveStatus: liveStatus,
                                             showLivePreview: message.text.isEmpty && liveStatus != nil && responseDetails.usedWebSearch)
                     ForEach(responseDetails.media) { result in
@@ -875,6 +889,16 @@ private struct MessageBubble: View {
                     )
                     .font(.caption)
                     .foregroundStyle(.red)
+                } else if message.status == .interrupted {
+                    // 中断恢复：进程被杀导致的中断，显示恢复按钮
+                    Button {
+                        onRetryInterrupted(message)
+                    } label: {
+                        Label(AppLocalization.text("任务中断，点击继续"), systemImage: "arrow.clockwise")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(.orange)
+                    .disabled(!canRewind)
                 } else if message.status == .cancelled {
                     Text("已停止")
                         .font(.caption)

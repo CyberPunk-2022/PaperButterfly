@@ -149,6 +149,8 @@ data class MessageEntity(
         const val STATUS_COMPLETED = "completed"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
+        /** 进程被杀导致任务中断，可由用户手动恢复 */
+        const val STATUS_INTERRUPTED = "interrupted"
 
         /** 模型调用 report_progress 工具写入的进度消息，不加入历史上下文 */
         const val EXECUTION_MODE_PROGRESS_REPORT = "progressReport"

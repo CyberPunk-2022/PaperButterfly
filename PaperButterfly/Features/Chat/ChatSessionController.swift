@@ -140,6 +140,45 @@ final class ChatSessionController: ObservableObject {
         observe(container.turnExecutor.start(turn, in: self), for: assistantMessage)
     }
 
+    /// 恢复一条被中断的助手消息。重新执行该 turn，从 executionRecord 中读取已完成的阶段，
+    /// 跳过已完成的创作步骤，不完整的阶段从头重新执行。
+    func retryInterrupted(_ assistant: MessageEntity, in messages: [MessageEntity]) {
+        guard !isSending, assistant.status == .interrupted, assistant.executionMode == .direct else { return }
+        guard reserveCharacterTurn() else { return }
+
+        // 找到对应的用户消息
+        guard let userMessage = messages.last(where: { $0.role == .user && $0.createdAt <= assistant.createdAt }) else { return }
+        let history = messages.filter { $0.id != userMessage.id && $0.id != assistant.id && $0.createdAt < assistant.createdAt }
+
+        guard let selectedModel = availableModels.first(where: { $0.id == conversation.modelProfileID }),
+              let selectedProvider = availableProviders.first(where: { $0.id == selectedModel.providerID }) else { return }
+
+        assistant.status = .streaming
+        assistant.errorMessage = nil
+        // 保留已有 responseDetails（包含已完成的素材），重置 executionRecord.phase
+        var details = assistant.responseDetails ?? ChatResponseDetails()
+        details.executionRecord = details.executionRecord.map { r in
+            TurnExecutionRecord(phase: .contextAssembly, steps: r.steps, interrupted: false, ledger: r.ledger)
+        } ?? TurnExecutionRecord(phase: .contextAssembly)
+        assistant.responseDetails = details
+
+        let turn = PersistedChatTurn(
+            user: userMessage,
+            assistant: assistant,
+            history: history,
+            model: selectedModel,
+            provider: selectedProvider,
+            shouldGenerateInitialTitle: false,
+            draftTransportData: [:]
+        )
+        isSending = true
+        newCardIDs.removeAll()
+        lastSentAssistantID = assistant.id
+        liveResponseMessageID = assistant.id
+        liveResponseDetails = details
+        observe(container.turnExecutor.start(turn, in: self), for: assistant)
+    }
+
     func runCapabilityReply(_ kind: CreatedMedia.Kind, turn: PersistedChatTurn) async {
         if turn.shouldGenerateInitialTitle { conversation.title = String(turn.user.text.prefix(20)) }
         await runMediaTurn(turn.assistant, status: "正在检查创作配置…") { [self] in
@@ -202,6 +241,7 @@ final class ChatSessionController: ObservableObject {
 
     func resumeVideo(_ assistant: MessageEntity) {
         guard !isSending, assistant.executionMode == .direct, let job = assistant.responseDetails?.videoTask else { return }
+        guard assistant.status == .streaming || assistant.status == .interrupted else { return }
         guard reserveCharacterTurn() else { return }
         isSending = true
         let handle = DirectTurnExecutor.localTask { [self] in
@@ -222,11 +262,26 @@ final class ChatSessionController: ObservableObject {
         guard !isSending else { return }
         guard let pending = messages.first(where: {
             $0.role == .assistant &&
-            $0.status == .streaming &&
+            ($0.status == .streaming || $0.status == .interrupted) &&
             $0.responseDetails?.videoTask != nil &&
             $0.executionMode == .direct
         }) else { return }
         resumeVideo(pending)
+    }
+
+    /// App 启动或对话打开时调用：把进程被杀时遗留的 .streaming 消息修正为正确状态。
+    /// - `.finished` phase → 修正为 .completed（流程已完成但状态未写）
+    /// - 其他 phase 或无 record → 修正为 .interrupted（让用户可以手动重试）
+    func classifyInterruptedMessages(in messages: [MessageEntity]) {
+        guard !isSending else { return }
+        for message in messages where message.role == .assistant && message.status == .streaming {
+            if let record = message.responseDetails?.executionRecord, record.phase == .finished {
+                message.status = .completed
+            } else {
+                message.status = .interrupted
+            }
+        }
+        persistChanges()
     }
 
     private func runMediaTurn(_ assistant: MessageEntity, status: String = "正在准备创作…",

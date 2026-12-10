@@ -442,6 +442,8 @@ enum MessageStatus: String, Codable {
     case completed
     case failed
     case cancelled
+    /// 进程被杀导致任务中断，可由用户手动恢复
+    case interrupted
 }
 
 struct PersistedMessageImageAttachment: Hashable, Codable {

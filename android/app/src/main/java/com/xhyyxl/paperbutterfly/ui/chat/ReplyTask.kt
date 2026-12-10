@@ -4,6 +4,7 @@ import com.xhyyxl.paperbutterfly.localization.AppLocalization
 import com.xhyyxl.paperbutterfly.localization.AppLanguage
 import com.xhyyxl.paperbutterfly.localization.appText
 import com.xhyyxl.paperbutterfly.domain.TurnExecutionRecord
+import com.xhyyxl.paperbutterfly.domain.StepKind
 import com.xhyyxl.paperbutterfly.domain.TurnPhase
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
@@ -150,6 +151,11 @@ internal class ReplyTask(
             val visionModel = configuredVisionModel(mainModel)
             val visionProvider = visionModel?.let { vm -> state.availableProviders.firstOrNull { it.id == vm.providerId } }
 
+            val hasAttachments = TurnTaskEnv.deserializeAttachments(userMessage.imageAttachmentsJson).isNotEmpty()
+            val hasWebImages = preparation?.referencedImages?.isNotEmpty() == true
+            if (hasAttachments || hasWebImages) {
+                updateLiveDetails { it.copy(executionRecord = it.executionRecord?.beginStep(StepKind.IMAGE_UNDERSTANDING)) }
+            }
             val processedHistory = imageUnderstandingPipeline.prepareMessages(
                 // 进度消息不加入模型上下文
                 messages = rawHistory.filterNot { it.executionMode == MessageEntity.EXECUTION_MODE_PROGRESS_REPORT },
@@ -165,14 +171,19 @@ internal class ReplyTask(
                 }
             )
             updateLiveDetails { it.completeImageActivity() }
+            if (hasAttachments || hasWebImages) {
+                updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.IMAGE_UNDERSTANDING)) }
+            }
 
             var displayImages = if (webTurn.allowsNetwork) preparation?.displayImages.orEmpty() else emptyList()
             updateLiveDetails { it.copy(webImages = displayImages) }
             val fetchedPages = links.map { url ->
                 progress.status.value = "正在读取网页…"
                 updateLiveDetails { it.startPageFetch(url) }
+                updateLiveDetails { it.copy(executionRecord = it.executionRecord?.beginStep(StepKind.PAGE_FETCH)) }
                 webPageReader.fetch(url, question = content, pageCount = links.size, sameHostRedirectsOnly = webTurn.isHistorical(url)).also { result ->
                     updateLiveDetails { it.finishPageFetch(result) }
+                    updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.PAGE_FETCH)) }
                 }
             }
             val imageSearch = imageLookup?.let {
@@ -191,7 +202,9 @@ internal class ReplyTask(
 
             // ── 阶段 3: 模型请求 ──────────────────────────────────────────
             progress.status.value = appText("正在请求 {model}…").replace("{model}", mainModel.displayName)
-            updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.MODEL_REQUEST)) }
+            updateLiveDetails { it.copy(executionRecord = it.executionRecord
+                ?.copy(phase = TurnPhase.MODEL_REQUEST)
+                ?.beginStep(StepKind.MODEL_REQUEST)) }
             messageRepository.updateMessage(
                 assistantMessage.copy(responseDetailsJson = progress.responseDetailsJson(ActivityState.RUNNING))
             )
@@ -238,15 +251,19 @@ internal class ReplyTask(
                     latestImageReferences(history, excluding = userMessage.id)
                 }
                 dispatched.add(tool.kind)
+                val stepKind = if (tool.kind == CreatedMedia.Kind.IMAGE) StepKind.IMAGE_CREATION else StepKind.VIDEO_CREATION
+                updateLiveDetails { it.copy(executionRecord = it.executionRecord?.beginStep(stepKind)) }
                 val countBefore = progress.response.value?.details?.media.orEmpty().size
                 try {
                     val message = executeCreation(plan, history, assistantMessage, preparedPrompt = prompt)
-                    if (progress.response.value?.details?.media.orEmpty().size > countBefore) ChatCreationTools.Result.Generated
-                    else ChatCreationTools.Result.Message(message)
+                    val generated = progress.response.value?.details?.media.orEmpty().size > countBefore
+                    updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(stepKind, failed = !generated)) }
+                    if (generated) ChatCreationTools.Result.Generated else ChatCreationTools.Result.Message(message)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
+                    updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(stepKind, failed = true)) }
                     val message = error.message ?: "创作工具调用失败。"
                     markCreationFailed(message)
                     ChatCreationTools.Result.Message(message)
@@ -315,6 +332,7 @@ internal class ReplyTask(
                 ""
             }
             currentCoroutineContext().ensureActive()
+            updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.MODEL_REQUEST)) }
 
             // 把本轮收集到的进度消息批量写入库，保证在正式回复前呈现
             for (reportText in pendingProgressReports) {

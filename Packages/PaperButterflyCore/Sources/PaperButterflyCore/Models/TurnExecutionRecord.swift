@@ -35,12 +35,15 @@ public struct TurnExecutionRecord: Codable, Sendable, Equatable {
     }
 
     public mutating func begin(_ kind: StepRecord.Kind, summary: String? = nil) {
-        steps.append(StepRecord(kind: kind, status: .running, summary: summary))
+        let label = kind.defaultLabel
+        steps.append(StepRecord(kind: kind, status: .running, summary: summary,
+                                displayLabel: label, startedAt: Date()))
     }
 
     public mutating func finish(_ kind: StepRecord.Kind, failed: Bool = false) {
         if let index = steps.lastIndex(where: { $0.kind == kind && $0.status == .running }) {
             steps[index].status = failed ? .failed : .completed
+            steps[index].completedAt = Date()
         }
     }
 }
@@ -66,12 +69,27 @@ public struct StepRecord: Codable, Sendable, Equatable, Identifiable {
     public var kind: Kind
     public var status: Status
     public var summary: String?
+    /// 给用户看的步骤名，如"搜索参考图"
+    public var displayLabel: String?
+    /// 步骤开始时间
+    public var startedAt: Date?
+    /// 完成时间（用于展示耗时）
+    public var completedAt: Date?
 
-    public init(id: UUID = UUID(), kind: Kind, status: Status, summary: String? = nil) {
+    public init(id: UUID = UUID(), kind: Kind, status: Status, summary: String? = nil,
+                displayLabel: String? = nil, startedAt: Date? = nil, completedAt: Date? = nil) {
         self.id = id
         self.kind = kind
         self.status = status
         self.summary = summary
+        self.displayLabel = displayLabel
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+    }
+
+    /// 步骤默认显示文字（无 displayLabel 时回落）
+    public var title: String {
+        displayLabel ?? kind.defaultLabel
     }
 }
 
@@ -100,6 +118,19 @@ public struct ToolDispatchEntry: Codable, Sendable, Equatable, Identifiable {
         self.kind = kind
         self.trigger = trigger
         self.status = status
+    }
+}
+
+public extension StepRecord.Kind {
+    var defaultLabel: String {
+        switch self {
+        case .imageSearch:       return "搜索图片"
+        case .imageUnderstanding: return "分析图片"
+        case .pageFetch:         return "读取网页"
+        case .modelRequest:      return "生成回复"
+        case .imageCreation:     return "生成图片"
+        case .videoCreation:     return "生成视频"
+        }
     }
 }
 

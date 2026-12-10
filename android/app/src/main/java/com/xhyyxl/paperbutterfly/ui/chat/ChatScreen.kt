@@ -75,6 +75,7 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Sms
@@ -374,8 +375,9 @@ fun ChatScreen(
     }
 
     // ─── 视频自动轮询 ───
-    // 对话打开时自动恢复未完成的视频查询任务
+    // 对话打开时：分类中断消息 + 自动恢复视频查询
     LaunchedEffect(conversationId) {
+        viewModel.classifyInterruptedMessages(messages)
         viewModel.resumePendingVideoTasks(messages)
     }
     // App 回到前台时重新触发（视频可能已在后台生成完成）
@@ -560,7 +562,8 @@ fun ChatScreen(
                                 onCardSend = if (composerBusy || !allowsCardMarkup) null else viewModel::sendCardMessage,
                                 onRewind = { viewModel.rewindToMessage(message, messages) },
                                 onRewrite = { replyToRewrite = message },
-                                onResumeVideo = { viewModel.resumeVideo(message) }
+                                onResumeVideo = { viewModel.resumeVideo(message) },
+                                onRetryInterrupted = { viewModel.retryInterrupted(message, messages) }
                             )
                         }
                         if (messages.isNotEmpty()) {
@@ -829,7 +832,8 @@ private fun MessageBubble(
     onCardSend: ((String) -> Unit)?,
     onRewind: () -> Unit,
     onRewrite: () -> Unit,
-    onResumeVideo: () -> Unit
+    onResumeVideo: () -> Unit,
+    onRetryInterrupted: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val isUser = message.role == MessageEntity.ROLE_USER
@@ -907,6 +911,11 @@ private fun MessageBubble(
                 }
 
                 if (details != null) {
+                    // 长任务进度卡：有 ≥2 步骤时显示
+                    val record = details.executionRecord
+                    if (record != null && record.steps.size >= 2) {
+                        TurnProgressCard(record = record, liveStatus = liveStatus)
+                    }
                     MessageActivityTimeline(details, liveStatus,
                         showLivePreview = message.text.isEmpty() && liveStatus != null && details.usedWebSearch)
                     details.media.forEach { result ->
@@ -974,6 +983,18 @@ private fun MessageBubble(
                     }
                     MessageEntity.STATUS_CANCELLED -> {
                         Text(appText("已停止"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    MessageEntity.STATUS_INTERRUPTED -> {
+                        // 中断恢复按钮
+                        TextButton(
+                            onClick = onRetryInterrupted,
+                            enabled = canRewind,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                        ) {
+                            Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(appText("任务中断，点击继续"), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
 
@@ -1665,6 +1686,104 @@ private fun getRewindDescription(message: MessageEntity): String {
         }
         else -> {
             appText("将保留这条助手答复，并将下一条用户消息的文字和图片放回输入框。")
+        }
+    }
+}
+
+/**
+ * 长任务进度卡。读取 TurnExecutionRecord.steps 渲染步骤列表，
+ * 在创作类任务（≥2 步）时显示。原生 Compose 组件，不经过 OpenUI 管线。
+ */
+@Composable
+private fun TurnProgressCard(record: com.xhyyxl.paperbutterfly.domain.TurnExecutionRecord, liveStatus: String?) {
+    val isActive = record.phase != com.xhyyxl.paperbutterfly.domain.TurnPhase.FINISHED
+    androidx.compose.foundation.layout.Column(
+        modifier = androidx.compose.ui.Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .padding(10.dp)
+    ) {
+        // 标题行
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (isActive) {
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = androidx.compose.ui.Modifier.size(12.dp),
+                    strokeWidth = 1.5.dp
+                )
+                Spacer(modifier = androidx.compose.ui.Modifier.width(6.dp))
+            } else {
+                Text("✓", style = MaterialTheme.typography.labelSmall.copy(color = androidx.compose.ui.graphics.Color(0xFF34A853)))
+                Spacer(modifier = androidx.compose.ui.Modifier.width(6.dp))
+            }
+            Text(
+                text = if (isActive) liveStatus?.let { appText(it) } ?: appText("正在执行任务…") else appText("任务完成"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = androidx.compose.ui.Modifier.height(6.dp))
+        // 步骤列表
+        record.steps.forEach { step ->
+            TurnProgressStepRow(step)
+            Spacer(modifier = androidx.compose.ui.Modifier.height(3.dp))
+        }
+        // 完成摘要
+        if (!isActive) {
+            val firstStart = record.steps.mapNotNull { it.startedAt }.minOrNull()
+            val lastComplete = record.steps.mapNotNull { it.completedAt }.maxOrNull()
+            if (firstStart != null && lastComplete != null) {
+                val seconds = ((lastComplete - firstStart) / 1000).toInt()
+                val labels = record.steps.filter { it.status == com.xhyyxl.paperbutterfly.domain.StepStatus.COMPLETED }
+                    .mapNotNull { it.displayLabel }.take(3).joinToString(" · ")
+                if (labels.isNotEmpty()) {
+                    Text(
+                        text = if (seconds > 0) "$labels，共 ${seconds}s" else labels,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurnProgressStepRow(step: com.xhyyxl.paperbutterfly.domain.StepRecord) {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        when (step.status) {
+            com.xhyyxl.paperbutterfly.domain.StepStatus.COMPLETED ->
+                Text("✓", style = MaterialTheme.typography.labelSmall.copy(color = androidx.compose.ui.graphics.Color(0xFF34A853)))
+            com.xhyyxl.paperbutterfly.domain.StepStatus.FAILED ->
+                Text("✗", style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.error))
+            com.xhyyxl.paperbutterfly.domain.StepStatus.RUNNING ->
+                androidx.compose.material3.CircularProgressIndicator(
+                    modifier = androidx.compose.ui.Modifier.size(10.dp), strokeWidth = 1.dp)
+            com.xhyyxl.paperbutterfly.domain.StepStatus.PENDING ->
+                Text("○", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+        }
+        Spacer(modifier = androidx.compose.ui.Modifier.width(6.dp))
+        Text(
+            text = step.title,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (step.status == com.xhyyxl.paperbutterfly.domain.StepStatus.PENDING)
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = androidx.compose.ui.Modifier.weight(1f)
+        )
+        val start = step.startedAt
+        val end = step.completedAt
+        if (step.status == com.xhyyxl.paperbutterfly.domain.StepStatus.COMPLETED && start != null && end != null) {
+            val secs = (end - start) / 1000f
+            if (secs >= 1f) {
+                Text(
+                    text = String.format("%.1fs", secs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                )
+            }
         }
     }
 }

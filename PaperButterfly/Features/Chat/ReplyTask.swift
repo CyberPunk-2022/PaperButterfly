@@ -85,6 +85,11 @@ struct ReplyTask: TurnTask {
         // ── 阶段 2: 上下文组装（图片理解 + 网页抓取）────────────────────
         try Task.checkCancellation()
         let imagePipeline = ImageUnderstandingPipeline(container: session.container)
+        let hasAttachments = !turn.user.imageAttachments.isEmpty
+        let hasWebImages = !(preparation?.referencedImages ?? []).isEmpty
+        if hasAttachments || hasWebImages {
+            session.liveResponseDetails?.executionRecord?.begin(.imageUnderstanding)
+        }
         let prepared = try await imagePipeline.prepareMessages(
             requestMessages,
             sourceMessages: sourceMessages,
@@ -105,6 +110,9 @@ struct ReplyTask: TurnTask {
         )
         try Task.checkCancellation()
         session.liveResponseDetails?.completeImageActivity()
+        if hasAttachments || hasWebImages {
+            session.liveResponseDetails?.executionRecord?.finish(.imageUnderstanding)
+        }
 
         var fetchedPages: [WebPageFetchResult] = []
         var displayImages = webTurn.allowsNetwork ? preparation?.displayImages ?? [] : []
@@ -112,11 +120,13 @@ struct ReplyTask: TurnTask {
         for url in links {
             session.statusText = AppLocalization.text("正在读取网页…")
             session.liveResponseDetails?.startPageFetch(url)
+            session.liveResponseDetails?.executionRecord?.begin(.pageFetch, summary: url.host)
             let result = try await session.webPageReader.fetch(
                 url, question: normalizedDraft, pageCount: links.count,
                 sameHostRedirectsOnly: webTurn.isHistorical(url))
             try Task.checkCancellation()
             session.liveResponseDetails?.finishPageFetch(result)
+            session.liveResponseDetails?.executionRecord?.finish(.pageFetch)
             fetchedPages.append(result)
         }
         session.persistChanges()
@@ -126,6 +136,7 @@ struct ReplyTask: TurnTask {
             .replacingOccurrences(of: "{model}", with: selectedModel.displayName)
         session.statusText = requestingStatus
         session.liveResponseDetails?.executionRecord?.phase = .modelRequest
+        session.liveResponseDetails?.executionRecord?.begin(.modelRequest)
         session.persistChanges()
 
         let providerConfiguration = try selectedProvider.domainConfiguration()
@@ -212,16 +223,20 @@ struct ReplyTask: TurnTask {
                 }
             }
             dispatched.insert(tool.kind)
+            let stepKind: StepRecord.Kind = tool.kind == .image ? .imageCreation : .videoCreation
+            session.liveResponseDetails?.executionRecord?.begin(stepKind)
             let countBefore = session.liveResponseDetails?.media.count ?? 0
             do {
                 let message = try await session.executeCreation(
                     plan, messages: sourceMessages + [assistantMessage],
                     assistant: assistantMessage, preparedPrompt: prompt)
-                return (session.liveResponseDetails?.media.count ?? 0) > countBefore
-                    ? .generated : .message(message)
+                let generated = (session.liveResponseDetails?.media.count ?? 0) > countBefore
+                session.liveResponseDetails?.executionRecord?.finish(stepKind, failed: !generated)
+                return generated ? .generated : .message(message)
             } catch {
                 try Task.checkCancellation()
                 if error is CancellationError { throw error }
+                session.liveResponseDetails?.executionRecord?.finish(stepKind, failed: true)
                 session.liveResponseDetails?.failActiveCreation(error.localizedDescription)
                 return .message(error.localizedDescription)
             }
@@ -286,6 +301,7 @@ struct ReplyTask: TurnTask {
             try Task.checkCancellation()
             guard imagesOnly, session.liveResponseDetails?.displayImages.isEmpty == false else { throw error }
         }
+        session.liveResponseDetails?.executionRecord?.finish(.modelRequest)
         try Task.checkCancellation()
 
         if imagesOnly, let imageLookup,

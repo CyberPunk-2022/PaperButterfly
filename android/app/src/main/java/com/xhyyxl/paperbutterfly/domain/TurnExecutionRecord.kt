@@ -20,12 +20,16 @@ data class TurnExecutionRecord(
         get() = ledger.filter { it.status != DispatchStatus.COMPLETED }
 
     fun beginStep(kind: StepKind, summary: String? = null): TurnExecutionRecord =
-        copy(steps = steps + StepRecord(kind = kind, status = StepStatus.RUNNING, summary = summary))
+        copy(steps = steps + StepRecord(kind = kind, status = StepStatus.RUNNING,
+            summary = summary, displayLabel = kind.defaultLabel, startedAt = System.currentTimeMillis()))
 
     fun finishStep(kind: StepKind, failed: Boolean = false): TurnExecutionRecord {
         val updated = steps.toMutableList()
         val idx = updated.indexOfLast { it.kind == kind && it.status == StepStatus.RUNNING }
-        if (idx >= 0) updated[idx] = updated[idx].copy(status = if (failed) StepStatus.FAILED else StepStatus.COMPLETED)
+        if (idx >= 0) updated[idx] = updated[idx].copy(
+            status = if (failed) StepStatus.FAILED else StepStatus.COMPLETED,
+            completedAt = System.currentTimeMillis()
+        )
         return copy(steps = updated)
     }
 }
@@ -43,8 +47,16 @@ data class StepRecord(
     val id: String = UUID.randomUUID().toString(),
     val kind: StepKind,
     val status: StepStatus,
-    val summary: String? = null
-)
+    val summary: String? = null,
+    /** 给用户看的步骤名 */
+    val displayLabel: String? = null,
+    /** 步骤开始时间（ms） */
+    val startedAt: Long? = null,
+    /** 完成时间（ms，用于展示耗时） */
+    val completedAt: Long? = null
+) {
+    val title: String get() = displayLabel ?: kind.defaultLabel
+}
 
 enum class StepKind {
     IMAGE_SEARCH,
@@ -52,7 +64,16 @@ enum class StepKind {
     PAGE_FETCH,
     MODEL_REQUEST,
     IMAGE_CREATION,
-    VIDEO_CREATION
+    VIDEO_CREATION;
+
+    val defaultLabel: String get() = when (this) {
+        IMAGE_SEARCH      -> "搜索图片"
+        IMAGE_UNDERSTANDING -> "分析图片"
+        PAGE_FETCH        -> "读取网页"
+        MODEL_REQUEST     -> "生成回复"
+        IMAGE_CREATION    -> "生成图片"
+        VIDEO_CREATION    -> "生成视频"
+    }
 }
 
 enum class StepStatus { PENDING, RUNNING, COMPLETED, FAILED }
