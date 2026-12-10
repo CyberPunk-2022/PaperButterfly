@@ -114,6 +114,8 @@ public struct ChatResponseDetails: Codable, Sendable, Equatable {
     private var createdMedia: [CreatedMedia]?
     public var videoTask: SubmittedVideoTask?
     public var galleryManifest: GalleryManifest?
+    /// 本轮执行进度记录。进程被杀后从此字段恢复执行位置。旧消息无此字段时为 nil。
+    public var executionRecord: TurnExecutionRecord?
 
     public var displayImages: [ChatWebImage] { webImages ?? [] }
     public var media: [CreatedMedia] { createdMedia ?? [] }

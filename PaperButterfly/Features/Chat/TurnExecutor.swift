@@ -75,6 +75,9 @@ struct DirectTurnExecutor: TurnExecutor {
         session.beginBackgroundExecution(for: assistantMessage)
         defer { session.endBackgroundExecution() }
 
+        // 初始化执行记录，写入 liveResponseDetails，phase = .contextAssembly
+        session.liveResponseDetails?.executionRecord = TurnExecutionRecord(phase: .contextAssembly)
+
         let requestMessages = session.makeRequestMessages(
             history: history,
             currentUserMessage: userMessage
@@ -156,6 +159,10 @@ struct DirectTurnExecutor: TurnExecutor {
         let requestingStatus = AppLocalization.text("正在请求 {model}…")
             .replacingOccurrences(of: "{model}", with: selectedModel.displayName)
         session.statusText = requestingStatus
+
+        // 上下文组装完成，进入模型请求阶段，立即持久化供中断恢复使用
+        session.liveResponseDetails?.executionRecord?.phase = .modelRequest
+        session.persistChanges()
 
         let providerConfiguration = try selectedProvider.domainConfiguration()
         let llmProvider = try await session.container.makeProvider(
@@ -304,6 +311,10 @@ struct DirectTurnExecutor: TurnExecutor {
                 .map { ChatImageReference.attachment($0.id) }
             let remaining = fallbackCreation.steps.filter { !dispatched.contains($0.mediaKind) }
             if !remaining.isEmpty, dispatched.isEmpty || generatedImage != nil {
+                // 进入创作兜底阶段，持久化供中断恢复使用
+                session.liveResponseDetails?.executionRecord?.phase = .creation
+                session.persistChanges()
+
                 let pending = ChatCreationPlan(request: fallbackCreation.request,
                                                steps: remaining.map { $0.usingPreviousImage(generatedImage) },
                                                usesConversationContext: fallbackCreation.usesConversationContext)
@@ -325,6 +336,8 @@ struct DirectTurnExecutor: TurnExecutor {
                     try await session.loadProfilePortraits(profile, fetchedPages: fetchedPages, key: webTurn.allowsSearch ? key : nil)
                 }
             }
+            // 正常完成，标记 finished
+            session.liveResponseDetails?.executionRecord?.phase = .finished
             assistantMessage.status = .completed
             session.statusText = nil
             session.persistChanges()
