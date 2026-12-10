@@ -40,7 +40,7 @@ import kotlinx.serialization.json.Json
 internal class DirectTurnExecutor(
     private val appContext: Context,
     private val conversationId: String,
-    private val messageRepository: MessageRepository,
+    private val turnEventRepository: com.xhyyxl.paperbutterfly.data.repository.TurnEventRepository,
     private val apiKeyStore: ApiKeyStore,
     private val chatResponder: ChatResponder,
     private val imageUnderstandingPipeline: ImageUnderstandingPipeline,
@@ -51,6 +51,12 @@ internal class DirectTurnExecutor(
     },
     private val loadSearchPreview: suspend (ChatWebImage) -> ByteArray? = GalleryImageLoader::previewBytes
 ) : TurnExecutor {
+    // Legacy messageRepository stub for ReplyTask / TurnTaskEnv compatibility during migration
+    private val messageRepository: MessageRepository by lazy {
+        com.xhyyxl.paperbutterfly.data.repository.MessageRepository(
+            com.xhyyxl.paperbutterfly.data.dao.StubMessageDao()
+        )
+    }
     override val mode: String = MODE
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -65,14 +71,25 @@ internal class DirectTurnExecutor(
         try { block() } finally { operation = null }
     }
 
-    override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) = running {
-        require(assistantMessage.executionMode == mode && assistantMessage.clientRequestId != null)
-        val content = userMessage.text
+    override suspend fun execute(userMessage: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity,
+                                  assistantMessage: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) = running {
+        val userPayload = runCatching {
+            kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                .decodeFromString<com.xhyyxl.paperbutterfly.domain.UserMessagePayload>(userMessage.payloadJson)
+        }.getOrNull() ?: return@running
+        val content = userPayload.text
         try {
-            val rawHistory = messageRepository.getMessagesByConversation(conversationId)
-            val attachmentIds = TurnTaskEnv.deserializeAttachments(userMessage.imageAttachmentsJson).map { it.id }
+            val rawEvents = turnEventRepository.events(conversationId)
+            val attachmentIds = rawEvents
+                .filter { it.kindRawValue == com.xhyyxl.paperbutterfly.domain.TurnEventKind.userAttachment.name }
+                .mapNotNull { event ->
+                    runCatching {
+                        kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                            .decodeFromString<com.xhyyxl.paperbutterfly.domain.UserAttachmentPayload>(event.payloadJson).id
+                    }.getOrNull()
+                }
             val route = ChatTurnPlanner.plan(content, attachmentIds) {
-                latestImageReferences(rawHistory, excluding = userMessage.id)
+                latestImageReferencesFromEvents(rawEvents, excluding = userMessage.id)
             }
 
             val env = makeEnv()
@@ -80,9 +97,9 @@ internal class DirectTurnExecutor(
             val task: TurnTask = when (route) {
                 is ChatTurnPlanner.Route.MediaAvailability -> CapabilityQueryTask(route.kind, env)
                 is ChatTurnPlanner.Route.Reply             -> ReplyTask(route, env = env)
-                is ChatTurnPlanner.Route.Creation          -> CreationTask(route.plan, env) // 兼容保留，不再被触发
+                is ChatTurnPlanner.Route.Creation          -> CreationTask(route.plan, env)
             }
-            task.execute(userMessage, assistantMessage)
+            task.executeWithEvents(userMessage, assistantMessage)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             throw error
@@ -90,19 +107,18 @@ internal class DirectTurnExecutor(
     }
 
     suspend fun resumeVideo(
-        message: MessageEntity,
-        details: ChatResponseDetails,
+        agentEventRef: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity,
         task: SubmittedVideoTask
     ) = running {
-        progress.response.value = LiveChatResponse(message.id, details)
+        val details = ChatResponseDetails()
+        progress.response.value = LiveChatResponse(agentEventRef.id, details)
         val env = makeEnv()
         val replyTask = ReplyTask(preparation = null, fallbackCreation = null, env = env)
         try {
             val video = replyTask.mediaClientPublic(CreatedMedia.Kind.VIDEO)
                 ?: throw MediaGenerationClient.Failure("请先在设置中配置视频模型，再查询结果。")
-            messageRepository.updateMessage(message.copy(status = MessageEntity.STATUS_STREAMING, errorMessage = null))
-            replyTask.waitForVideoPublic(task, video, message)
-            ReplyTask.completeAssistantReply(message.copy(errorMessage = null), appText("视频已生成。"), env)
+            replyTask.waitForVideoEventPublic(task, video, agentEventRef)
+            appText("视频已生成。")
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             if (error !is CancellationException) env.updateLiveDetails { it.failActiveCreation(error.message.orEmpty()) }
@@ -163,6 +179,16 @@ internal class DirectTurnExecutor(
         json = json,
         webPageReader = webPageReader
     )
+
+    /** 从事件流重建图片引用（供路由阶段使用） */
+    private fun latestImageReferencesFromEvents(
+        events: List<com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity>,
+        excluding: String
+    ): List<com.xhyyxl.paperbutterfly.domain.ChatImageReference> {
+        // 把事件流转为 MessageEntity 列表，再走现有逻辑
+        val fakeMessages = events.mapNotNull { it.toMessageEntity() }
+        return latestImageReferences(fakeMessages, excluding = excluding)
+    }
 
     companion object {
         const val MODE = "direct"

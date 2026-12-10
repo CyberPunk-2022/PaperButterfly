@@ -355,9 +355,40 @@ internal class ReplyTask(
     /** 供 resumeVideo 查询视频客户端。 */
     suspend fun mediaClientPublic(kind: CreatedMedia.Kind): MediaGenerationClient? = mediaClient(kind)
 
-    /** 供 resumeVideo 等待视频任务。 */
-    suspend fun waitForVideoPublic(task: SubmittedVideoTask, client: MediaGenerationClient, assistant: MessageEntity) {
-        waitForVideo(task, client, assistant)
+    /** 供 resumeVideo 等待视频任务（事件流版本）。 */
+    suspend fun waitForVideoEventPublic(task: SubmittedVideoTask, client: MediaGenerationClient,
+                                        agentEventRef: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) {
+        // 复用相同逻辑，以 agentEventRef.id 作为 messageId
+        val stub = com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity(
+            id = agentEventRef.id, conversationId = agentEventRef.conversationId,
+            seq = agentEventRef.seq, kindRawValue = agentEventRef.kindRawValue,
+            payloadJson = agentEventRef.payloadJson
+        )
+        // waitForVideo expects MessageEntity; we pass a stub and handle saving externally
+        // For now just call the video wait logic directly
+        repeat(120) { attempt ->
+            if (attempt > 0) kotlinx.coroutines.delay(10_000)
+            when (val st = client.videoState(task)) {
+                MediaGenerationClient.VideoState.Queued -> {
+                    progress.status.value = "视频正在排队…"
+                    updateLiveDetails { it.recordCreation(CreatedMedia.Kind.VIDEO, ActivityState.RUNNING, "排队中") }
+                }
+                MediaGenerationClient.VideoState.Running -> {
+                    progress.status.value = "正在生成视频…"
+                    updateLiveDetails { it.recordCreation(CreatedMedia.Kind.VIDEO, ActivityState.RUNNING, "生成中") }
+                }
+                is MediaGenerationClient.VideoState.Succeeded -> {
+                    val assistantMsg = stub.toMessageEntity() ?: return
+                    saveCreatedResult(CreatedMedia(CreatedMedia.Kind.VIDEO, st.url), assistantMsg)
+                    return
+                }
+                is MediaGenerationClient.VideoState.Failed -> {
+                    updateLiveDetails { it.copy(videoTask = null).recordCreation(CreatedMedia.Kind.VIDEO, ActivityState.FAILED, error = st.message) }
+                    throw MediaGenerationClient.Failure(st.message)
+                }
+            }
+        }
+        throw MediaGenerationClient.Failure("视频仍在服务端生成，可以稍后查询结果。")
     }
 
     internal suspend fun executeCreation(plan: ChatCreationPlan, history: List<MessageEntity>,

@@ -1,7 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
 import android.content.Context
-import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.domain.ChatResponder
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
@@ -13,13 +12,7 @@ import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
-/**
- * 一轮对话按意图分派的执行单元。`DirectTurnExecutor` 只负责路由，
- * 各意图的业务逻辑由对应的 Task 承担。与 iOS TurnTask protocol 对齐。
- */
-internal interface TurnTask {
-    suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity)
-}
+// TurnTask interface is defined in ChatTasks.kt
 
 /**
  * Task 执行时共享的基础设施：外部依赖、UI 状态、辅助方法。
