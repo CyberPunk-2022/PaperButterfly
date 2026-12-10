@@ -1,11 +1,18 @@
 import Foundation
 import PaperButterflyCore
 
+/// 一次 turn 执行所需的完整上下文。
+/// user / agentSlot / history 全部来自 TurnEventStore，不再持有 MessageEntity。
 @MainActor
 struct PersistedChatTurn {
-    let user: MessageEntity
-    let assistant: MessageEntity
-    let history: [MessageEntity]
+    /// 用户消息事件（kind = userMessage）
+    let user: TurnEvent
+    /// 用户附件事件（kind = userAttachment）
+    let attachments: [TurnEvent]
+    /// 助手消息的 event entity（用于写回结果事件）
+    let agentEventRef: TurnEventEntity
+    /// 历史 turns（供上下文组装）
+    let history: [TurnView]
     let model: ModelProfileEntity
     let provider: ProviderProfileEntity
     let shouldGenerateInitialTitle: Bool
@@ -32,8 +39,13 @@ struct DirectTurnExecutor: TurnExecutor {
 
     func start(_ turn: PersistedChatTurn, in session: ChatSessionController) -> TurnHandle {
         Self.localTask {
-            let question = turn.user.text
-            let route = ChatTurnPlanner.plan(question, attachments: turn.user.imageAttachments.map(\.id)) {
+            guard case .userMessage(let userPayload) = turn.user.payload else { return }
+            let question = userPayload.text
+            let attachmentIDs = turn.attachments.compactMap { event -> UUID? in
+                guard case .userAttachment(let p) = event.payload else { return nil }
+                return p.id
+            }
+            let route = ChatTurnPlanner.plan(question, attachments: attachmentIDs) {
                 session.latestImageReferences(in: turn.history)
             }
             let task: any TurnTask
@@ -41,10 +53,8 @@ struct DirectTurnExecutor: TurnExecutor {
             case .mediaAvailability(let kind):
                 task = CapabilityQueryTask(mediaKind: kind)
             case .reply(let reply):
-                // plan 现在只返回 .reply 或 .mediaAvailability，.creation 已废弃
                 task = ReplyTask(preparation: reply)
             case .creation(let plan):
-                // 兼容保留：此 case 已不会被触发
                 task = CreationTask(plan: plan)
             }
             try await task.execute(turn, in: session)
