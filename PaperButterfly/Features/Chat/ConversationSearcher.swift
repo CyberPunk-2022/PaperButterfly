@@ -141,25 +141,53 @@ actor ConversationSearcher {
     ) async throws {
         let ids = Array(targets.keys)
         guard !ids.isEmpty else { return }
-        var descriptor = FetchDescriptor<MessageEntity>(
-            predicate: #Predicate { ids.contains($0.conversationID) },
-            sortBy: [SortDescriptor(\.createdAt)]
+        // 搜索 TurnEventEntity（替代原 MessageEntity）
+        // 只搜 userMessage 和 agentMessage(finalAnswer) 两种 kind
+        let userKind = TurnEventKind.userMessage.rawValue
+        let agentKind = TurnEventKind.agentMessage.rawValue
+        var descriptor = FetchDescriptor<TurnEventEntity>(
+            predicate: #Predicate { ids.contains($0.conversationID) && ($0.kindRawValue == userKind || $0.kindRawValue == agentKind) },
+            sortBy: [SortDescriptor(\.seq)]
         )
         descriptor.includePendingChanges = false
         var visited = Set<UUID>()
-        for message in try context.fetch(descriptor, batchSize: 128) {
+        for entity in try context.fetch(descriptor, batchSize: 128) {
             try Task.checkCancellation()
-            let first = visited.insert(message.conversationID).inserted
-            guard let target = targets[message.conversationID],
-                  message.status == .completed,
-                  message.role == .user || message.role == .assistant else { continue }
-            if characters, first, message.role == .assistant, message.clientRequestID == nil { continue }
-            let pieces = message.role == .assistant && !characters
-                ? await cards.searchableText(message) : [message.text]
+            guard let event = entity.toTurnEvent() else { continue }
+            let first = visited.insert(entity.conversationID).inserted
+            guard let target = targets[entity.conversationID] else { continue }
+
+            let isUser: Bool
+            let text: String
+            let generativeReply: GenerativeReply?
+
+            switch event.payload {
+            case .userMessage(let p):
+                isUser = true
+                text = p.text
+                generativeReply = nil
+            case .agentMessage(let p):
+                guard p.isFinalAnswer else { continue }
+                // 角色开场白（开场白的 agentMessage 在 characters 模式下是第一条且用于展示，跳过）
+                if characters, first { continue }
+                isUser = false
+                text = p.text
+                // 查找同一会话的 generativeReply 事件（只处理当前事件附近的，简化为直接从文字搜索）
+                generativeReply = nil
+            default:
+                continue
+            }
+
+            let pieces: [String]
+            if !isUser && !characters && generativeReply == nil {
+                pieces = await cards.searchableText(text: text, reply: nil)
+            } else {
+                pieces = [text]
+            }
             try Task.checkCancellation()
             guard let snippet = pieces.lazy.compactMap(matcher.snippet).first else { continue }
-            collect(target, ConversationMessageMatch(id: message.id, conversationID: message.conversationID,
-                                                    time: message.createdAt, isUser: message.role == .user, snippet: snippet))
+            collect(target, ConversationMessageMatch(id: entity.id, conversationID: entity.conversationID,
+                                                    time: entity.createdAt, isUser: isUser, snippet: snippet))
         }
     }
 }
@@ -174,8 +202,8 @@ private final class SearchCardRuntime {
     }()
     private var cache: [String: [String]] = [:]
 
-    func searchableText(_ message: MessageEntity, isolation: isolated (any Actor)? = #isolation) async -> [String] {
-        guard let reply = message.generativeReply else { return await rawText(message.text) }
+    func searchableText(text: String, reply: GenerativeReply?, isolation: isolated (any Actor)? = #isolation) async -> [String] {
+        guard let reply else { return await rawText(text) }
         var texts: [String] = []
         for block in reply.blocks {
             if Task.isCancelled { break }

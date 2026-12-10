@@ -11,28 +11,33 @@ struct ReplyTask: TurnTask {
     let fallbackCreation: ChatCreationPlan? = nil
 
     func execute(_ turn: PersistedChatTurn, in session: ChatSessionController) async throws {
-        let normalizedDraft = turn.user.text
-        let history = turn.history
-        let userMessage = turn.user
-        let assistantMessage = turn.assistant
+        guard case .userMessage(let userPayload) = turn.user.payload else { return }
+        let normalizedDraft = userPayload.text
+        let historyTurns = turn.history
+        let agentEventRef = turn.agentEventRef
         let selectedModel = turn.model
         let selectedProvider = turn.provider
 
-        session.beginBackgroundExecution(for: assistantMessage)
+        session.beginBackgroundExecution(for: agentEventRef)
         defer { session.endBackgroundExecution() }
 
         session.liveResponseDetails?.executionRecord = TurnExecutionRecord(phase: .contextAssembly)
 
         let webTurn = ChatWebTurn(question: normalizedDraft) {
-            history.reversed().lazy
-                .filter { $0.role == .assistant && $0.status == .completed }
-                .compactMap(\.responseDetails)
+            historyTurns.reversed().lazy
+                .compactMap { turnView -> ChatResponseDetails? in
+                    guard let fa = turnView.finalAnswer,
+                          case .agentMessage(let p) = fa.payload,
+                          p.status == .completed else { return nil }
+                    return ChatResponseDetails.rebuild(from: turnView.agentEvents)
+                }
                 .first { !$0.referenceSources.isEmpty }
         }
         let links = webTurn.pageLinks(explicit: preparation?.pageLinks ?? [])
 
-        let requestMessages = session.makeRequestMessages(history: history, currentUserMessage: userMessage)
-        let sourceMessages = history + [userMessage]
+        // 组装发给模型的历史消息
+        let requestMessages = session.makeHistoryMessages(
+            turns: historyTurns, currentUser: turn.user, currentAttachments: turn.attachments)
         let visionModel = session.configuredVisionModel(for: selectedModel)
         let visionProvider = visionModel.flatMap { m in
             session.availableProviders.first { $0.id == m.providerID }
@@ -49,30 +54,31 @@ struct ReplyTask: TurnTask {
             && webTurn.allowsNetwork
             && preparation?.referencedImages == nil
             && preparation?.displayImages.isEmpty == true
-            && userMessage.imageAttachments.isEmpty
+            && turn.attachments.isEmpty
             && ChatWebImage.allowsAutomaticPortrait(in: normalizedDraft)
 
-        // 图片预搜快捷路径已移除：搜图意图由模型工具调用决定，不再客户端预判
         var imageSearch: ImageDisplaySearchResult?
 
         // ── 阶段 2: 上下文组装（图片理解 + 网页抓取）────────────────────
         try Task.checkCancellation()
         let imagePipeline = ImageUnderstandingPipeline(container: session.container)
-        let hasAttachments = !turn.user.imageAttachments.isEmpty
+        let hasAttachments = !turn.attachments.isEmpty
         let hasWebImages = !(preparation?.referencedImages ?? []).isEmpty
         if hasAttachments || hasWebImages {
             session.liveResponseDetails?.executionRecord?.begin(.imageUnderstanding)
         }
+        // 把历史 turns 中的附件传给图片理解管线
+        let sourceTurns = historyTurns + [TurnView(userEvent: turn.user, attachments: turn.attachments)]
         let prepared = try await imagePipeline.prepareMessages(
             requestMessages,
-            sourceMessages: sourceMessages,
+            sourceTurns: sourceTurns,
             draftTransportData: turn.draftTransportData,
             mainModel: selectedModel,
             mainProvider: selectedProvider,
             visionModel: visionModel,
             visionProvider: visionProvider,
             userQuestion: normalizedDraft,
-            selectedAttachmentIDs: fallbackCreation != nil ? [] : preparation?.referencedImages.map {
+            selectedAttachmentIDs: preparation?.referencedImages.map {
                 Set($0.compactMap { if case .attachment(let id) = $0 { id } else { nil } })
             },
             onStatus: { [weak session] status in
@@ -121,7 +127,7 @@ struct ReplyTask: TurnTask {
             if let imageSearch { initial = imageSearch }
             else {
                 initial = try await session.searchDisplayImages(
-                    imageLookup, key: key, history: history, inspectionQuestion: inspectionQuestion)
+                    imageLookup, key: key, turns: historyTurns, inspectionQuestion: inspectionQuestion)
             }
             imageSearch = initial
             displayImages = initial.images
@@ -140,8 +146,7 @@ struct ReplyTask: TurnTask {
         session.statusText = requestingStatus
 
         let searchAgain: (@MainActor @Sendable (String) async throws -> ImageDisplaySearchResult)?
-        if let imageLookup, let imageSearch,
-           let initialQuery = imageSearch.query, imageSearch.images.isEmpty,
+        if let imageLookup, let imageSearch, let initialQuery = imageSearch.query, imageSearch.images.isEmpty,
            let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             var attempted = Set([Self.searchKey(initialQuery)])
             var found: ImageDisplaySearchResult?
@@ -169,16 +174,20 @@ struct ReplyTask: TurnTask {
         let media = await session.mediaAvailability()
         try Task.checkCancellation()
 
-        // 工具执行始终开放：意图由模型决定，不再预判
         var dispatched: Set<CreatedMedia.Kind> = []
         let creationTools = ChatCreationTools(
             imageConfigured: media.imageConfigured,
             videoConfigured: media.videoConfigured,
             allowExecution: true
-        ) { tool, prompt in
+        ) { [weak session] tool, prompt in
+            guard let session else { return .message("会话已结束。") }
+            let attachmentIDs = turn.attachments.compactMap { event -> UUID? in
+                guard case .userAttachment(let p) = event.payload else { return nil }
+                return p.id
+            }
             let plan = ChatTurnPlanner.planTool(tool, request: normalizedDraft,
-                                                attachments: userMessage.imageAttachments.map(\.id)) {
-                session.latestImageReferences(in: history + [assistantMessage])
+                                                attachments: attachmentIDs) {
+                session.latestImageReferences(in: historyTurns)
             }
             dispatched.insert(tool.kind)
             let stepKind: StepRecord.Kind = tool.kind == .image ? .imageCreation : .videoCreation
@@ -186,8 +195,7 @@ struct ReplyTask: TurnTask {
             let countBefore = session.liveResponseDetails?.media.count ?? 0
             do {
                 let message = try await session.executeCreation(
-                    plan, messages: sourceMessages + [assistantMessage],
-                    assistant: assistantMessage, preparedPrompt: prompt)
+                    plan, turns: historyTurns, agentEventRef: agentEventRef, preparedPrompt: prompt)
                 let generated = (session.liveResponseDetails?.media.count ?? 0) > countBefore
                 session.liveResponseDetails?.executionRecord?.finish(stepKind, failed: !generated)
                 return generated ? .generated : .message(message)
@@ -202,10 +210,11 @@ struct ReplyTask: TurnTask {
 
         var messages = prepared.messages
         var cardPrompt: String?
-        if fallbackCreation == nil,
-           let prompt = session.cardInstructionsForReply(
-               questions: [userMessage.text]
-                   + history.reversed().filter { $0.role == .user }.prefix(2).map(\.text),
+        if let prompt = session.cardInstructionsForReply(
+               questions: [normalizedDraft] + historyTurns.reversed().compactMap { turn -> String? in
+                   guard case .userMessage(let p) = turn.userEvent.payload else { return nil }
+                   return p.text
+               }.prefix(2),
                network: webTurn.allowsNetwork,
                searchImages: key?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) {
             cardPrompt = prompt
@@ -215,12 +224,14 @@ struct ReplyTask: TurnTask {
                 messages.insert(ChatMessage(role: .system, content: [.text(prompt)]), at: 0)
             }
         }
+
+        // 图片引用证据
         if let preparation,
            let references = preparation.referencedImages,
            preparation.referencesHistory || references.isEmpty,
            let index = messages.lastIndex(where: { $0.role == .user }),
            let evidence = try await session.referencedImageEvidence(
-               references, positions: preparation.referencedPositions, history: history,
+               references, positions: preparation.referencedPositions, turns: historyTurns,
                question: normalizedDraft,
                model: selectedModel.capabilities.contains(.vision) ? selectedModel : visionModel,
                provider: selectedModel.capabilities.contains(.vision) ? selectedProvider : visionProvider,
@@ -251,7 +262,7 @@ struct ReplyTask: TurnTask {
                         using: llmProvider, model: request.model, prompt: cardPrompt)
                 }
                 try Task.checkCancellation()
-                session.handle(event: event, assistantMessage: assistantMessage)
+                session.handle(event: event, agentEventRef: agentEventRef)
             }
         } catch {
             try Task.checkCancellation()
@@ -261,23 +272,21 @@ struct ReplyTask: TurnTask {
         try Task.checkCancellation()
 
         // ── 完成 ──────────────────────────────────────────────────────────
-        if assistantMessage.status != .failed {
+        if case .agentMessage(let p) = agentEventRef.toTurnEvent()?.payload, p.status != .failed {
             if mayLoadPortrait {
                 let profile = GenerativeUICatalog.portraitSubject(
-                    assistantMessage.generativeReply ?? session.liveGenerativeReply)
+                    session.liveGenerativeReply ?? (try? JSONDecoder().decode(GenerativeReply.self, from: Data((agentEventRef.decode(AgentMessagePayload.self)?.text ?? "").utf8))))
                 if let image = VerifiedPortraits.forIntroduction(normalizedDraft) {
                     let matchingProfile = profile.flatMap {
                         VerifiedPortraits.forImageQuery($0.title)?.url == image.url ? $0 : nil
                     }
-                    _ = try await session.loadVerifiedPortrait(
-                        image, query: normalizedDraft, profile: matchingProfile)
+                    _ = try await session.loadVerifiedPortrait(image, query: normalizedDraft, profile: matchingProfile)
                 } else if let profile, normalizedDraft.localizedCaseInsensitiveContains(profile.title) {
-                    try await session.loadProfilePortraits(
-                        profile, fetchedPages: fetchedPages, key: webTurn.allowsSearch ? key : nil)
+                    try await session.loadProfilePortraits(profile, fetchedPages: fetchedPages, key: webTurn.allowsSearch ? key : nil)
                 }
             }
             session.liveResponseDetails?.executionRecord?.phase = .finished
-            assistantMessage.status = .completed
+            session.updateAgentEventStatus(agentEventRef, status: .completed)
             session.statusText = nil
             session.persistChanges()
 

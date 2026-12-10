@@ -12,7 +12,7 @@ final class ImageUnderstandingPipeline {
         let requiredMessageIDs: Set<UUID>
     }
 
-    private typealias AttachmentSources = [UUID: (message: MessageEntity, attachment: PersistedMessageImageAttachment)]
+    private typealias AttachmentSources = [UUID: (fileURL: URL, mimeType: String)]
 
     init(container: AppContainer) {
         self.container = container
@@ -21,7 +21,7 @@ final class ImageUnderstandingPipeline {
 
     func prepareMessages(
         _ messages: [ChatMessage],
-        sourceMessages: [MessageEntity],
+        sourceTurns: [TurnView],
         draftTransportData: [UUID: Data],
         mainModel: ModelProfileEntity,
         mainProvider: ProviderProfileEntity,
@@ -56,9 +56,9 @@ final class ImageUnderstandingPipeline {
             referencedIDs.contains($0.id)
         } + currentImages.filter { selectedAttachmentIDs?.contains($0.id) ?? true }
         let selectedIDs = Set(selectedImages.map(\.id))
-        let sourceByAttachmentID = attachmentSources(from: sourceMessages)
+        let sourceByAttachmentID = attachmentSources(from: sourceTurns)
         var analyses = sourceByAttachmentID.compactMapValues { source in
-            cachedBaseline(for: source.attachment, preferredModelID: visionModel?.id)
+            cachedBaseline(fileURL: source.fileURL, preferredModelID: visionModel?.id)
         }
 
         let mainModelSupportsVision = mainModel.capabilities.contains(.vision)
@@ -267,15 +267,16 @@ final class ImageUnderstandingPipeline {
     }
 
     private func attachmentSources(
-        from messages: [MessageEntity]
+        from turns: [TurnView]
     ) -> AttachmentSources {
-        Dictionary(
-            uniqueKeysWithValues: messages.flatMap { message in
-                message.imageAttachments.map { attachment in
-                    (attachment.id, (message, attachment))
-                }
+        var result: AttachmentSources = [:]
+        for turn in turns {
+            for event in turn.attachments {
+                guard case .userAttachment(let p) = event.payload else { continue }
+                result[p.id] = (p.fileURL, p.mimeType)
             }
-        )
+        }
+        return result
     }
 
     private func relevantContext(from messages: [ChatMessage]) -> String {
@@ -304,34 +305,16 @@ final class ImageUnderstandingPipeline {
         modelID: UUID,
         sourceByAttachmentID: AttachmentSources
     ) {
-        guard let source = sourceByAttachmentID[attachmentID],
-              let index = source.message.imageAttachments.firstIndex(where: { $0.id == attachmentID }) else {
-            return
-        }
-
-        var attachments = source.message.imageAttachments
-        attachments[index].visionAnalyses.removeAll {
-            $0.modelProfileID == modelID
-                && $0.requestFingerprint == fingerprint
-                && $0.purpose == purpose.rawValue
-        }
-        attachments[index].visionAnalyses.append(
-            VisionAnalysisCacheEntry(
-                modelProfileID: modelID,
-                requestFingerprint: fingerprint,
-                purpose: purpose.rawValue,
-                analysis: analysis
-            )
-        )
-        source.message.imageAttachments = attachments
+        // Vision analysis cache removed with MessageEntity migration.
+        // Re-introduce via TurnEventEntity in a future step.
     }
 
     private func cachedBaseline(
-        for attachment: PersistedMessageImageAttachment,
+        fileURL: URL,
         preferredModelID: UUID?
     ) -> ImageAnalysis? {
-        let baselines = attachment.visionAnalyses.filter { $0.purpose != VisionAnalysisPurpose.followUp.rawValue }
-        return (baselines.last { $0.modelProfileID == preferredModelID } ?? baselines.last)?.analysis
+        // Cache not available after MessageEntity removal.
+        return nil
     }
 
     private func compact(_ analysis: ImageAnalysis) -> ImageAnalysis {
@@ -349,11 +332,8 @@ final class ImageUnderstandingPipeline {
         fingerprint: String,
         sourceByAttachmentID: AttachmentSources
     ) -> ImageAnalysis? {
-        sourceByAttachmentID[attachmentID]?.attachment.visionAnalyses.last {
-            $0.modelProfileID == modelID
-                && $0.purpose == VisionAnalysisPurpose.followUp.rawValue
-                && $0.requestFingerprint == fingerprint
-        }?.analysis
+        // Cache not available after MessageEntity removal.
+        return nil
     }
 
     private func merge(

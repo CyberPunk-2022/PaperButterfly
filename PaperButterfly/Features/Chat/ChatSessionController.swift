@@ -167,8 +167,8 @@ final class ChatSessionController: ObservableObject {
               let selectedProvider = availableProviders.first(where: { $0.id == selectedModel.providerID }) else { return }
 
         // 找到归属的 TurnView
-        guard let turnView = turns.last(where: { $0.agentEvents.contains { $0.id == agentEventRef.id } }),
-              let userTurnEvent = turnView.userEvent.payload as? UserMessagePayload == false ? turnView.userEvent : nil else { return }
+        guard let turnView = turns.last(where: { $0.agentEvents.contains { $0.id == agentEventRef.id } }) else { return }
+        let userTurnEvent = turnView.userEvent
 
         // 重置 executionRecord phase
         if let record = turnView.executionRecord {
@@ -323,10 +323,9 @@ final class ChatSessionController: ObservableObject {
             statusText = status
 
         case let .contextTrimmed(omitted):
-            let activity = ChatActivity(id: "context-trim:\(UUID())", kind: .contextTrim, state: .completed,
-                                        text: "本轮请求省略了 \(omitted) 条较早的消息。")
-            liveResponseDetails?.recordResearchActivity(activity)
-            try? eventStore.append(.contextTrim, payload: activity, to: conversation.id)
+            liveResponseDetails?.recordContextTrim(omittedMessages: omitted)
+            let activity = liveResponseDetails?.activityTimeline.last { $0.kind == .contextTrim }
+            if let activity { try? eventStore.append(.contextTrim, payload: activity, to: conversation.id) }
 
         case .toolLoopStopped:
             break
@@ -404,7 +403,7 @@ final class ChatSessionController: ObservableObject {
 
     // MARK: - 助手事件状态更新
 
-    private func updateAgentEventText(_ entity: TurnEventEntity, text: String? = nil,
+    func updateAgentEventText(_ entity: TurnEventEntity, text: String? = nil,
                                       status: TurnMessageStatus? = nil) {
         guard var payload: AgentMessagePayload = entity.decode(AgentMessagePayload.self) else { return }
         if let text { payload.text = text }
@@ -414,7 +413,7 @@ final class ChatSessionController: ObservableObject {
         entity.payloadJSON = json
     }
 
-    private func updateAgentEventStatus(_ entity: TurnEventEntity, status: TurnMessageStatus,
+    func updateAgentEventStatus(_ entity: TurnEventEntity, status: TurnMessageStatus,
                                         errorMessage: String? = nil) {
         guard var payload: AgentMessagePayload = entity.decode(AgentMessagePayload.self) else { return }
         payload.status = status
@@ -460,7 +459,7 @@ final class ChatSessionController: ObservableObject {
                 previous: details.galleryManifest
             )
             if let manifest {
-                try? eventStore.replaceLatest(.galleryManifest, payload: manifest, to: conversation.id)
+                try? eventStore.replaceLatest(.galleryManifest, payload: manifest, in: conversation.id)
                 details.galleryManifest = manifest
             }
         }
@@ -579,7 +578,7 @@ final class ChatSessionController: ObservableObject {
                         liveResponseDetails?.startCreation(.video, detail: "提交任务")
                     }
                 liveResponseDetails?.videoTask = job
-                try? eventStore.replaceLatest(.videoTask, payload: job, to: conversation.id)
+                try? eventStore.replaceLatest(.videoTask, payload: job, in: conversation.id)
                 try modelContext.save()
                 try await waitForVideo(job, client: video, agentEventRef: agentEventRef)
             }
@@ -695,7 +694,7 @@ final class ChatSessionController: ObservableObject {
         }
 
         // 用户消息
-        let userContent = makeUserContent(turnView.user, attachments: turnView.attachments)
+        let userContent = makeUserContent(turnView.userEvent, attachments: turnView.attachments)
         if !userContent.isEmpty {
             requestMessages.append(ChatMessage(id: turnView.userEvent.id, role: .user,
                                                content: userContent, createdAt: turnView.userEvent.createdAt))
