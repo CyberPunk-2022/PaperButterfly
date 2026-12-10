@@ -2,7 +2,7 @@
 
 提案中，尚未实施。2026-12-10。iOS、Android。
 
-依托 [Turn 执行引擎](TURN_ENGINE_DESIGN.md)的分层结构，在手机上补齐四项 Agent 核心能力：中断恢复、Ask User、长任务进度可见、跨轮持续任务。这四项能力对齐移动端的真实约束，不引入 PC 端才有意义的能力（代码执行、多 Agent 树、沙箱权限）。
+依托 [Turn 执行引擎](TURN_ENGINE_DESIGN.md)的分层结构，在手机上补齐五项 Agent 核心能力：中断恢复、Agent 主动通信（Ask User + Report Progress）、长任务进度可见、跨轮持续任务。这些能力对齐移动端的真实约束，不引入 PC 端才有意义的能力（代码执行、多 Agent 树、沙箱权限）。
 
 ---
 
@@ -36,13 +36,38 @@
 
 ---
 
-## 二、Ask User（结构化追问）
+## 二、Agent 主动通信：Ask User 与 Report Progress
 
-### 设计原则
+这两个工具共同构成 Agent 在多步骤任务中与用户沟通的机制，对应 Codex 的 `request_user_input` 和 `send_message_to_user`。两者的本质区别：
 
-**不依赖生成式 UI**。Ask User 是 Agent 能力的一部分，即使用户关闭了生成式 UI 开关，模型也应该能暂停任务等待用户回答。实现方式是在 `ChatResponseDetails` 里引入一个独立字段，UI 层读取这个字段渲染原生卡片。
+| 工具 | 模型调用后 | 任务状态 | 用户必须操作 |
+|---|---|---|---|
+| `ask_user` | 任务挂起，等回答 | `.waitingForUser` | 是，回答后继续 |
+| `report_progress` | 任务继续，不等待 | `.streaming`（不变） | 否，只是告知 |
 
-### 数据结构
+有了这两个工具，模型可以在多轮作业中主动汇报进度，实现类似 Codex 的交互模式：
+
+```
+用户："帮我调研近期国内 AI 应用融资情况，整理成报告"
+
+模型：[调用 search_web]
+模型：[调用 report_progress] → "已搜索到 15 条资讯，正在筛选近 3 个月的融资事件…"
+模型：[调用 fetch_page × 3]
+模型：[调用 report_progress] → "已读取 3 篇深度报道，发现 12 起融资，正在整理金额和轮次…"
+模型：[输出正式回复]           → 完整报告
+```
+
+**两个工具都不依赖生成式 UI**，渲染均为原生组件，`allowsGenerativeUI` 开关对它们无效。
+
+---
+
+### 2a. Ask User（结构化追问）
+
+#### 设计原则
+
+Ask User 是 Agent 能力的一部分，即使用户关闭了生成式 UI 开关，模型也应该能暂停任务等待用户回答。实现方式是在 `ChatResponseDetails` 里引入一个独立字段，UI 层读取这个字段渲染原生卡片。
+
+#### 数据结构
 
 ```
 AgentQuestion（新增，写入 ChatResponseDetails.pendingQuestion）
@@ -55,12 +80,12 @@ AgentQuestion（新增，写入 ChatResponseDetails.pendingQuestion）
       .confirmation           // 执行前确认（高风险操作）
 ```
 
-### 执行流程
+#### 执行流程
 
 ```
 ReplyTask 执行中
   ↓
-模型调用 ask_user 工具（新增工具，spec 见下）
+模型调用 ask_user 工具
   ↓
 客户端挂起当前 turn：
   - assistantMessage.status = .waitingForUser（新增状态）
@@ -76,7 +101,7 @@ UI 渲染原生 Ask User 卡片（原生 SwiftUI / Compose 组件，非 OpenUI�
 恢复 ReplyTask（从 ask_user tool result 继续 react loop）
 ```
 
-### ask_user 工具 spec
+#### ask_user 工具 spec
 
 ```json
 {
@@ -90,7 +115,7 @@ UI 渲染原生 Ask User 卡片（原生 SwiftUI / Compose 组件，非 OpenUI�
 }
 ```
 
-### UI 卡片规范
+#### UI 卡片规范
 
 原生卡片，不经过 OpenUI 渲染管线：
 
@@ -113,7 +138,7 @@ UI 渲染原生 Ask User 卡片（原生 SwiftUI / Compose 组件，非 OpenUI�
 - 卡片出现时输入框禁用（发送按钮置灰），避免用户绕过卡片直接发新消息
 - 用户回答后卡片折叠为已回答状态，不可修改
 
-### 对现有状态机的修改
+#### 对现有状态机的修改
 
 ```
 MessageStatus 新增：
@@ -126,7 +151,7 @@ TurnExecutionRecord 新增：
   pendingQuestion: AgentQuestion?  // 写入时同步写入 responseDetails
 ```
 
-### 验收
+#### 验收
 | 场景 | 预期 |
 | --- | --- |
 | 模型调用 ask_user（有选项）| 消息变为 waitingForUser，显示选项卡片，输入框禁用 |
@@ -134,6 +159,82 @@ TurnExecutionRecord 新增：
 | 生成式 UI 关闭时 | 卡片仍然正常显示（原生组件） |
 | 用户在卡片回答前关闭 App | 重启后卡片仍然可见，可继续回答 |
 | ask_user 中途强杀进程 | 重启后 status = waitingForUser，卡片可见，用户回答后恢复任务 |
+
+---
+
+### 2b. Report Progress（主动汇报）
+
+#### 设计原则
+
+模型可以在不打断任务的情况下向用户发送一条消息，告知已完成什么、下一步要做什么。这让长任务具备"边做边说"的体验，不需要用户等到最后才看到结果。
+
+#### 数据结构
+
+```
+AgentProgressReport（新增，写入助手消息 responseDetails 或作为独立条目）
+├── id: String
+└── text: String              // 汇报内容，模型生成
+```
+
+进度汇报以**独立的助手消息**写入对话，区别于正式回复：
+
+```
+MessageKind（新增字段，写入 MessageEntity）
+  .reply         // 正式回复（现有行为）
+  .progressReport  // 进度汇报，不计入历史上下文
+```
+
+`.progressReport` 消息在历史组装时不加入发给模型的 messages（避免污染上下文），但在 UI 里正常显示，气泡样式轻量化（无操作按钮，时间戳较小）。
+
+#### report_progress 工具 spec
+
+```json
+{
+  "name": "report_progress",
+  "description": "向用户发送一条进度消息，然后继续执行任务。用于多步骤任务中告知用户当前阶段和下一步计划。不要在任务完成后调用，完成后直接输出正式回复即可。message 字段可以包含 Markdown 和 OpenUI 程序块，渲染方式与正式回复相同。",
+  "parameters": {
+    "message": "string — 发给用户的进度说明，可含 Markdown 或 OpenUI 卡片"
+  }
+}
+```
+
+**与生成式 UI 的兼容性**：`message` 字段走同一套 Markdown 解析和 OpenUI 渲染管线——有程序块就渲染卡片，没有就显示纯文本气泡。生成式 UI 开关只控制正式回复是否注入卡片提示词，对 `report_progress` 的渲染无影响。唯一约束：进度消息不加入历史上下文（`kind = .progressReport`），模型在后续决策里看不到它的内容，包括卡片数据。需要后续轮次复用的数据应放进 tool result 或正式回复，不要只放在进度卡片里。
+
+#### 执行流程
+
+```
+ReplyTask 执行中（react loop 进行中）
+  ↓
+模型调用 report_progress 工具
+  ↓
+客户端：
+  - 创建新的助手消息（kind = .progressReport，status = .completed）
+  - 写入数据库
+  - UI 立即渲染这条消息
+  - 返回 tool result：{ "status": "delivered" }
+  ↓
+react loop 继续，任务不停止
+```
+
+#### UI 样式
+
+进度汇报气泡与正式回复气泡区分：
+
+```
+┌─────────────────────────────────────┐
+│  💬  已搜索到 15 条资讯，正在筛选   │  ← 轻量气泡，无操作按钮
+│      近 3 个月的融资事件…           │
+│                           16:34:21  │
+└─────────────────────────────────────┘
+```
+
+#### 验收
+| 场景 | 预期 |
+| --- | --- |
+| 模型调用 report_progress | 对话里立即出现进度消息，任务不停止 |
+| 生成式 UI 关闭 | 进度消息仍然显示（原生气泡） |
+| 进度消息不加入下一轮上下文 | 发给模型的 messages 里不含 progressReport 消息 |
+| 多条进度消息 | 依次显示在正式回复前，历史对话里保留 |
 
 ---
 
@@ -257,26 +358,27 @@ StepRecord 补充字段：
 
 ---
 
-## 四项能力的依赖关系
+## 五项能力的依赖关系
 
 ```
-中断恢复（步骤四，依赖步骤一的 TurnExecutionRecord）
-    └── 是 Ask User 和进度卡的前提（需要 waitingForUser 状态可持久化）
+中断恢复（依赖步骤一的 TurnExecutionRecord）
+    └── 是 Ask User 的前提（需要 waitingForUser 状态可持久化）
 
-Ask User
-    └── 依赖中断恢复的状态持久化
-    └── 需要在工具列表里加 ask_user（ReplyTask 组装 ChatRequest 时）
+Agent 主动通信
+    ├── Ask User：依赖中断恢复的状态持久化；需加 ask_user 工具
+    └── Report Progress：独立，不依赖其他能力；需加 report_progress 工具
+        └── 可嵌入 OpenUI 卡片，走同一渲染管线，不受生成式 UI 开关影响
 
 长任务进度可见
     └── 依赖 StepRecord.displayLabel 补充（TurnExecutionRecord 已有骨架）
-    └── 独立 UI 组件，不依赖其他三项
+    └── 独立 UI 组件，不依赖其他能力
 
 跨轮持续任务（视频）
     └── 现有 resumeVideo 路径已完整，只补自动触发逻辑
-    └── 不依赖其他三项，可独立实现
+    └── 不依赖其他能力，可独立实现
 ```
 
-**建议实施顺序**：跨轮持续任务（改动最小，自动触发逻辑独立） → 长任务进度可见（UI 层，不改核心逻辑） → 中断恢复（状态机改动） → Ask User（依赖中断恢复的状态基础）。
+**建议实施顺序**：跨轮持续任务（改动最小） → Report Progress（工具+轻量消息写入，独立） → 长任务进度可见（UI 层）→ 中断恢复（状态机改动） → Ask User（依赖中断恢复）。
 
 ---
 
@@ -285,4 +387,4 @@ Ask User
 - [Turn 执行引擎提案](TURN_ENGINE_DESIGN.md) — TurnExecutionRecord / StepRecord / TurnPhase 定义
 - [F_09 视频生成与任务恢复](features/F_09_video-generation.md) — resumeVideo 现有路径
 - [F_11 手机端 Agent 执行与素材](features/F_11_mobile-agent.md) — 中断恢复待验收场景
-- Codex `request_user_input` tool spec — Ask User 工具设计参考
+- Codex `request_user_input` / `send_message_to_user` tool spec — Ask User / Report Progress 设计参考
