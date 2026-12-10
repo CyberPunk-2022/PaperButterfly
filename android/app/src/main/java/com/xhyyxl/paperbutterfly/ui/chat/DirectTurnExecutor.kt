@@ -3,6 +3,8 @@ package com.xhyyxl.paperbutterfly.ui.chat
 import com.xhyyxl.paperbutterfly.localization.AppLocalization
 import com.xhyyxl.paperbutterfly.localization.AppLanguage
 import com.xhyyxl.paperbutterfly.localization.appText
+import com.xhyyxl.paperbutterfly.domain.TurnExecutionRecord
+import com.xhyyxl.paperbutterfly.domain.TurnPhase
 import android.content.Context
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
@@ -126,6 +128,9 @@ internal class DirectTurnExecutor(
             val fallbackCreation = (route as? ChatTurnPlanner.Route.Creation)?.plan
             isCreation = fallbackCreation != null
 
+            // 初始化执行记录，phase = CONTEXT_ASSEMBLY
+            updateLiveDetails { it.copy(executionRecord = TurnExecutionRecord(phase = TurnPhase.CONTEXT_ASSEMBLY)) }
+
             val webTurn = ChatWebTurn(content) {
                 rawHistory.asReversed().asSequence().filter {
                     it.role == MessageEntity.ROLE_ASSISTANT && it.status == MessageEntity.STATUS_COMPLETED
@@ -214,6 +219,12 @@ internal class DirectTurnExecutor(
             updateLiveDetails { it.copy(webImages = displayImages, imageComparison = preparation?.compareImages == true) }
             ensureActive()
             progress.status.value = appText("正在请求 {model}…").replace("{model}", mainModel.displayName)
+
+            // 上下文组装完成，进入模型请求阶段，立即持久化供中断恢复使用
+            updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.MODEL_REQUEST)) }
+            messageRepository.updateMessage(
+                assistantMessage.copy(responseDetailsJson = progress.responseDetailsJson(ActivityState.RUNNING))
+            )
             val searchAgain: (suspend (String) -> ImageDisplaySearchResult)? =
                 if (imageLookup != null && imageSearch?.query != null && imageSearch.images.isEmpty() && searchKey != null) {
                     val attempted = mutableSetOf(imageQueryKey(imageSearch.query))
@@ -344,6 +355,11 @@ internal class DirectTurnExecutor(
                     ?.let { ChatImageReference.Attachment(it.id) }
                 val remaining = fallbackCreation.steps.filterNot { it.mediaKind in dispatched }
                 if (remaining.isNotEmpty() && (dispatched.isEmpty() || generatedImage != null)) {
+                    // 进入创作兜底阶段，持久化供中断恢复使用
+                    updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.CREATION)) }
+                    messageRepository.updateMessage(
+                        assistantMessage.copy(responseDetailsJson = progress.responseDetailsJson(ActivityState.RUNNING))
+                    )
                     val pending = fallbackCreation.copy(steps = remaining.map { it.usingPreviousImage(generatedImage) })
                     val current = messageRepository.getMessageById(assistantMessage.id)
                     val history = rawHistory.filterNot { it.id == assistantMessage.id } + listOfNotNull(current)
@@ -367,6 +383,8 @@ internal class DirectTurnExecutor(
                 }
             }
             check(reply.isNotBlank()) { "模型没有返回可显示的回答。" }
+            // 正常完成，标记 FINISHED
+            updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.FINISHED)) }
             completeAssistantReply(assistantMessage, reply)
         } catch (error: Exception) {
             ensureActive()

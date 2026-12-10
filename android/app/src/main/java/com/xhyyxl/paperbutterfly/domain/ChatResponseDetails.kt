@@ -76,10 +76,12 @@ data class ChatResponseDetails(
     val imageComparison: Boolean = false,
     val media: List<CreatedMedia> = emptyList(),
     val videoTask: SubmittedVideoTask? = null,
-    val galleryManifest: GalleryManifest? = null
+    val galleryManifest: GalleryManifest? = null,
+    /** 本轮执行进度记录。进程被杀后从此字段恢复执行位置。旧消息无此字段时为 null。 */
+    val executionRecord: TurnExecutionRecord? = null
 ) {
     val hasSavedDetails: Boolean get() = webSearchEnabled || usedWebSearch || reasoning.isNotEmpty() || activities.isNotEmpty() ||
-        webImages.isNotEmpty() || media.isNotEmpty() || videoTask != null
+        webImages.isNotEmpty() || media.isNotEmpty() || videoTask != null || executionRecord != null
     val visibleActivities: List<ChatActivity>
         get() {
             val rows = activities.filterNotTo(mutableListOf()) { it.kind == ActivityKind.THINKING }
