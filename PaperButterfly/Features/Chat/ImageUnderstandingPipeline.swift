@@ -6,6 +6,15 @@ import PaperButterflyCore
 final class ImageUnderstandingPipeline {
     private let container: AppContainer
     private let imageAnalysisTool: ImageAnalysisTool
+    // Session-level in-memory cache: (attachmentID, fingerprint, purpose, modelID) → analysis
+    private var memoryCache: [CacheKey: ImageAnalysis] = [:]
+
+    private struct CacheKey: Hashable {
+        let attachmentID: UUID
+        let fingerprint: String
+        let purpose: String
+        let modelID: UUID
+    }
 
     struct PreparedMessages {
         let messages: [ChatMessage]
@@ -29,6 +38,8 @@ final class ImageUnderstandingPipeline {
         visionProvider: ProviderProfileEntity?,
         userQuestion: String,
         selectedAttachmentIDs: Set<UUID>? = nil,
+        eventStore: TurnEventStore? = nil,
+        conversationID: UUID? = nil,
         onStatus: (String) -> Void
     ) async throws -> PreparedMessages {
         guard let currentMessage = messages.last else {
@@ -58,7 +69,14 @@ final class ImageUnderstandingPipeline {
         let selectedIDs = Set(selectedImages.map(\.id))
         let sourceByAttachmentID = attachmentSources(from: sourceTurns)
         var analyses = sourceByAttachmentID.compactMapValues { source in
-            cachedBaseline(fileURL: source.fileURL, preferredModelID: visionModel?.id)
+            // 从内存或事件流读取缓存的基线分析
+            cachedBaseline(fileURL: source.fileURL, preferredModelID: visionModel?.id,
+                           attachmentID: nil, eventStore: eventStore, conversationID: conversationID)
+        }
+        // 用 attachmentID 更精确地查找缓存
+        for (id, source) in sourceByAttachmentID where analyses[id] == nil {
+            analyses[id] = cachedBaseline(fileURL: source.fileURL, preferredModelID: visionModel?.id,
+                                          attachmentID: id, eventStore: eventStore, conversationID: conversationID)
         }
 
         let mainModelSupportsVision = mainModel.capabilities.contains(.vision)
@@ -77,6 +95,8 @@ final class ImageUnderstandingPipeline {
                     recentContext: relevantContext(from: history),
                     userQuestion: userQuestion,
                     forceRefresh: forceRefresh,
+                    eventStore: eventStore,
+                    conversationID: conversationID,
                     onStatus: onStatus
                 )
             } else if forceRefresh || selectedImages.contains(where: { analyses[$0.id] == nil }) {
@@ -142,6 +162,8 @@ final class ImageUnderstandingPipeline {
         recentContext: String,
         userQuestion: String,
         forceRefresh: Bool,
+        eventStore: TurnEventStore?,
+        conversationID: UUID?,
         onStatus: (String) -> Void
     ) async throws {
         var candidates: [VisionAnalysisCandidate] = []
@@ -177,7 +199,9 @@ final class ImageUnderstandingPipeline {
                 fingerprint: "baseline-v2",
                 purpose: .baseline,
                 modelID: visionModel.id,
-                sourceByAttachmentID: sourceByAttachmentID
+                sourceByAttachmentID: sourceByAttachmentID,
+                eventStore: eventStore,
+                conversationID: conversationID
             )
         }
 
@@ -215,7 +239,9 @@ final class ImageUnderstandingPipeline {
                 for: attachment.id,
                 modelID: visionModel.id,
                 fingerprint: fingerprint,
-                sourceByAttachmentID: sourceByAttachmentID
+                sourceByAttachmentID: sourceByAttachmentID,
+                eventStore: eventStore,
+                conversationID: conversationID
                ) {
                 supplement = cached
             } else {
@@ -236,7 +262,9 @@ final class ImageUnderstandingPipeline {
                     fingerprint: fingerprint,
                     purpose: .followUp,
                     modelID: visionModel.id,
-                    sourceByAttachmentID: sourceByAttachmentID
+                    sourceByAttachmentID: sourceByAttachmentID,
+                    eventStore: eventStore,
+                    conversationID: conversationID
                 )
             }
             analyses[attachment.id] = merge(baseline: baseline, supplement: supplement)
@@ -303,17 +331,49 @@ final class ImageUnderstandingPipeline {
         fingerprint: String,
         purpose: VisionAnalysisPurpose,
         modelID: UUID,
-        sourceByAttachmentID: AttachmentSources
+        sourceByAttachmentID: AttachmentSources,
+        eventStore: TurnEventStore?,
+        conversationID: UUID?
     ) {
-        // Vision analysis cache removed with MessageEntity migration.
-        // Re-introduce via TurnEventEntity in a future step.
+        // 写入内存缓存
+        let key = CacheKey(attachmentID: attachmentID, fingerprint: fingerprint,
+                           purpose: purpose.rawValue, modelID: modelID)
+        memoryCache[key] = analysis
+
+        // 持久化到事件流（replaceLatest 覆盖同一附件的旧缓存）
+        if let eventStore, let conversationID {
+            let payload = VisionCachePayload(attachmentID: attachmentID, fingerprint: fingerprint,
+                                              purpose: purpose.rawValue, modelID: modelID, analysis: analysis)
+            try? eventStore.replaceLatest(.visionCache, payload: payload, in: conversationID)
+        }
     }
 
     private func cachedBaseline(
         fileURL: URL,
-        preferredModelID: UUID?
+        preferredModelID: UUID?,
+        attachmentID: UUID?,
+        eventStore: TurnEventStore?,
+        conversationID: UUID?
     ) -> ImageAnalysis? {
-        // Cache not available after MessageEntity removal.
+        // 1. 内存缓存（最快）
+        if let attachmentID, let preferredModelID {
+            let key = CacheKey(attachmentID: attachmentID, fingerprint: "baseline-v2",
+                               purpose: VisionAnalysisPurpose.baseline.rawValue, modelID: preferredModelID)
+            if let cached = memoryCache[key] { return cached }
+        }
+
+        // 2. 事件流持久化缓存
+        if let attachmentID, let eventStore, let conversationID {
+            let events = (try? eventStore.events(.visionCache, in: conversationID)) ?? []
+            for event in events.reversed() {
+                guard let payload = event.decode(VisionCachePayload.self),
+                      payload.attachmentID == attachmentID,
+                      payload.fingerprint == "baseline-v2",
+                      payload.purpose == VisionAnalysisPurpose.baseline.rawValue else { continue }
+                if let preferredModelID, payload.modelID == preferredModelID { return payload.analysis }
+                if preferredModelID == nil { return payload.analysis }
+            }
+        }
         return nil
     }
 
@@ -330,9 +390,24 @@ final class ImageUnderstandingPipeline {
         for attachmentID: UUID,
         modelID: UUID,
         fingerprint: String,
-        sourceByAttachmentID: AttachmentSources
+        sourceByAttachmentID: AttachmentSources,
+        eventStore: TurnEventStore?,
+        conversationID: UUID?
     ) -> ImageAnalysis? {
-        // Cache not available after MessageEntity removal.
+        // 内存缓存
+        let key = CacheKey(attachmentID: attachmentID, fingerprint: fingerprint,
+                           purpose: VisionAnalysisPurpose.followUp.rawValue, modelID: modelID)
+        if let cached = memoryCache[key] { return cached }
+
+        // 事件流缓存
+        if let eventStore, let conversationID {
+            let events = (try? eventStore.events(.visionCache, in: conversationID)) ?? []
+            return events.reversed().first(where: { event in
+                guard let p = event.decode(VisionCachePayload.self) else { return false }
+                return p.attachmentID == attachmentID && p.fingerprint == fingerprint &&
+                    p.purpose == VisionAnalysisPurpose.followUp.rawValue && p.modelID == modelID
+            }).flatMap { event in event.decode(VisionCachePayload.self)?.analysis }
+        }
         return nil
     }
 

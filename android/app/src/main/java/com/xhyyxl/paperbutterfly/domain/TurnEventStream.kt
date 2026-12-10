@@ -53,7 +53,7 @@ sealed interface TurnEventPayload {
     data class WebImage(val image: ChatWebImage) : TurnEventPayload
     data class CreatedMedia(val media: com.xhyyxl.paperbutterfly.domain.CreatedMedia) : TurnEventPayload
     data class VideoTask(val task: SubmittedVideoTask) : TurnEventPayload
-    // generativeReply / galleryManifest: stored as raw JSON only (iOS-specific rendering)
+    // visionCache: stored as raw JSON only on Android (analysis not used in Android rendering path)
     data class RawJson(val kind: TurnEventKind, val json: String) : TurnEventPayload
 }
 

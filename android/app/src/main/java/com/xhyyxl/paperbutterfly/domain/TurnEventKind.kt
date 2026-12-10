@@ -23,6 +23,8 @@ enum class TurnEventKind {
     webImage,
     createdMedia,
     videoTask,
+    /** 视觉分析缓存（每个附件 + 分析目的一条，重进时跳过重新分析） */
+    visionCache,
     generativeReply,
     galleryManifest
 }

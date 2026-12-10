@@ -361,6 +361,8 @@ extension TurnEventEntity {
             return decode(CreatedMedia.self).map { .createdMedia($0) }
         case .videoTask:
             return decode(SubmittedVideoTask.self).map { .videoTask($0) }
+        case .visionCache:
+            return decode(VisionCachePayload.self).map { .visionCache($0) }
         case .generativeReply:
             return decode(GenerativeReply.self).map { .generativeReply($0) }
         case .galleryManifest:

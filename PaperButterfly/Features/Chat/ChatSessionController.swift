@@ -22,6 +22,7 @@ final class ChatSessionController: ObservableObject {
 
     private let conversation: ConversationEntity
     var allowsGenerativeUI: Bool { conversation.allowsGenerativeUI }
+    var conversationID: UUID { conversation.id }
     private var model: ModelProfileEntity
     private var provider: ProviderProfileEntity
     private let availableModels: [ModelProfileEntity]

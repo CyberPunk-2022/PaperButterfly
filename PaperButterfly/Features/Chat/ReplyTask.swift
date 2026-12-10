@@ -81,6 +81,8 @@ struct ReplyTask: TurnTask {
             selectedAttachmentIDs: preparation?.referencedImages.map {
                 Set($0.compactMap { if case .attachment(let id) = $0 { id } else { nil } })
             },
+            eventStore: session.eventStore,
+            conversationID: session.conversationID,
             onStatus: { [weak session] status in
                 guard !Task.isCancelled else { return }
                 session?.statusText = status

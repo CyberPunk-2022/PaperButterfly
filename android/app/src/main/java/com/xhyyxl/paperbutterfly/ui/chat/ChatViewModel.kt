@@ -689,6 +689,7 @@ private fun decodePayload(kind: TurnEventKind, payloadJson: String): com.xhyyxl.
                 _payloadJson.decodeFromString<com.xhyyxl.paperbutterfly.domain.CreatedMedia>(payloadJson))
             TurnEventKind.videoTask -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.VideoTask(
                 _payloadJson.decodeFromString<com.xhyyxl.paperbutterfly.domain.SubmittedVideoTask>(payloadJson))
+            TurnEventKind.visionCache -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.RawJson(TurnEventKind.visionCache, payloadJson)
             TurnEventKind.generativeReply -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.RawJson(TurnEventKind.generativeReply, payloadJson)
             TurnEventKind.galleryManifest -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.RawJson(TurnEventKind.galleryManifest, payloadJson)
         }

@@ -38,10 +38,30 @@ public enum TurnEventKind: String, Codable, Sendable, Equatable {
     case createdMedia
     /// 视频任务提交记录
     case videoTask
+    /// 视觉分析缓存（每个附件 + 分析目的一条，重进时跳过重新分析）
+    case visionCache
     /// 生成式 UI 卡片快照
     case generativeReply
     /// 图库清单快照（turn 完成时写一条）
     case galleryManifest
+}
+
+/// 视觉分析缓存 payload，存入 TurnEventEntity 供重进会话时跳过重新分析。
+public struct VisionCachePayload: Codable, Sendable, Equatable {
+    public var attachmentID: UUID
+    public var fingerprint: String
+    public var purpose: String          // VisionAnalysisPurpose rawValue
+    public var modelID: UUID
+    public var analysis: ImageAnalysis
+
+    public init(attachmentID: UUID, fingerprint: String, purpose: String,
+                modelID: UUID, analysis: ImageAnalysis) {
+        self.attachmentID = attachmentID
+        self.fingerprint = fingerprint
+        self.purpose = purpose
+        self.modelID = modelID
+        self.analysis = analysis
+    }
 }
 
 // MARK: - MessagePhase
@@ -136,6 +156,8 @@ public enum TurnEventPayload: Sendable, Equatable {
     case webImage(ChatWebImage)
     case createdMedia(CreatedMedia)
     case videoTask(SubmittedVideoTask)
+    /// 视觉分析缓存条目
+    case visionCache(VisionCachePayload)
     case generativeReply(GenerativeReply)
     case galleryManifest(GalleryManifest)
 }
