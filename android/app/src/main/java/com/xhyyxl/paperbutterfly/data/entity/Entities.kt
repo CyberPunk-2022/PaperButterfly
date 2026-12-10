@@ -115,23 +115,23 @@ data class CharacterProfileEntity(
 }
 
 /**
- * 消息实体
- * 对应 iOS 端的 MessageEntity
+ * 消息实体（已废弃，仅保留常量供遗留代码编译）。
+ * 存储已迁移到 TurnEventEntity 事件流。
+ * @deprecated 使用 TurnEventEntity 和 TurnEventKind
  */
-@Entity(tableName = "messages", indices = [Index(value = ["clientRequestId"], unique = true)])
+@Suppress("DEPRECATION")
 data class MessageEntity(
-    @PrimaryKey
-    val id: String = UUID.randomUUID().toString(),
-    val conversationId: String,
-    val parentMessageId: String? = null, // 支持对话分支和重新生成
-    val role: String, // user, assistant, system
-    val text: String,
-    val status: String = STATUS_COMPLETED, // pending, streaming, completed, failed, cancelled
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val conversationId: String = "",
+    val parentMessageId: String? = null,
+    val role: String = ROLE_USER,
+    val text: String = "",
+    val status: String = STATUS_COMPLETED,
     val modelIdentifier: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val errorMessage: String? = null,
-    val imageAttachmentsJson: String? = null, // JSON 序列化的附件列表
+    val imageAttachmentsJson: String? = null,
     val responseDetailsJson: String? = null,
     val clientRequestId: String? = null,
     val executionMode: String? = null
@@ -149,10 +149,24 @@ data class MessageEntity(
         const val STATUS_COMPLETED = "completed"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
-        /** 进程被杀导致任务中断，可由用户手动恢复 */
         const val STATUS_INTERRUPTED = "interrupted"
-
-        /** 模型调用 report_progress 工具写入的进度消息，不加入历史上下文 */
         const val EXECUTION_MODE_PROGRESS_REPORT = "progressReport"
     }
 }
+
+/**
+ * 对话事件流实体（Room，替代 MessageEntity）。
+ */
+@androidx.room.Entity(
+    tableName = "turn_events",
+    indices = [androidx.room.Index(value = ["conversationId", "seq"])]
+)
+data class TurnEventEntity(
+    @androidx.room.PrimaryKey
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val conversationId: String,
+    val seq: Long,
+    val kindRawValue: String,
+    val payloadJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)

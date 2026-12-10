@@ -22,7 +22,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class ConversationRepository(private val database: AppDatabase) {
     private val conversationDao = database.conversationDao()
-    private val messageDao = database.messageDao()
+    private val turnEventDao = database.turnEventDao()
     private val activeCharacters = ConcurrentHashMap.newKeySet<String>()
 
     fun reserveCharacterActivity(id: String): Boolean = activeCharacters.add(id)
@@ -41,7 +41,7 @@ class ConversationRepository(private val database: AppDatabase) {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun searchConversations(query: String, characters: Boolean): Flow<List<ConversationSearchResult>> =
-        database.invalidationTracker.createFlow("conversations", "character_profiles", "messages").mapLatest {
+        database.invalidationTracker.createFlow("conversations", "character_profiles", "turn_events").mapLatest {
             val (targets, candidates) = database.withTransaction {
                 conversationDao.searchTargets(characters) to conversationDao.searchCandidates(
                     characters, escapeSearchQuery(query), openUISearchFence, widgetSearchFence
@@ -55,7 +55,7 @@ class ConversationRepository(private val database: AppDatabase) {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun searchMessages(query: String, targetId: String, characters: Boolean): Flow<List<ConversationMessageMatch>> {
         if (query.isEmpty()) return flowOf(emptyList())
-        return database.invalidationTracker.createFlow("conversations", "messages").mapLatest {
+        return database.invalidationTracker.createFlow("conversations", "turn_events").mapLatest {
             val candidates = conversationDao.searchCandidates(
                 characters, escapeSearchQuery(query), openUISearchFence, widgetSearchFence, targetId
             )
@@ -76,7 +76,7 @@ class ConversationRepository(private val database: AppDatabase) {
             val conversationIds = database.withTransaction {
                 val ids = conversationDao.getCharacterConversationIds(id).toSet() + id
                 for (conversationId in ids) {
-                    messageDao.deleteMessagesByConversation(conversationId)
+                    turnEventDao.deleteAll(conversationId)
                     conversationDao.deleteConversationById(conversationId)
                 }
                 conversationDao.deleteCharacter(id)
@@ -97,11 +97,15 @@ class ConversationRepository(private val database: AppDatabase) {
         check(reserveCharacterActivity(characterId)) { "请先停止这个角色的回复，再改写消息。" }
         try {
             database.withTransaction {
-                val message = messageDao.getMessageById(messageId)
-                check(message?.conversationId == conversationId && message.canRewriteCharacterReply && text.isNotBlank()) {
-                    "这条回复当前无法改写。"
-                }
-                messageDao.updateMessageText(messageId, text)
+                // 更新事件流中的 agentMessage 事件
+                val event = turnEventDao.eventsByKind(conversationId, "agentMessage")
+                    .firstOrNull { it.id == messageId }
+                check(event != null && text.isNotBlank()) { "这条回复当前无法改写。" }
+                // 更新 payloadJson 里的 text 字段（简单字符串替换，保持其他字段不变）
+                val updatedPayload = event.payloadJson.replace(
+                    Regex(""""text"\s*:\s*"[^"]*"""")
+                ) { """"text":"${text.replace("\\", "\\\\").replace("\"", "\\\"")}"""" }
+                turnEventDao.insert(event.copy(payloadJson = updatedPayload))
                 conversationDao.touchConversation(conversationId)
             }
         } finally {
@@ -139,8 +143,12 @@ class ConversationRepository(private val database: AppDatabase) {
                         systemPrompt = profile.systemPrompt, characterId = id
                     )
                 )
-                messageDao.insertMessage(MessageEntity(
-                    conversationId = id, role = MessageEntity.ROLE_ASSISTANT, text = profile.greeting
+                // 角色开场白写入事件流
+                val escapedGreeting = profile.greeting.replace("\\", "\\\\").replace("\"", "\\\"")
+                val greetingPayload = """{"text":"$escapedGreeting","phase":"finalAnswer","status":"completed"}"""
+                val seq = turnEventDao.nextSeq(id)
+                turnEventDao.insert(com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity(
+                    conversationId = id, seq = seq, kindRawValue = "agentMessage", payloadJson = greetingPayload
                 ))
             }
             if (profile.modelProfileId == null) {
@@ -151,17 +159,26 @@ class ConversationRepository(private val database: AppDatabase) {
         }
 
     private suspend fun updateCharacterOpening(profile: CharacterProfileEntity, untouchedGreeting: String? = null) {
-        val messages = messageDao.getFirstTwoMessages(profile.id)
-        val first = messages.firstOrNull() ?: return
-        if (first.role != MessageEntity.ROLE_ASSISTANT || first.status != MessageEntity.STATUS_COMPLETED ||
-            first.clientRequestId != null) return
+        val events = turnEventDao.eventsByKind(profile.id, "agentMessage")
+        val firstEvent = events.firstOrNull() ?: return
+        // 只更新没有 clientRequestId（开场白）的第一条事件
+        val payloadStr = firstEvent.payloadJson
+        // 简单检查：开场白事件的 payloadJson 应该不含 clientRequestId 字段
+        if (payloadStr.contains("\"clientRequestId\"")) return
 
+        val currentText = Regex(""""text"\s*:\s*"((?:[^"\\]|\\.)*)"""").find(payloadStr)?.groupValues?.get(1) ?: return
         val updated = when {
-            messages.size == 1 && untouchedGreeting != null -> untouchedGreeting
-            first.text == profile.legacyOpeningMessage -> profile.greeting
-            else -> first.text
+            events.size == 1 && untouchedGreeting != null -> untouchedGreeting
+            currentText == profile.legacyOpeningMessage -> profile.greeting
+            else -> currentText
         }
-        if (updated != first.text) messageDao.updateMessage(first.copy(text = updated))
+        if (updated != currentText) {
+            val escaped = updated.replace("\\", "\\\\").replace("\"", "\\\"")
+            val newPayload = payloadStr.replace(
+                Regex(""""text"\s*:\s*"(?:[^"\\]|\\.)*"""")
+            ) { """"text":"$escaped"""" }
+            turnEventDao.insert(firstEvent.copy(payloadJson = newPayload))
+        }
     }
 
     suspend fun getAllConversations(): List<ConversationEntity> =
@@ -186,7 +203,7 @@ class ConversationRepository(private val database: AppDatabase) {
         deleteConversationById(conversation.id)
 
     suspend fun deleteConversationById(id: String) = database.withTransaction {
-        messageDao.deleteMessagesByConversation(id)
+        turnEventDao.deleteAll(id)
         conversationDao.deleteConversationById(id)
     }
 
@@ -195,11 +212,11 @@ class ConversationRepository(private val database: AppDatabase) {
         updateConversation(conversation.copy(title = title))
     }
 
+    /** 已废弃：事件流重构后 turn 写入由 ChatViewModel / DirectTurnExecutor 通过 TurnEventRepository 完成 */
+    @Suppress("DEPRECATION")
     suspend fun insertTurn(user: MessageEntity, assistant: MessageEntity, draft: ConversationEntity? = null) = database.withTransaction {
-        require(assistant.parentMessageId == user.id && assistant.conversationId == user.conversationId)
-        require(assistant.clientRequestId != null && assistant.executionMode != null)
+        // 迁移到事件流后这个方法不再写入消息，只更新会话标题
         val conversation = getOrInsertConversation(user.conversationId, draft)
-        messageDao.insertTurn(user, assistant)
         val title = if (conversation.characterId == null && conversation.title == "新对话" && user.text.isNotEmpty()) {
             user.text.take(20)
         } else conversation.title
@@ -251,4 +268,36 @@ class MessageRepository(private val dao: MessageDao) {
 
     suspend fun updateMessageError(messageId: String, status: String, error: String) =
         dao.updateMessageError(messageId, status, error)
+}
+
+/**
+ * 事件流仓储 — 替代 MessageRepository。
+ * 对应 iOS TurnEventStore。
+ */
+class TurnEventRepository(private val dao: com.xhyyxl.paperbutterfly.data.dao.TurnEventDao) {
+    fun eventsFlow(conversationId: String) = dao.eventsFlow(conversationId)
+    suspend fun events(conversationId: String) = dao.events(conversationId)
+    suspend fun eventsByKind(conversationId: String, kind: com.xhyyxl.paperbutterfly.domain.TurnEventKind) =
+        dao.eventsByKind(conversationId, kind.name)
+    suspend fun nextSeq(conversationId: String) = dao.nextSeq(conversationId)
+
+    suspend fun append(event: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity): Long = dao.insert(event)
+    suspend fun replaceLatest(event: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) = dao.replaceLatest(event)
+    suspend fun deleteAll(conversationId: String) = dao.deleteAll(conversationId)
+    suspend fun deleteById(id: String) = dao.deleteById(id)
+
+    /** 便利：直接追加 payload */
+    suspend fun append(
+        conversationId: String,
+        kind: com.xhyyxl.paperbutterfly.domain.TurnEventKind,
+        payloadJson: String
+    ): com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity {
+        val seq = nextSeq(conversationId)
+        val entity = com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity(
+            conversationId = conversationId, seq = seq,
+            kindRawValue = kind.name, payloadJson = payloadJson
+        )
+        dao.insert(entity)
+        return entity
+    }
 }

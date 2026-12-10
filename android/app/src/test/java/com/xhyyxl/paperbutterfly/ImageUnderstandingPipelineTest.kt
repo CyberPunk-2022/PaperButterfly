@@ -76,23 +76,14 @@ class ImageUnderstandingPipelineTest {
         override suspend fun deleteMessageById(id: String) {
             messages.remove(id)
         }
-        override suspend fun deleteMessagesByConversation(conversationId: String) {
-            messages.clear()
+        override suspend fun updateMessageStatus(messageId: String, status: String) {
+            messages[messageId]?.let { messages[messageId] = it.copy(status = status) }
         }
-        override suspend fun updateMessageStatus(messageId: String, status: String, timestamp: Long) {
-            messages[messageId]?.let {
-                messages[messageId] = it.copy(status = status, updatedAt = timestamp)
-            }
+        override suspend fun updateMessageText(messageId: String, text: String) {
+            messages[messageId]?.let { messages[messageId] = it.copy(text = text) }
         }
-        override suspend fun updateMessageText(messageId: String, text: String, timestamp: Long) {
-            messages[messageId]?.let {
-                messages[messageId] = it.copy(text = text, updatedAt = timestamp)
-            }
-        }
-        override suspend fun updateMessageError(messageId: String, status: String, error: String, timestamp: Long) {
-            messages[messageId]?.let {
-                messages[messageId] = it.copy(status = status, errorMessage = error, updatedAt = timestamp)
-            }
+        override suspend fun updateMessageError(messageId: String, status: String, error: String) {
+            messages[messageId]?.let { messages[messageId] = it.copy(status = status, errorMessage = error) }
         }
     }
 
