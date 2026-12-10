@@ -1,6 +1,6 @@
 # 手机端 Agent 架构
 
-用户在 iPhone 或 Android 上安装 App，配置可访问的模型服务，即可开始对话。手机按所用功能直接访问模型、搜索或生成服务，负责工具调用、会话历史、展示顺序与素材引用。两端共享行为契约，分别用 Swift 和 Kotlin 执行。产品要求零额外部署。[产品规划](PRODUCT_PLAN.md) · [特性档案](features/F_11_mobile-agent.md)
+用户在 iPhone 或 Android 上安装 App，配置可访问的模型服务，即可开始对话。手机按所用功能直接访问模型、搜索或生成服务，负责工具调用、会话历史、展示顺序与素材引用。两端共享行为契约，分别用 Swift 和 Kotlin 执行。产品要求零额外部署。[产品规划](PRODUCT_PLAN.md) · [特性档案](features/F_11_mobile-agent.md) · [Turn 执行引擎提案](TURN_ENGINE_DESIGN.md)
 
 ## 从搜图到生成视频
 

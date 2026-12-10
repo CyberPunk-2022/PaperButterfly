@@ -21,6 +21,10 @@
 | 文字流中断或 App 退出 | 再次打开时显示已保存的内容和中断状态；用户能决定是否重新发起 | 现有用例覆盖流式回复与主动取消。系统挂起、杀进程及中断状态仍待真机验收。[流式回复](F_04_streaming-context.md) |
 | 视频已提交，重开后查询 | 用本地保存的厂商任务 ID 查询原视频。若受理状态未知，界面提示核对，避免向服务商自动重复提交 | 两端已有厂商任务查询路径；已提交任务的旧库升级有回归。提交到落库之间中断及真实厂商行为待验证。[视频生成](F_09_video-generation.md) |
 
+## Turn 执行引擎
+
+当前 `DirectTurnExecutor` 是单一过程式入口，进度状态保存在局部变量中，进程中断后无法恢复，planner 兜底与模型工具调用靠手写变量对账。已起草分层改造提案，分四步渐进实施：TurnExecutionRecord 外显化 → TurnTask 分层 → ToolDispatchLedger 统一工具账本 → 中断恢复路径。Provider 层的 react loop 和 ToolLoopDetector 不改动。[Turn 执行引擎提案](../TURN_ENGINE_DESIGN.md)
+
 ## 路线修订
 
 2026-12-01，产品确定手机即可独立使用，撤销自建 Gateway 与远端运行的原提案。后续改动集中在手机端的上下文组装、素材复用和可查询厂商任务的恢复。阶段 A 已交付内容与当次实测结果保留在本档。[端内重构顺序](../MOBILE_AGENT_DESIGN.md#端内重构顺序) · [已撤销的设计](../AGENT_GATEWAY_DESIGN.md)
