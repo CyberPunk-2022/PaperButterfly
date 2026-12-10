@@ -1185,7 +1185,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             let requests = Mutex(0)
             let executions = Mutex(0)
             let creation = ChatCreationTools(imageConfigured: true, videoConfigured: false,
-                                            allowExecution: ChatTurnPlanner.allowsModelCreation(question, previousReply: proposal)) { tool, prompt in
+                                            allowExecution: true /* 意图路由改为模型驱动后始终开放 */) { tool, prompt in
                 executions.withLock { $0 += 1 }
                 XCTAssertEqual(tool, .generateImage)
                 XCTAssertEqual(prompt, "Foggy harbor")
