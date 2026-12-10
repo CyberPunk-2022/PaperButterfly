@@ -63,15 +63,16 @@ import java.util.Base64
 import java.util.UUID
 
 /**
- * 普通回复（含联网搜索、图片理解）及创作辅助的完整执行流水线。
- * - preparation != null → 普通回复路径
- * - fallbackCreation != null → 创作路径（模型工具调用 + 兜底补步）
+ * 完整执行流水线：联网搜索、图片理解、模型请求（含工具调用）。
+ * 意图判断（搜图、生图、视频）全部由模型通过工具调用决定，
+ * 不再由 preparation/fallbackCreation 预判路径。
  *
  * 与 iOS ReplyTask 对齐。
  */
 internal class ReplyTask(
     private val preparation: ChatTurnPlanner.Route.Reply?,
-    private val fallbackCreation: ChatCreationPlan?,
+    // fallbackCreation 已废弃，仅保留以兼容 CreationTask 调用路径
+    @Suppress("UNUSED_PARAMETER") private val fallbackCreation: ChatCreationPlan? = null,
     private val env: TurnTaskEnv
 ) : TurnTask {
 
@@ -93,11 +94,9 @@ internal class ReplyTask(
 
     override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) {
         val content = userMessage.text
-        var isCreation = false
         try {
             val rawHistory = messageRepository.getMessagesByConversation(conversationId)
             val attachmentIds = TurnTaskEnv.deserializeAttachments(userMessage.imageAttachmentsJson).map { it.id }
-            isCreation = fallbackCreation != null
 
             // 初始化执行记录，phase = CONTEXT_ASSEMBLY
             updateLiveDetails { it.copy(executionRecord = TurnExecutionRecord(phase = TurnPhase.CONTEXT_ASSEMBLY)) }
@@ -113,35 +112,8 @@ internal class ReplyTask(
             val searchKey = if (webTurn.allowsSearch) withContext(Dispatchers.IO) {
                 apiKeyStore.getApiKey(WebResearchOptions.BOCHA_CREDENTIAL_ID)?.trim()?.takeIf { it.isNotEmpty() }
             } else null
-            var prefetchedImages: ImageDisplaySearchResult? = null
+            // 图片预搜快捷路径已移除：搜图意图由模型工具调用决定
             progress.response.value = LiveChatResponse(assistantMessage.id, ChatResponseDetails())
-
-            // ── 阶段 1: 图片预搜快捷路径 ────────────────────────────────
-            if (imageLookup?.imagesOnly == true && links.isEmpty()) {
-                updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.PREFETCH)) }
-                val initial = searchDisplayImages(imageLookup, searchKey, rawHistory, userMessage.id, inspectionQuestion)
-                val main = state.model
-                val imageModel = main?.let { if (it.hasVisionCapability()) it else configuredVisionModel(it) }
-                val imageProvider = imageModel?.let { model ->
-                    if (model.id == main?.id) state.provider else state.availableProviders.firstOrNull { it.id == model.providerId }
-                }
-                if (initial.images.isNotEmpty()) {
-                    if (!initial.handledVisualAnalysis && initial.images.any { it.caption == null } &&
-                        imageModel?.hasVisionCapability() == true && imageProvider != null
-                    ) {
-                        val described = describeWebImages(initial.images, content, imageModel, imageProvider, limit = 2)
-                        updateLiveDetails { it.copy(webImages = described) }
-                    }
-                    currentCoroutineContext().ensureActive()
-                    completeAssistantReply(assistantMessage, imageLookup.reply(initial.images, null), env)
-                    return
-                }
-                if (VerifiedPortraits.forImageQuery(appContext, imageLookup.query) != null && initial.notice != null) {
-                    completeAssistantReply(assistantMessage, initial.notice, env)
-                    return
-                }
-                prefetchedImages = initial
-            }
 
             // ── 阶段 2: 上下文组装 ────────────────────────────────────────
             updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.CONTEXT_ASSEMBLY)) }
@@ -163,7 +135,7 @@ internal class ReplyTask(
                 visionModel = visionModel,
                 visionProvider = visionProvider,
                 userQuestion = content,
-                selectedAttachmentIDs = if (fallbackCreation != null) emptySet() else preparation?.referencedImages
+                selectedAttachmentIDs = preparation?.referencedImages
                     ?.filterIsInstance<ChatImageReference.Attachment>()?.map { it.id }?.toSet(),
                 onStatus = { status ->
                     progress.status.value = status
@@ -187,7 +159,7 @@ internal class ReplyTask(
                 }
             }
             val imageSearch = imageLookup?.let {
-                prefetchedImages ?: searchDisplayImages(it, searchKey, rawHistory, userMessage.id, inspectionQuestion)
+                searchDisplayImages(it, searchKey, rawHistory, userMessage.id, inspectionQuestion)
             }
             if (imageSearch != null) displayImages = imageSearch.images
             val imageModel = if (mainModel.hasVisionCapability()) mainModel else visionModel
@@ -229,25 +201,12 @@ internal class ReplyTask(
             val media = mediaAvailability()
             currentCoroutineContext().ensureActive()
 
-            val previousReply = rawHistory.lastOrNull {
-                it.role == MessageEntity.ROLE_ASSISTANT && it.status == MessageEntity.STATUS_COMPLETED
-            }?.text
+            // 工具执行始终开放：意图由模型决定，不再预判
             val dispatched = mutableSetOf<CreatedMedia.Kind>()
-            val creationTools = ChatCreationTools(media.imageConfigured, media.videoConfigured,
-                fallbackCreation != null || ChatTurnPlanner.allowsModelCreation(content, previousReply)) { tool, prompt ->
+            val creationTools = ChatCreationTools(media.imageConfigured, media.videoConfigured, true) { tool, prompt ->
                 val current = messageRepository.getMessageById(assistantMessage.id)
                 val history = rawHistory.filterNot { it.id == assistantMessage.id } + listOfNotNull(current)
-                val plan = if (fallbackCreation != null) {
-                    val step = fallbackCreation.steps.firstOrNull { it.mediaKind == tool.kind }
-                        ?: return@ChatCreationTools ChatCreationTools.Result.Message("这项创作不在用户本轮要求中。")
-                    val generatedImage = progress.response.value?.details?.media?.lastOrNull { it.kind == CreatedMedia.Kind.IMAGE }
-                        ?.let { ChatImageReference.Attachment(it.id) }
-                    val resolved = step.usingPreviousImage(generatedImage)
-                    if (resolved == ChatCreationPlan.Step.ImageToVideo(ChatCreationPlan.ImageInput.PreviousStep)) {
-                        return@ChatCreationTools ChatCreationTools.Result.Message("需要先完成用户要求的生图。")
-                    }
-                    ChatCreationPlan(content, listOf(resolved), usesConversationContext = false)
-                } else ChatTurnPlanner.planTool(tool, content, attachmentIds) {
+                val plan = ChatTurnPlanner.planTool(tool, content, attachmentIds) {
                     latestImageReferences(history, excluding = userMessage.id)
                 }
                 dispatched.add(tool.kind)
@@ -305,7 +264,7 @@ internal class ReplyTask(
                     imageOrigin = if (imageLookup != null) ChatTurnContext.ImageOrigin.WEB_SEARCH else ChatTurnContext.ImageOrigin.USER_LINK,
                     imageSearchNotice = imageSearch?.takeIf { it.notice != null }?.modelEvidence,
                     mediaAvailability = media, sourceNotice = webTurn.sourceNotice,
-                    cardPrompt = if (fallbackCreation == null && useGenerativeUI) {
+                    cardPrompt = if (useGenerativeUI) {
                         val recentQuestions = rawHistory.asReversed()
                             .filter { it.id != userMessage.id && it.role == MessageEntity.ROLE_USER }
                             .take(2).map { it.text }
@@ -321,15 +280,13 @@ internal class ReplyTask(
                 creationTools = creationTools
             )
 
-            val imagesOnly = imageLookup?.imagesOnly == true && links.isEmpty()
             var reply = try {
                 chatResponder.respond(request)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (!imagesOnly || progress.response.value?.details?.webImages.isNullOrEmpty()) throw error
-                ""
+                throw error
             }
             currentCoroutineContext().ensureActive()
             updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.MODEL_REQUEST)) }
@@ -348,32 +305,9 @@ internal class ReplyTask(
                 )
             }
 
-            val recoveredImages = progress.response.value?.details?.webImages.orEmpty()
-            if (imagesOnly && imageLookup != null && recoveredImages.isNotEmpty()) {
-                completeAssistantReply(assistantMessage, imageLookup.reply(recoveredImages, null), env)
-                return
-            }
-
-            // ── 阶段 4: 创作兜底补步 ──────────────────────────────────────
-            if (fallbackCreation != null && !toolLoopStopped) {
-                val generatedImage = progress.response.value?.details?.media?.lastOrNull { it.kind == CreatedMedia.Kind.IMAGE }
-                    ?.let { ChatImageReference.Attachment(it.id) }
-                val remaining = fallbackCreation.steps.filterNot { it.mediaKind in dispatched }
-                if (remaining.isNotEmpty() && (dispatched.isEmpty() || generatedImage != null)) {
-                    updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.CREATION)) }
-                    messageRepository.updateMessage(
-                        assistantMessage.copy(responseDetailsJson = progress.responseDetailsJson(ActivityState.RUNNING))
-                    )
-                    val pending = fallbackCreation.copy(steps = remaining.map { it.usingPreviousImage(generatedImage) })
-                    val current = messageRepository.getMessageById(assistantMessage.id)
-                    val history = rawHistory.filterNot { it.id == assistantMessage.id } + listOfNotNull(current)
-                    reply = executeCreation(pending, history, assistantMessage)
-                }
-            }
-
-            if (preparation != null && useGenerativeUI && webTurn.allowsNetwork &&
-                preparation.imageLookup == null && preparation.referencedImages == null &&
-                preparation.displayImages.isEmpty() && attachmentIds.isEmpty() && ChatWebImage.allowsAutomaticPortrait(content)) {
+            if (useGenerativeUI && webTurn.allowsNetwork &&
+                preparation?.imageLookup == null && preparation?.referencedImages == null &&
+                preparation?.displayImages.isNullOrEmpty() && attachmentIds.isEmpty() && ChatWebImage.allowsAutomaticPortrait(content)) {
                 val profile = com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser.parse(reply, widgetsEnabled = true)
                     .filterIsInstance<com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlock.OpenUI>()
                     .mapNotNull { block -> OpenUIRuntime.result(block.program)?.optJSONObject("portraitSubject")?.let {
@@ -394,7 +328,6 @@ internal class ReplyTask(
             completeAssistantReply(assistantMessage, reply, env)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            if (error !is CancellationException && isCreation) markCreationFailed(error.message.orEmpty())
             throw error
         }
     }

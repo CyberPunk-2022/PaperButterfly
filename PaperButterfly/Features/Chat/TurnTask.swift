@@ -8,8 +8,7 @@ protocol TurnTask {
     func execute(_ turn: PersistedChatTurn, in session: ChatSessionController) async throws
 }
 
-/// 能力询问：用户问“你能生图吗”这类问题，直接返回配置状态，
-/// 不经过模型。
+/// 能力询问：用户问”你能生图吗”这类问题，直接返回配置状态，不经过模型。
 @MainActor
 struct CapabilityQueryTask: TurnTask {
     let mediaKind: CreatedMedia.Kind
@@ -19,15 +18,15 @@ struct CapabilityQueryTask: TurnTask {
     }
 }
 
-/// 创作执行：planner 识别出的创作计划（生图、视频）。创作步骤
-/// 优先交给模型在 react loop 里通过工具派发，模型未派发的部分
-/// 由流水线末尾兜底补齐，因此内部复用 ReplyTask 的共享流水线。
+/// 兼容保留：原先 planner 识别的创作路径。
+/// 意图路由改为模型驱动后，ChatTurnPlanner.plan 不再返回 .creation，
+/// 此类型不再被 DirectTurnExecutor 使用，仅作历史保留。
 @MainActor
 struct CreationTask: TurnTask {
     let plan: ChatCreationPlan
 
     func execute(_ turn: PersistedChatTurn, in session: ChatSessionController) async throws {
-        var task = ReplyTask(preparation: nil, fallbackCreation: plan)
-        try await task.execute(turn, in: session)
+        // 直接走 ReplyTask，工具调用由模型决定
+        try await ReplyTask(preparation: nil).execute(turn, in: session)
     }
 }

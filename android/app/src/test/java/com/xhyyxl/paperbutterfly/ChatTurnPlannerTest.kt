@@ -20,50 +20,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatTurnPlannerTest {
-    @Test
-    fun researchBeforeCreationRunsThroughTheModelToolLoop() {
-        val text = "先核对官方配色，再生成一张海报"
-        assertTrue(ChatTurnPlanner.plan(text) is Route.Reply)
-        assertTrue(ChatTurnPlanner.allowsModelCreation(text, null))
-        assertFalse(ChatTurnPlanner.allowsModelCreation("先核对官方配色，再生成海报的提示词", null))
-    }
+
+    // ── 意图路由改为模型驱动后，plan() 只返回 Reply 或 MediaAvailability ──
 
     @Test
-    fun visualQuestionsAndVideoUseTheSameDisplayedOrdinal() {
-        val gallery = (1..6).map { ChatImageReference.Web("https://example.org/$it.png") }
-        val question = ChatTurnPlanner.plan("第六张有什么特点？", latestImages = { gallery }) as Route.Reply
-        assertEquals(listOf(gallery[5]), question.referencedImages)
-        assertNull(question.imageLookup)
-        for (text in listOf("让第六张图动起来", "把第六张图做成视频", "只把第六张图做成视频", "Animate the sixth photo")) {
-            val creation = ChatTurnPlanner.plan(text, latestImages = { gallery }) as Route.Creation
-            assertEquals(text, listOf(Step.ImageToVideo(ImageInput.Assets(listOf(gallery[5])))), creation.plan.steps)
-        }
-        val older = ChatTurnPlanner.plan("把上组第六张图做成视频", listOf("upload"), latestImages = { gallery }) as Route.Creation
-        assertEquals(listOf(Step.ImageToVideo(ImageInput.Assets(listOf(gallery[5])))), older.plan.steps)
-        val english = ChatTurnPlanner.plan("What is in the second photo?", latestImages = { gallery }) as Route.Reply
-        assertEquals(listOf(gallery[1]), english.referencedImages)
-        val missing = ChatTurnPlanner.plan("让第七张图动起来", latestImages = { gallery }) as Route.Creation
-        assertEquals(listOf(Step.ImageToVideo(ImageInput.Missing)), missing.plan.steps)
-        val current = ChatTurnPlanner.plan("让第一张图动起来", listOf("upload"), latestImages = { gallery }) as Route.Creation
-        assertEquals(listOf(Step.ImageToVideo(ImageInput.Assets(listOf(ChatImageReference.Attachment("upload"))))), current.plan.steps)
-    }
-
-    @Test
-    fun informationRequestsAndWidgetsStayInChat() {
-        val requests = listOf(
-            "现在有哪些生图模型？", "生成视频怎么收费？", "帮我画一张用户登录流程图",
-            "别生成图片，告诉我怎么写提示词", "生成视频的提示词应该怎么写", "请给我找几张猫的照片",
-            "做一份视频内容总结", "生成图片分析报告", "Create a video script about penguins",
-            "What are the best models to generate a video?", "刚才那个提示词怎么样？", "画图教程怎么写？",
-            "按刚才的设定画一张，先不要实际生成图片，只给我提示词。", "Create it in a spreadsheet"
+    fun allIntentsNowReturnReplyForModelToDecide() {
+        // 创作意图、搜图意图、普通回复 — 一律 .reply，由模型工具调用决定
+        val creationRequests = listOf(
+            "先核对官方配色，再生成一张海报",
+            "画一只白猫",
+            "帮我找两张鸟的照片",
+            "把第六张图做成视频",
+            "按刚才的角色设定画一张"
         )
-        for (text in requests) {
-            assertTrue("Expected a chat reply for $text", ChatTurnPlanner.plan(text) is Route.Reply)
+        for (text in creationRequests) {
+            assertTrue("Expected Route.Reply for: $text", ChatTurnPlanner.plan(text) is Route.Reply)
         }
     }
 
     @Test
-    fun capabilityQuestionUsesApplicationSettingsWithoutRunningCreation() {
+    fun capabilityQuestionsStillReturnMediaAvailability() {
         for (text in listOf("你自己没有绘图工具吗", "那你能直接生成图片吗？", "Do you have a drawing tool?")) {
             assertEquals(text, Route.MediaAvailability(CreatedMedia.Kind.IMAGE), ChatTurnPlanner.plan(text))
         }
@@ -81,21 +57,28 @@ class ChatTurnPlannerTest {
     }
 
     @Test
-    fun creationFollowUpsUseTheConversationDescription() {
-        val examples = listOf(
-            "按刚才的角色设定画一张", "按刚才那个画", "就按上面那段描述出一张图吧", "把刚才那个提示词画出来",
-            "那你画张你自己的照片吧", "给我发一张你的自拍", "按你写的提示词画一张", "把它画出来", "Draw it"
+    fun visualQuestionsAndImageSelectionStillWorkForReply() {
+        // ImageSelection 保留：序号/单数/组引用解析不受影响
+        val gallery = (1..6).map { ChatImageReference.Web("https://example.org/$it.png") }
+        val question = ChatTurnPlanner.plan("第六张有什么特点？", latestImages = { gallery }) as Route.Reply
+        assertEquals(listOf(gallery[5]), question.referencedImages)
+        assertNull(question.imageLookup)
+
+        val english = ChatTurnPlanner.plan("What is in the second photo?", latestImages = { gallery }) as Route.Reply
+        assertEquals(listOf(gallery[1]), english.referencedImages)
+    }
+
+    @Test
+    fun informationRequestsStayInChat() {
+        val requests = listOf(
+            "现在有哪些生图模型？", "生成视频怎么收费？", "帮我画一张用户登录流程图",
+            "别生成图片，告诉我怎么写提示词", "生成视频的提示词应该怎么写",
+            "做一份视频内容总结", "生成图片分析报告", "Create a video script about penguins",
+            "What are the best models to generate a video?", "刚才那个提示词怎么样？"
         )
-        for (text in examples) {
-            val plan = (ChatTurnPlanner.plan(text) as Route.Creation).plan
-            assertEquals(text, listOf(Step.Image(ImageReferences.Automatic)), plan.steps)
-            assertTrue(text, plan.usesConversationContext)
-            assertNull(plan.resolvedPrompt("NONE", text))
-            assertNull(plan.resolvedPrompt("`NONE`。", text))
-            assertEquals("画面设定\n银色雨衣，望向港口。\n\n当前要求\n$text", plan.resolvedPrompt("银色雨衣，望向港口。", text))
+        for (text in requests) {
+            assertTrue("Expected a chat reply for $text", ChatTurnPlanner.plan(text) is Route.Reply)
         }
-        val standalone = (ChatTurnPlanner.plan("画一张海报") as Route.Creation).plan
-        assertFalse(standalone.usesConversationContext)
     }
 
     @Test
@@ -114,62 +97,41 @@ class ChatTurnPlannerTest {
     }
 
     @Test
-    fun conversationalRequestsForExistingPicturesUseTheGalleryWithoutCreatingMedia() {
+    fun imageLookupIsStillSetForSearchRequests() {
+        // imageLookup 仍由 chatWebImage.lookup 解析，供搜索工具参考
         val inputs = listOf(
             Triple("能照几张哆啦 A 梦的照片给我看吗", "哆啦 A 梦的照片", 6),
-            Triple("你为什么不联网搜索哆啦 A 梦然后用展示图片的组件展示给我呢", "哆啦 A 梦 图片", 6),
             Triple("随便展示一张照片给我", "自然风景 照片", 1)
         )
         for ((text, query, count) in inputs) {
             val route = ChatTurnPlanner.plan(text) as Route.Reply
-            val lookup = checkNotNull(route.imageLookup)
+            val lookup = checkNotNull(route.imageLookup) { "Expected imageLookup for: $text" }
             assertEquals(query, lookup.query)
             assertEquals(count, lookup.count)
-            assertTrue(lookup.imagesOnly)
         }
-        assertEquals(false, ChatWebImage.lookup("找三张鸟的照片，顺便讲讲它们的习性")?.imagesOnly)
-        assertEquals(false, ChatWebImage.lookup("找三张鸟的照片，它们有多大？")?.imagesOnly)
     }
 
     @Test
-    fun creationSetsReferencePolicyWithoutReusingAnUnrelatedImage() {
-        val route = ChatTurnPlanner.plan("那你能画一个姬小满伸懒腰的图片吗？") {
-            error("Do not look up previous images for a new subject.")
-        } as Route.Creation
-        assertEquals(listOf(Step.Image(ImageReferences.Automatic)), route.plan.steps)
-        val search = ChatTurnPlanner.plan("先找角色官方参考图，再画一张竖版插画") as Route.Creation
-        assertEquals(listOf(Step.Image(ImageReferences.Search)), search.plan.steps)
-        val noReference = ChatTurnPlanner.plan("画一只猫，不要搜索参考图") as Route.Creation
-        assertEquals(listOf(Step.Image(ImageReferences.None)), noReference.plan.steps)
-    }
+    fun planToolStillWorksForModelInitiatedCreation() {
+        // planTool 供模型调用工具时使用，行为不变
+        val gallery = (1..6).map { ChatImageReference.Web("https://example.org/$it.png") }
 
-    @Test
-    fun resolvesCurrentAndPreviousReferences() {
-        val image = ChatImageReference.Web("https://example.org/previous.jpg")
-        val previous = ChatTurnPlanner.plan("把上一张变成视频") { listOf(image) } as Route.Creation
-        assertEquals(listOf(Step.ImageToVideo(ImageInput.Assets(listOf(image)))), previous.plan.steps)
+        // 自动参考图
+        val auto = ChatTurnPlanner.planTool(
+            com.xhyyxl.paperbutterfly.domain.ChatCreationTools.Tool.GENERATE_IMAGE,
+            "画一只猫", emptyList()) { emptyList() }
+        assertEquals(listOf(Step.Image(ImageReferences.Automatic)), auto.steps)
 
-        val current = ChatTurnPlanner.plan("参考这张图，画一张新封面", listOf("attachment")) {
-            error("The current attachment supplies the reference.")
-        } as Route.Creation
-        val attachment = ChatImageReference.Attachment("attachment")
-        assertEquals(listOf(Step.Image(ImageReferences.Input(ImageInput.Assets(listOf(attachment))))), current.plan.steps)
+        // 视频：当前有附件 → 图生视频
+        val video = ChatTurnPlanner.planTool(
+            com.xhyyxl.paperbutterfly.domain.ChatCreationTools.Tool.GENERATE_VIDEO,
+            "把第六张图做成视频", emptyList()) { gallery }
+        assertEquals(listOf(Step.ImageToVideo(ImageInput.Assets(listOf(gallery[5])))), video.steps)
 
-        val fromText = ChatTurnPlanner.plan("把这段文字做成视频") as Route.Creation
-        assertEquals(listOf(Step.TextToVideo), fromText.plan.steps)
-    }
-
-    @Test
-    fun preflightRequiresAllCapabilitiesBeforeRunningACompoundPlan() {
-        val plan = (ChatTurnPlanner.plan("先画一张海报，再让它动起来") as Route.Creation).plan
-        assertEquals(listOf(Step.Image(ImageReferences.Automatic), Step.ImageToVideo(ImageInput.PreviousStep)), plan.steps)
+        // preflightMessage 仍然有效
+        val plan = com.xhyyxl.paperbutterfly.domain.ChatCreationPlan("先画后动", listOf(
+            Step.Image(ImageReferences.Automatic), Step.ImageToVideo(ImageInput.PreviousStep)), false)
         assertEquals("当前未配置图生视频能力，本轮还无法完成这个创作请求。", plan.preflightMessage(setOf(Capability.IMAGE)))
         assertNull(plan.preflightMessage(setOf(Capability.IMAGE, Capability.IMAGE_TO_VIDEO)))
-        val withSearch = (ChatTurnPlanner.plan("先找角色官方参考图，再画一张海报，最后让它动起来") as Route.Creation).plan
-        assertEquals(listOf(Step.Image(ImageReferences.Search), Step.ImageToVideo(ImageInput.PreviousStep)), withSearch.steps)
-
-        val missingImage = (ChatTurnPlanner.plan("把上一张动起来") as Route.Creation).plan
-        assertEquals(listOf(Step.ImageToVideo(ImageInput.Missing)), missingImage.steps)
-        assertEquals("你想让哪张图动起来？请上传图片或贴上图片链接。", missingImage.preflightMessage(setOf(Capability.IMAGE_TO_VIDEO)))
     }
 }

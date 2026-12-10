@@ -41,8 +41,10 @@ struct DirectTurnExecutor: TurnExecutor {
             case .mediaAvailability(let kind):
                 task = CapabilityQueryTask(mediaKind: kind)
             case .reply(let reply):
-                task = ReplyTask(preparation: reply, fallbackCreation: nil)
+                // plan 现在只返回 .reply 或 .mediaAvailability，.creation 已废弃
+                task = ReplyTask(preparation: reply)
             case .creation(let plan):
+                // 兼容保留：此 case 已不会被触发
                 task = CreationTask(plan: plan)
             }
             try await task.execute(turn, in: session)

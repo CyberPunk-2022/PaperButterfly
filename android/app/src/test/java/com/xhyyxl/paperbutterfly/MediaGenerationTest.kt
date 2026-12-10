@@ -54,8 +54,11 @@ class MediaGenerationTest {
         val inspection = ChatTurnPlanner.plan("第六张图有什么特点？") { visible } as ChatTurnPlanner.Route.Reply
         assertEquals(expected, inspection.referencedImages)
         val request = "只把第六张图做成视频"
-        val creation = ChatTurnPlanner.plan(request) { visible } as ChatTurnPlanner.Route.Creation
-        val step = creation.plan.steps.single() as ChatCreationPlan.Step.ImageToVideo
+        // plan() 现在返回 .reply，图生视频由模型工具调用 planTool 决定
+        val creationPlan = ChatTurnPlanner.planTool(
+            com.xhyyxl.paperbutterfly.domain.ChatCreationTools.Tool.ANIMATE_IMAGE,
+            request, emptyList()) { visible }
+        val step = creationPlan.steps.single() as ChatCreationPlan.Step.ImageToVideo
         val selected = (step.input as ChatCreationPlan.ImageInput.Assets).images
         assertEquals(expected, selected)
         val engine = MockEngine { outgoing ->

@@ -79,8 +79,8 @@ internal class DirectTurnExecutor(
 
             val task: TurnTask = when (route) {
                 is ChatTurnPlanner.Route.MediaAvailability -> CapabilityQueryTask(route.kind, env)
-                is ChatTurnPlanner.Route.Reply             -> ReplyTask(route, fallbackCreation = null, env = env)
-                is ChatTurnPlanner.Route.Creation          -> CreationTask(route.plan, env)
+                is ChatTurnPlanner.Route.Reply             -> ReplyTask(route, env = env)
+                is ChatTurnPlanner.Route.Creation          -> CreationTask(route.plan, env) // 兼容保留，不再被触发
             }
             task.execute(userMessage, assistantMessage)
         } catch (error: Exception) {

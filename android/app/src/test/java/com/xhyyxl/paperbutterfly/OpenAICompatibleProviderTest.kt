@@ -1104,50 +1104,48 @@ class OpenAICompatibleProviderTest {
     }
 
     @Test
-    fun creationToolRunsOnlyForAnAcceptedProposalAndReturnsAnObservation() = runBlocking {
-        val proposal = "要我把刚才描述的港口画一张图吗？"
-        for (question in listOf("好，就按这个来", "好的，先讲背景")) {
-            val shouldCreate = question == "好，就按这个来"
-            var executions = 0
-            var requests = 0
-            val creation = ChatCreationTools(imageConfigured = true, videoConfigured = false,
-                allowExecution = ChatTurnPlanner.allowsModelCreation(question, proposal)) { tool, prompt ->
-                executions++
-                assertEquals(ChatCreationTools.Tool.GENERATE_IMAGE, tool)
-                assertEquals("Foggy harbor", prompt)
-                ChatCreationTools.Result.Generated
-            }
-            val engine = MockEngine { request ->
-                requests++
-                val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
-                val payload = Json.parseToJsonElement(body).jsonObject
-                val names = payload.getValue("tools").jsonArray.map {
-                    it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
-                }.filterNot { it == "report_progress" }  // report_progress 始终加入，过滤后对比
-                assertEquals(listOf("generate_image"), names)
-                if (requests == 1) {
-                    respond("""
-                        data: {"choices":[{"message":{"tool_calls":[{"id":"create-1","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"Foggy harbor\"}"}}]}}]}
-                        data: [DONE]
-                    """.trimIndent())
-                } else {
-                    val toolMessage = payload.getValue("messages").jsonArray.last().jsonObject
-                    assertEquals("tool", toolMessage.getValue("role").jsonPrimitive.content)
-                    assertEquals("create-1", toolMessage.getValue("tool_call_id").jsonPrimitive.content)
-                    val output = Json.parseToJsonElement(toolMessage.getValue("content").jsonPrimitive.content).jsonObject
-                    assertEquals(if (shouldCreate) "generated" else "not_generated", output.getValue("status").jsonPrimitive.content)
-                    respond("""data: {"choices":[{"delta":{"content":"工具结果已处理。"}}]}""")
-                }
-            }
-            HttpClient(engine).use { client ->
-                val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "港口是什么样？"),
-                    MessageEntityStub(role = "assistant", text = proposal), MessageEntityStub(role = "user", text = question)))
-                    .copy(creationTools = creation)
-                assertEquals("工具结果已处理。", OpenAICompatibleProvider(client, null).respond(request))
-            }
-            assertEquals(2, requests)
-            assertEquals(if (shouldCreate) 1 else 0, executions)
+    fun creationToolRunsWhenModelCallsItAndReturnsAnObservation() = runBlocking {
+        // allowExecution 现在永远为 true，模型决定是否调用工具
+        var executions = 0
+        var requests = 0
+        val creation = ChatCreationTools(imageConfigured = true, videoConfigured = false,
+            allowExecution = true) { tool, prompt ->
+            executions++
+            assertEquals(ChatCreationTools.Tool.GENERATE_IMAGE, tool)
+            assertEquals("Foggy harbor", prompt)
+            ChatCreationTools.Result.Generated
         }
+        val engine = MockEngine { request ->
+            requests++
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val payload = Json.parseToJsonElement(body).jsonObject
+            val names = payload.getValue("tools").jsonArray.map {
+                it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
+            }.filterNot { it == "report_progress" }
+            assertEquals(listOf("generate_image"), names)
+            if (requests == 1) {
+                respond("""
+                    data: {"choices":[{"message":{"tool_calls":[{"id":"create-1","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"Foggy harbor\"}"}}]}}]}
+                    data: [DONE]
+                """.trimIndent())
+            } else {
+                val toolMessage = payload.getValue("messages").jsonArray.last().jsonObject
+                assertEquals("tool", toolMessage.getValue("role").jsonPrimitive.content)
+                assertEquals("create-1", toolMessage.getValue("tool_call_id").jsonPrimitive.content)
+                val output = Json.parseToJsonElement(toolMessage.getValue("content").jsonPrimitive.content).jsonObject
+                assertEquals("generated", output.getValue("status").jsonPrimitive.content)
+                respond("""data: {"choices":[{"delta":{"content":"工具结果已处理。"}}]}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "港口是什么样？"),
+                MessageEntityStub(role = "assistant", text = "要我把刚才描述的港口画一张图吗？"),
+                MessageEntityStub(role = "user", text = "好，就按这个来")))
+                .copy(creationTools = creation)
+            assertEquals("工具结果已处理。", OpenAICompatibleProvider(client, null).respond(request))
+        }
+        assertEquals(2, requests)
+        assertEquals(1, executions)
     }
 
     @Test

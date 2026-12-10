@@ -1,14 +1,14 @@
 import Foundation
 import PaperButterflyCore
 
-/// 普通回复（含联网搜索、图片理解）及创作辅助的完整执行流水线。
-/// `preparation` 和 `fallbackCreation` 二择一：
-///   - preparation != nil → 普通回复路径
-///   - fallbackCreation != nil → 创作路径（模型工具调用 + 兜底补步）
+/// 完整执行流水线：联网搜索、图片理解、模型请求（含工具调用）。
+/// 意图判断（搜图、生图、视频）全部由模型通过工具调用决定，
+/// 不再由 preparation/fallbackCreation 预判路径。
 @MainActor
 struct ReplyTask: TurnTask {
     let preparation: ChatTurnPlanner.Reply?
-    let fallbackCreation: ChatCreationPlan?
+    // fallbackCreation 已废弃，仅保留以兼容 CreationTask 的调用路径（传 nil）
+    let fallbackCreation: ChatCreationPlan? = nil
 
     func execute(_ turn: PersistedChatTurn, in session: ChatSessionController) async throws {
         let normalizedDraft = turn.user.text
@@ -44,43 +44,16 @@ struct ReplyTask: TurnTask {
         let imageLookup = webTurn.allowsSearch ? preparation?.imageLookup : nil
         let inspectionQuestion = preparation?.inspectImages == true ? normalizedDraft : nil
 
-        let mayLoadPortrait = preparation != nil
-            && session.allowsGenerativeUI
+        let mayLoadPortrait = session.allowsGenerativeUI
             && UserDefaults.standard.bool(forKey: GenerativeUIPreferences.enabled)
             && webTurn.allowsNetwork
-            && preparation?.imageLookup == nil
             && preparation?.referencedImages == nil
             && preparation?.displayImages.isEmpty == true
             && userMessage.imageAttachments.isEmpty
             && ChatWebImage.allowsAutomaticPortrait(in: normalizedDraft)
 
-        // ── 阶段 1: 图片预搜快捷路径 ──────────────────────────────────────
+        // 图片预搜快捷路径已移除：搜图意图由模型工具调用决定，不再客户端预判
         var imageSearch: ImageDisplaySearchResult?
-        if let imageLookup, imageLookup.imagesOnly, links.isEmpty {
-            session.liveResponseDetails?.executionRecord?.phase = .prefetch
-            let initial = try await session.searchDisplayImages(
-                imageLookup, key: key, history: history, inspectionQuestion: inspectionQuestion)
-            if !initial.images.isEmpty {
-                if !initial.handledVisualAnalysis,
-                   initial.images.contains(where: { $0.caption == nil }),
-                   let imageModel = selectedModel.capabilities.contains(.vision) ? selectedModel : visionModel,
-                   imageModel.capabilities.contains(.vision),
-                   let imageProvider = imageModel.id == selectedModel.id ? selectedProvider : visionProvider {
-                    let described = try await session.describeWebImages(
-                        initial.images, question: normalizedDraft,
-                        model: imageModel, provider: imageProvider, limit: 2)
-                    let comparison = session.liveResponseDetails?.displayImagesSideBySide == true
-                    session.liveResponseDetails?.setDisplayImages(described, comparison: comparison)
-                }
-                session.completeImageSearchReply(turn, text: imageLookup.reply(images: initial.images, notice: nil))
-                return
-            }
-            if VerifiedPortraits.forImageQuery(imageLookup.query) != nil, let notice = initial.notice {
-                session.completeImageSearchReply(turn, text: notice)
-                return
-            }
-            imageSearch = initial
-        }
 
         // ── 阶段 2: 上下文组装（图片理解 + 网页抓取）────────────────────
         try Task.checkCancellation()
@@ -196,31 +169,16 @@ struct ReplyTask: TurnTask {
         let media = await session.mediaAvailability()
         try Task.checkCancellation()
 
-        let previousReply = history.last(where: { $0.role == .assistant && $0.status == .completed })?.text
+        // 工具执行始终开放：意图由模型决定，不再预判
         var dispatched: Set<CreatedMedia.Kind> = []
         let creationTools = ChatCreationTools(
             imageConfigured: media.imageConfigured,
             videoConfigured: media.videoConfigured,
-            allowExecution: fallbackCreation != nil
-                || ChatTurnPlanner.allowsModelCreation(normalizedDraft, previousReply: previousReply)
-        ) { [fallbackCreation] tool, prompt in
-            let plan: ChatCreationPlan
-            if let fallbackCreation {
-                guard let step = fallbackCreation.steps.first(where: { $0.mediaKind == tool.kind }) else {
-                    return .message("这项创作不在用户本轮要求中。")
-                }
-                let generatedImage = session.liveResponseDetails?.media
-                    .last(where: { $0.kind == .image }).map { ChatImageReference.attachment($0.id) }
-                let resolved = step.usingPreviousImage(generatedImage)
-                guard resolved != .imageToVideo(input: .previousStep) else {
-                    return .message("需要先完成用户要求的生图。")
-                }
-                plan = ChatCreationPlan(request: normalizedDraft, steps: [resolved])
-            } else {
-                plan = ChatTurnPlanner.planTool(tool, request: normalizedDraft,
+            allowExecution: true
+        ) { tool, prompt in
+            let plan = ChatTurnPlanner.planTool(tool, request: normalizedDraft,
                                                 attachments: userMessage.imageAttachments.map(\.id)) {
-                    session.latestImageReferences(in: history + [assistantMessage])
-                }
+                session.latestImageReferences(in: history + [assistantMessage])
             }
             dispatched.insert(tool.kind)
             let stepKind: StepRecord.Kind = tool.kind == .image ? .imageCreation : .videoCreation
@@ -283,12 +241,10 @@ struct ReplyTask: TurnTask {
             webResearch: research,
             creationTools: creationTools)
 
-        let imagesOnly = imageLookup?.imagesOnly == true && links.isEmpty
         var toolLoopStopped = false
         do {
             for try await event in llmProvider.stream(request: request) {
                 try Task.checkCancellation()
-                if imagesOnly, session.liveResponseDetails?.displayImages.isEmpty == false { break }
                 if event == .toolLoopStopped { toolLoopStopped = true }
                 if case .completed(_, stoppedNormally: true) = event, let cardPrompt {
                     try await session.repairGenerativeReply(
@@ -299,33 +255,10 @@ struct ReplyTask: TurnTask {
             }
         } catch {
             try Task.checkCancellation()
-            guard imagesOnly, session.liveResponseDetails?.displayImages.isEmpty == false else { throw error }
+            throw error
         }
         session.liveResponseDetails?.executionRecord?.finish(.modelRequest)
         try Task.checkCancellation()
-
-        if imagesOnly, let imageLookup,
-           let images = session.liveResponseDetails?.displayImages, !images.isEmpty {
-            session.completeImageSearchReply(turn, text: imageLookup.reply(images: images, notice: nil))
-            return
-        }
-
-        // ── 阶段 4: 创作兜底补步 ──────────────────────────────────────────
-        if let fallbackCreation, !toolLoopStopped {
-            let generatedImage = session.liveResponseDetails?.media
-                .last(where: { $0.kind == .image }).map { ChatImageReference.attachment($0.id) }
-            let remaining = fallbackCreation.steps.filter { !dispatched.contains($0.mediaKind) }
-            if !remaining.isEmpty, dispatched.isEmpty || generatedImage != nil {
-                session.liveResponseDetails?.executionRecord?.phase = .creation
-                session.persistChanges()
-                let pending = ChatCreationPlan(
-                    request: fallbackCreation.request,
-                    steps: remaining.map { $0.usingPreviousImage(generatedImage) },
-                    usesConversationContext: fallbackCreation.usesConversationContext)
-                assistantMessage.text = try await session.executeCreation(
-                    pending, messages: sourceMessages + [assistantMessage], assistant: assistantMessage)
-            }
-        }
 
         // ── 完成 ──────────────────────────────────────────────────────────
         if assistantMessage.status != .failed {

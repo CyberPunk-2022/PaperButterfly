@@ -310,9 +310,11 @@ class ImageUnderstandingPipelineTest {
         val last = user("Latest image", "third")
         val uploadForVideo = user("让这张照片动起来", "video-input")
         val textModel = model.copy(capabilities = ModelProfileEntity.CAPABILITY_TEXT_ONLY)
-        val mediaRoute = ChatTurnPlanner.plan(uploadForVideo.text, listOf("video-input"))
-            as ChatTurnPlanner.Route.Creation
-        val videoStep = mediaRoute.plan.steps.single() as ChatCreationPlan.Step.ImageToVideo
+        // plan() 现在返回 .reply；通过 planTool 验证图片选择逻辑
+        val videoPlan = ChatTurnPlanner.planTool(
+            com.xhyyxl.paperbutterfly.domain.ChatCreationTools.Tool.ANIMATE_IMAGE,
+            uploadForVideo.text, listOf("video-input")) { emptyList() }
+        val videoStep = videoPlan.steps.single() as ChatCreationPlan.Step.ImageToVideo
         assertEquals(
             ChatCreationPlan.ImageInput.Assets(listOf(ChatImageReference.Attachment("video-input"))),
             videoStep.input
