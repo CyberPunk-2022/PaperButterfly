@@ -639,9 +639,27 @@ private struct MessageList<Footer: View>: View {
     private var overlayEmptyState: some View {
         Group {
             if turns.isEmpty {
-                ContentUnavailableView("开始对话", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("在下方输入消息。"))
-                    .padding(.top, 80).contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
+                if let character {
+                    // 角色对话：开场白尚未写入事件流时，直接渲染 greeting 作为兜底
+                    VStack(alignment: .leading) {
+                        HStack(alignment: .top, spacing: 8) {
+                            CharacterAvatar(name: character.name, data: character.avatar, size: 36)
+                                .padding(.top, 4)
+                            Text(character.greeting)
+                                .padding(12)
+                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                            Spacer(minLength: 48)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 16)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
+                } else {
+                    ContentUnavailableView("开始对话", systemImage: "bubble.left.and.bubble.right",
+                                           description: Text("在下方输入消息。"))
+                        .padding(.top, 80).contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
+                }
             }
         }
     }
