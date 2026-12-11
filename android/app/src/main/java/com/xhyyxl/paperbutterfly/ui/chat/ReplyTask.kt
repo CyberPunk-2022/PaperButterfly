@@ -94,6 +94,12 @@ internal class ReplyTask(
 
     override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) {
         val content = userMessage.text
+
+        // 角色对话走简单问答，不走 Agent 引擎（不搜索、不调工具、无上下文管线）
+        if (state.conversation?.characterId != null) {
+            return executeCharacterReply(userMessage, assistantMessage, content)
+        }
+
         try {
             val rawHistory = messageRepository.getMessagesByConversation(conversationId)
             val attachmentIds = TurnTaskEnv.deserializeAttachments(userMessage.imageAttachmentsJson).map { it.id }
@@ -629,6 +635,63 @@ internal class ReplyTask(
     }
 
     private fun imageQueryKey(text: String): String = text.trim().replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+    /** 角色对话极简路径：直接 chat completion，不走搜索/工具/图片理解流水线。 */
+    private suspend fun executeCharacterReply(
+        userMessage: MessageEntity,
+        assistantMessage: MessageEntity,
+        content: String
+    ) {
+        val mainModel = state.model ?: throw IllegalStateException("主模型未设置")
+        val mainProvider = state.provider ?: throw IllegalStateException("主服务商未设置")
+
+        val rawHistory = messageRepository.getMessagesByConversation(conversationId)
+        val opening = rawHistory.firstOrNull()?.takeIf {
+            it.role == MessageEntity.ROLE_ASSISTANT &&
+                it.status == MessageEntity.STATUS_COMPLETED && it.clientRequestId == null
+        }
+        val roleVoice = AppLocalization.prompt("character.voice") {
+            "你就是你扮演的角色。括号内的动作、神态和心理描写使用第一人称或省略主语，避免第三人称指代，例如用「他」「她」或角色名指代自己。"
+        }
+        val systemPrompt = listOfNotNull(
+            conversationPrompt()?.takeIf { it.isNotBlank() },
+            roleVoice,
+            opening?.let { appText("【角色已经说过的开场白】\n", "[Opening line already spoken by the character]\n") + it.text }
+        ).joinToString("\n\n")
+        val systemMessages = listOfNotNull(systemPrompt.takeIf { it.isNotEmpty() }?.let {
+            MessageEntityStub(role = MessageEntity.ROLE_SYSTEM, text = it)
+        })
+        val history = rawHistory
+            .filter { (it.role == MessageEntity.ROLE_USER || it.role == MessageEntity.ROLE_ASSISTANT)
+                && it.status == MessageEntity.STATUS_COMPLETED && it.text.isNotBlank()
+                && it.id != opening?.id }
+            .map { MessageEntityStub(role = it.role, text = it.text) }
+
+        progress.response.value = LiveChatResponse(assistantMessage.id, ChatResponseDetails())
+        progress.status.value = "正在生成回复…"
+
+        val request = ChatRequest(
+            provider = mainProvider,
+            model = mainModel,
+            apiKey = apiKeyStore.getApiKey(mainProvider.id),
+            history = systemMessages + history,
+            allowsGenerativeUI = false,
+            webSearchEnabled = false,
+            onEvent = { event -> handleResponseEvent(event) }
+        )
+
+        val reply = try {
+            chatResponder.respond(request)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw error
+        }
+
+        check(reply.isNotBlank()) { "模型没有返回可显示的回答。" }
+        completeAssistantReply(assistantMessage, reply, env)
+    }
 
     private suspend fun imageInputs(input: ChatCreationPlan.ImageInput, history: List<MessageEntity>, allowsNetwork: Boolean): List<String> {
         if (input !is ChatCreationPlan.ImageInput.Assets) throw MediaGenerationClient.Failure("缺少可用的参考图。")
