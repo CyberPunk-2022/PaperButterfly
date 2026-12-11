@@ -179,6 +179,14 @@ struct CharacterChatsView: View {
                 conversations.first { $0.id == conversationID && $0.characterID == character.id }
             }
             let conversation = try matched ?? character.openConversation(modelID: model.id, in: context)
+            // 兜底：老对话事件流为空时补写开场白（MessageEntity → TurnEventEntity 迁移后数据丢失）
+            if matched != nil {
+                let store = TurnEventStore(context: context)
+                if (try? store.events(for: conversation.id))?.isEmpty ?? true {
+                    try CharacterProfileEntity.writeOpening(character.greeting, conversationID: conversation.id, context: context)
+                    try context.save()
+                }
+            }
             navigationPath.append(.chat(conversation, messageID: messageID))
         } catch {
             errorMessage = error.localizedDescription
