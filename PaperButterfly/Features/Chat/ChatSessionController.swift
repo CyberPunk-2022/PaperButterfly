@@ -23,6 +23,8 @@ final class ChatSessionController: ObservableObject {
     private let conversation: ConversationEntity
     var allowsGenerativeUI: Bool { conversation.allowsGenerativeUI }
     var conversationID: UUID { conversation.id }
+    /// 角色扮演对话，不走 Agent 工具和搜索，保持简单问答
+    var isCharacterConversation: Bool { conversation.characterID != nil }
     private var model: ModelProfileEntity
     private var provider: ProviderProfileEntity
     private let availableModels: [ModelProfileEntity]

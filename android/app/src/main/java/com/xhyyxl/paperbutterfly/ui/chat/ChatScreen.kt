@@ -838,9 +838,9 @@ private fun TurnBubbleGroup(
     val context = LocalContext.current
     val application = context.applicationContext as com.xhyyxl.paperbutterfly.PaperButterflyApplication
 
-    // ── 用户气泡 ──────────────────────────────────────────────────────
+    // ── 用户气泡（开场白占位符 seq=-1 时不渲染）──────────────────────
     val userPayload = (turnView.userEvent.payload as? TurnEventPayload.UserMessage)?.payload
-    if (userPayload != null) {
+    if (userPayload != null && turnView.userEvent.seq >= 0L) {
         val userMsg = turnView.userEvent.toMessageEntity()
         if (userMsg != null) {
             MessageBubble(

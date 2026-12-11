@@ -133,12 +133,28 @@ fun groupIntoTurns(events: List<TurnEvent>): List<TurnView> {
     val currentAttachments = mutableListOf<TurnEvent>()
     val currentAgentEvents = mutableListOf<TurnEvent>()
 
+    fun flushOpening(nextEvent: TurnEvent) {
+        if (currentAgentEvents.isNotEmpty()) {
+            // 开场白：agent 事件在首个 userMessage 之前（如角色开场白），合成空占位
+            val placeholder = TurnEvent(
+                id = java.util.UUID.randomUUID(),
+                conversationId = nextEvent.conversationId,
+                seq = -1L,
+                kind = TurnEventKind.userMessage,
+                payload = TurnEventPayload.UserMessage(UserMessagePayload(text = "")),
+                createdAt = nextEvent.createdAt
+            )
+            turns.add(TurnView(placeholder, emptyList(), currentAgentEvents.toList()))
+            currentAgentEvents.clear()
+        }
+    }
+
     for (event in sorted) {
         when (event.kind) {
             TurnEventKind.userMessage -> {
                 currentUser?.let {
                     turns.add(TurnView(it, currentAttachments.toList(), currentAgentEvents.toList()))
-                }
+                } ?: flushOpening(event)
                 currentUser = event
                 currentAttachments.clear()
                 currentAgentEvents.clear()
@@ -147,7 +163,23 @@ fun groupIntoTurns(events: List<TurnEvent>): List<TurnView> {
             else -> currentAgentEvents.add(event)
         }
     }
-    currentUser?.let { turns.add(TurnView(it, currentAttachments.toList(), currentAgentEvents.toList())) }
+    currentUser?.let {
+        turns.add(TurnView(it, currentAttachments.toList(), currentAgentEvents.toList()))
+    } ?: run {
+        // 整个事件流只有 agent 事件（极少见）
+        if (currentAgentEvents.isNotEmpty()) {
+            val first = currentAgentEvents[0]
+            val placeholder = TurnEvent(
+                id = java.util.UUID.randomUUID(),
+                conversationId = first.conversationId,
+                seq = -1L,
+                kind = TurnEventKind.userMessage,
+                payload = TurnEventPayload.UserMessage(UserMessagePayload(text = "")),
+                createdAt = first.createdAt
+            )
+            turns.add(TurnView(placeholder, emptyList(), currentAgentEvents.toList()))
+        }
+    }
     return turns
 }
 

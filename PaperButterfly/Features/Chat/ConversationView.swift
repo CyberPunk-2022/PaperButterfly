@@ -821,8 +821,10 @@ private struct TurnBubbleGroup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 用户气泡
-            userBubble
+            // 用户气泡（开场白占位符 seq=-1 / text 为空时不渲染）
+            if turnView.userEvent.seq >= 0 {
+                userBubble
+            }
             // 进度消息（commentary）
             ForEach(turnView.progressMessages, id: \.id) { event in
                 if case .agentMessage(let p) = event.payload {

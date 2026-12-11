@@ -291,6 +291,20 @@ public func groupIntoTurns(_ events: [TurnEvent]) -> [TurnView] {
                 turns.append(TurnView(userEvent: user,
                                       attachments: currentAttachments,
                                       agentEvents: currentAgentEvents))
+            } else if !currentAgentEvents.isEmpty {
+                // 开场白：agent 事件在首个 userMessage 之前（如角色开场白），
+                // 合成一个空 userMessage 占位，渲染层检查 text.isEmpty 跳过用户气泡
+                let placeholder = TurnEvent(
+                    id: UUID(),
+                    conversationId: event.conversationId,
+                    seq: -1,
+                    kind: .userMessage,
+                    payload: .userMessage(UserMessagePayload(text: "")),
+                    createdAt: event.createdAt
+                )
+                turns.append(TurnView(userEvent: placeholder,
+                                      attachments: [],
+                                      agentEvents: currentAgentEvents))
             }
             currentUser = event
             currentAttachments = []
@@ -309,6 +323,20 @@ public func groupIntoTurns(_ events: [TurnEvent]) -> [TurnView] {
     if let user = currentUser {
         turns.append(TurnView(userEvent: user,
                               attachments: currentAttachments,
+                              agentEvents: currentAgentEvents))
+    } else if !currentAgentEvents.isEmpty {
+        // 事件流中只有 agent 事件（极少见），同样用占位符
+        let first = currentAgentEvents[0]
+        let placeholder = TurnEvent(
+            id: UUID(),
+            conversationId: first.conversationId,
+            seq: -1,
+            kind: .userMessage,
+            payload: .userMessage(UserMessagePayload(text: "")),
+            createdAt: first.createdAt
+        )
+        turns.append(TurnView(userEvent: placeholder,
+                              attachments: [],
                               agentEvents: currentAgentEvents))
     }
 

@@ -164,13 +164,16 @@ struct ReplyTask: TurnTask {
             }
         } else { searchAgain = nil }
 
-        let research = WebResearchOptions.automatic(
+        // 角色对话不走 Agent 工具（搜索、生图、生视频），保持简单问答
+        let isCharacter = session.isCharacterConversation
+
+        let research = isCharacter ? nil : WebResearchOptions.automatic(
             question: normalizedDraft,
             hasPages: !fetchedPages.isEmpty,
             bochaAPIKey: key,
             searchFirst: webTurn.requestsWebSearch && links.isEmpty && imageLookup == nil,
             searchImages: searchAgain)
-        let usesWebSearch = webTurn.allowsSearch
+        let usesWebSearch = !isCharacter && webTurn.allowsSearch
             && DeepSeekWebSearch.isAvailable(baseURL: providerConfiguration.baseURL,
                                               model: selectedModel.modelIdentifier)
         let media = await session.mediaAvailability()
@@ -180,7 +183,7 @@ struct ReplyTask: TurnTask {
         let creationTools = ChatCreationTools(
             imageConfigured: media.imageConfigured,
             videoConfigured: media.videoConfigured,
-            allowExecution: true
+            allowExecution: !isCharacter
         ) { [weak session] tool, prompt in
             guard let session else { return .message("会话已结束。") }
             let attachmentIDs = turn.attachments.compactMap { event -> UUID? in
