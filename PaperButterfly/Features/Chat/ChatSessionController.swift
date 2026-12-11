@@ -35,7 +35,7 @@ final class ChatSessionController: ObservableObject {
     private var generativeReplyAssembler: GenerativeUIReplyAssembler?
     private var generationBackgroundTaskID = UIBackgroundTaskIdentifier.invalid
     /// 当前流式 turn 的累积文字（assistant 回复）
-    private var liveText = ""
+    @Published private(set) var liveText = ""
 
     init(
         conversation: ConversationEntity,

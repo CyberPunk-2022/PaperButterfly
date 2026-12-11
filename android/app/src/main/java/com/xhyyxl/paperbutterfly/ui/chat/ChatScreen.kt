@@ -1086,7 +1086,7 @@ private fun MessageBubble(
                         TurnProgressCard(record = record, liveStatus = liveStatus)
                     }
                     MessageActivityTimeline(details, liveStatus,
-                        showLivePreview = message.text.isEmpty() && liveStatus != null && details.usedWebSearch)
+                        showLivePreview = message.text.isEmpty() && liveStatus != null)
                     details.media.forEach { result ->
                         key(result.id) { CreatedMediaCard(result, message.conversationId, message.id) }
                     }

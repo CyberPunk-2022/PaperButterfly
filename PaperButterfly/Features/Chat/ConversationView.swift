@@ -616,6 +616,7 @@ private struct MessageList<Footer: View>: View {
             allowsCardMarkup: allowsCardMarkup,
             character: character,
             liveAgentEventID: liveAgentEventID,
+            liveText: isLast ? controller.liveText : nil,
             liveResponseDetails: liveResponseDetails,
             liveGenerativeReply: liveGenerativeReply,
             generativeUIEnabled: generativeUIEnabled,
@@ -799,6 +800,7 @@ private struct TurnBubbleGroup: View {
     let allowsCardMarkup: Bool
     let character: CharacterProfileEntity?
     let liveAgentEventID: UUID?
+    let liveText: String?
     let liveResponseDetails: ChatResponseDetails?
     let liveGenerativeReply: GenerativeReply?
     let generativeUIEnabled: Bool
@@ -836,6 +838,7 @@ private struct TurnBubbleGroup: View {
     private var userBubble: some View {
         let userPayload: UserMessagePayload?
         if case .userMessage(let p) = turnView.userEvent.payload { userPayload = p } else { userPayload = nil }
+        let userText = userPayload?.text ?? ""
         return HStack(alignment: .top, spacing: 8) {
             Spacer(minLength: 48)
             VStack(alignment: .leading, spacing: 6) {
@@ -845,13 +848,28 @@ private struct TurnBubbleGroup: View {
                         return PersistedMessageImageAttachment(id: p.id, fileURL: p.fileURL, mimeType: p.mimeType)
                     })
                 }
-                if let text = userPayload?.text, !text.isEmpty {
-                    Text(text)
+                if !userText.isEmpty {
+                    Text(userText)
                         .textSelection(.enabled)
                 }
             }
             .padding(12)
             .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
+            .contextMenu {
+                if !userText.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = userText
+                    } label: {
+                        Label("复制", systemImage: "doc.on.doc")
+                    }
+                }
+                Button {
+                    onRewind(turnView)
+                } label: {
+                    Label("回溯到这里", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!canRewind)
+            }
         }
         .padding(.horizontal, 12)
     }
@@ -879,6 +897,8 @@ private struct TurnBubbleGroup: View {
             return AnyView(EmptyView())
         }
         let isLive = event.id == liveAgentEventID
+        // live 时用 @Published liveText（每个 token 刷新），避免 SwiftData @Query 合批延迟
+        let displayText = isLive ? (liveText ?? p.text) : p.text
         let details = isLive ? liveResponseDetails : ChatResponseDetails.rebuild(from: turnView.agentEvents)
         let generativeReply: GenerativeReply? = {
             if isLive { return liveGenerativeReply }
@@ -904,7 +924,7 @@ private struct TurnBubbleGroup: View {
                 // 活动时间线
                 if let details {
                     MessageActivityTimeline(details: details, liveStatus: liveStatus,
-                                            showLivePreview: p.text.isEmpty && liveStatus != nil && details.usedWebSearch)
+                                            showLivePreview: p.text.isEmpty && liveStatus != nil)
                     ForEach(details.media) { result in
                         if let url = ImageAttachmentStore.availableMediaURL(result, conversationID: turnView.userEvent.conversationId, messageID: event.id) {
                             CreatedMediaView(kind: result.kind, url: url)
@@ -919,7 +939,7 @@ private struct TurnBubbleGroup: View {
                 let webImages = turnView.webImageEvents.compactMap { ev -> ChatWebImage? in
                     guard case .webImage(let img) = ev.payload else { return nil }; return img
                 }
-                if p.text.isEmpty && !webImages.isEmpty {
+                if displayText.isEmpty && !webImages.isEmpty {
                     ChatImageGallery(images: webImages, comparison: false)
                 }
                 // 来源
@@ -931,13 +951,13 @@ private struct TurnBubbleGroup: View {
                     }
                 }
                 // 正文
-                if p.text.isEmpty && p.status == .pending && details == nil {
+                if displayText.isEmpty && p.status == .pending && details == nil {
                     ProgressView().controlSize(.small)
-                } else if p.text.isEmpty && p.status == .failed {
+                } else if displayText.isEmpty && p.status == .failed {
                     Text("请求未完成").fontWeight(.semibold)
-                } else if !p.text.isEmpty {
+                } else if !displayText.isEmpty {
                     MarkdownMessageText(
-                        markdown: p.text,
+                        markdown: displayText,
                         widgetsEnabled: allowsCardMarkup,
                         isStreaming: isRevealingText || p.status == .pending || p.status == .streaming,
                         generativeReply: generativeReply,
@@ -1174,7 +1194,7 @@ private struct MessageActivityTimeline: View {
     var body: some View {
         let activities = details.visibleActivities
         let visible = showLivePreview ? Array(activities.filter { !staged || revealedIDs.contains($0.id) }.suffix(3)) : activities
-        if !activities.isEmpty || details.usedWebSearch {
+        if !activities.isEmpty || details.usedWebSearch || liveStatus != nil {
             MessageDisclosure(
                 "执行过程",
                 subtitle: liveStatus ?? details.activitySummary ?? (details.usedWebSearch ? "搜索汇总" : nil),
