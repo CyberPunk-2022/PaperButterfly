@@ -180,12 +180,11 @@ struct CharacterChatsView: View {
             }
             let conversation = try matched ?? character.openConversation(modelID: model.id, in: context)
             // 兜底：老对话事件流为空时补写开场白（MessageEntity → TurnEventEntity 迁移后数据丢失）
-            if matched != nil {
-                let store = TurnEventStore(context: context)
-                if (try? store.events(for: conversation.id))?.isEmpty ?? true {
-                    try CharacterProfileEntity.writeOpening(character.greeting, conversationID: conversation.id, context: context)
-                    try context.save()
-                }
+            // 注意：openConversation 内部找到已有对话时不写开场白，所以这里无论哪条路都检查
+            let store = TurnEventStore(context: context)
+            if (try? store.events(for: conversation.id))?.isEmpty ?? true {
+                try CharacterProfileEntity.writeOpening(character.greeting, conversationID: conversation.id, context: context)
+                try context.save()
             }
             navigationPath.append(.chat(conversation, messageID: messageID))
         } catch {
