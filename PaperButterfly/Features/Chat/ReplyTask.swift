@@ -21,6 +21,11 @@ struct ReplyTask: TurnTask {
         session.beginBackgroundExecution(for: agentEventRef)
         defer { session.endBackgroundExecution() }
 
+        // 角色对话走简单问答，不走 Agent 引擎（不搜索、不调工具、无上下文管线）
+        if session.isCharacterConversation {
+            return try await executeCharacterReply(turn, in: session)
+        }
+
         session.liveResponseDetails?.executionRecord = TurnExecutionRecord(phase: .contextAssembly)
 
         let webTurn = ChatWebTurn(question: normalizedDraft) {
@@ -306,5 +311,51 @@ struct ReplyTask: TurnTask {
 
     private static func searchKey(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+
+    /// 角色对话极简路径：直接 chat completion，不走搜索/工具/图片理解流水线。
+    private func executeCharacterReply(_ turn: PersistedChatTurn, in session: ChatSessionController) async throws {
+        let agentEventRef = turn.agentEventRef
+        let selectedModel = turn.model
+        let selectedProvider = turn.provider
+
+        let messages = session.makeHistoryMessages(
+            turns: turn.history, currentUser: turn.user, currentAttachments: turn.attachments)
+
+        let providerConfiguration = try selectedProvider.domainConfiguration()
+        let llmProvider = try await session.container.makeProvider(configuration: providerConfiguration)
+        try Task.checkCancellation()
+
+        let request = ChatRequest(
+            model: selectedModel.domainConfiguration(),
+            messages: messages,
+            webSearchEnabled: false
+        )
+
+        do {
+            for try await event in llmProvider.stream(request: request) {
+                try Task.checkCancellation()
+                session.handle(event: event, agentEventRef: agentEventRef)
+            }
+        } catch {
+            try Task.checkCancellation()
+            session.updateAgentEventStatus(agentEventRef, status: .failed,
+                                            errorMessage: error.localizedDescription)
+            session.statusText = nil
+            session.persistChanges()
+            throw error
+        }
+
+        session.updateAgentEventStatus(agentEventRef, status: .completed)
+        session.statusText = nil
+        session.persistChanges()
+
+        if turn.shouldGenerateInitialTitle {
+            guard case .userMessage(let p) = turn.user.payload else { return }
+            let userText = p.text
+            Task { [weak session] in
+                await session?.generateInitialTitle(from: userText, model: selectedModel, provider: selectedProvider)
+            }
+        }
     }
 }
