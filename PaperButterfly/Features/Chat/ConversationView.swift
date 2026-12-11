@@ -77,6 +77,7 @@ struct ConversationView: View {
             conversationTitle: title,
             liveAgentEventID: controller.liveAgentEventRef?.id,
             lastSentAgentEventID: controller.lastSentAgentEventID,
+            liveText: controller.liveText,
             liveResponseDetails: controller.liveResponseDetails,
             liveGenerativeReply: controller.liveGenerativeReply,
             newCardIDs: controller.newCardIDs,
@@ -393,6 +394,7 @@ private struct MessageList<Footer: View>: View {
     let conversationTitle: String
     let liveAgentEventID: UUID?
     let lastSentAgentEventID: UUID?
+    let liveText: String?
     let liveResponseDetails: ChatResponseDetails?
     let liveGenerativeReply: GenerativeReply?
     let newCardIDs: Set<String>
@@ -616,7 +618,7 @@ private struct MessageList<Footer: View>: View {
             allowsCardMarkup: allowsCardMarkup,
             character: character,
             liveAgentEventID: liveAgentEventID,
-            liveText: isLast ? controller.liveText : nil,
+            liveText: isLast ? liveText : nil,
             liveResponseDetails: liveResponseDetails,
             liveGenerativeReply: liveGenerativeReply,
             generativeUIEnabled: generativeUIEnabled,
