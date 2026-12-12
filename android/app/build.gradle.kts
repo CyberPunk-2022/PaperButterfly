@@ -39,8 +39,8 @@ android {
         targetSdk = 36
         externalNativeBuild.cmake.arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
             "-DJSC_DIR=${jscDirectory.get().asFile}")
-        versionCode = 6
-        versionName = "1.1.1"
+        versionCode = 7
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
