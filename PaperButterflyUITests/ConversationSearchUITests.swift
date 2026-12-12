@@ -31,6 +31,49 @@ final class ConversationSearchUITests: XCTestCase {
     }
 
     @MainActor
+    func testSearchProcessStartsCollapsed() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-conversation-search-process", "-application.language", "zh-Hans"]
+        app.launch()
+        let conversation = find("周末书展", in: app)
+        XCTAssertTrue(conversation.waitForExistence(timeout: 8))
+        conversation.tap()
+        let button = app.buttons["找到 3 篇网页"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertTrue(find("我先核对", in: app).exists)
+        let query = find("书展 活动日程", in: app)
+        XCTAssertFalse(query.exists)
+        XCTAssertFalse(app.buttons["搜索详情"].exists)
+        addScreenshot(app, "Search collapsed")
+        button.tap()
+        XCTAssertTrue(query.waitForExistence(timeout: 3))
+        XCTAssertTrue(find("书展 场馆公告", in: app).exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "1. 周末书展活动日程")).firstMatch.exists)
+        addScreenshot(app, "Search expanded")
+        button.tap()
+        XCTAssertFalse(query.exists)
+    }
+
+    @MainActor
+    func testLongSearchKeepsHeaderVisible() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-conversation-search-process", "-conversation-search-long",
+                               "-application.language", "en"]
+        app.launch()
+        let conversation = find("周末书展", in: app)
+        XCTAssertTrue(conversation.waitForExistence(timeout: 8))
+        conversation.tap()
+        let button = app.buttons["Found 27 pages"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        XCTAssertFalse(find("书展 活动日程", in: app).exists)
+        button.tap()
+        XCTAssertTrue(find("书展 活动日程", in: app).waitForExistence(timeout: 3))
+        XCTAssertTrue(button.isHittable)
+        button.tap()
+        XCTAssertFalse(find("书展 活动日程", in: app).exists)
+    }
+
+    @MainActor
     func testCardCitationAppearsBeforeReplyAndSearchCandidatesStayFolded() {
         let app = XCUIApplication()
         app.launchArguments = ["-conversation-search-fixture", "-conversation-reply-layout", "-conversation-key-source",

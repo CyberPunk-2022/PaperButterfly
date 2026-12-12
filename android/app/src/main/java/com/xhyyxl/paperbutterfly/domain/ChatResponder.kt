@@ -15,28 +15,22 @@ data class ChatRequest(
     val apiKey: String?,
     val history: List<MessageEntityStub>,
     val webSearchEnabled: Boolean = false,
+    val coordinateNativeSearch: Boolean = false,
     val turnContext: ChatTurnContext? = null,
     val onEvent: (ChatResponseEvent) -> Unit = {},
+    val onDraft: (suspend (String) -> Unit)? = null,
     val webResearch: WebResearchOptions? = null,
     val creationTools: ChatCreationTools? = null,
     val allowsGenerativeUI: Boolean = true,
     val disableThinking: Boolean = false,
     val reasoningPreference: ReasoningPreference = ReasoningPreference.PROVIDER_DEFAULT,
+    val agentCheckpoint: AgentCheckpoint? = null,
 )
 
-/**
- * 聊天响应生成器——UI 层与网络层之间的接缝。
- *
- * 当前由 [StubChatResponder] 提供本地占位实现，保证最小流程可验证；
- * 网络层（SSE Parser + OpenAI Compatible Provider）落地后，
- * 在 [com.xhyyxl.paperbutterfly.PaperButterflyApplication] 中替换实现即可，UI 层零改动。
- */
+/** A turn-scoped responder. Only ordinary chat runs tools and card completion. */
 fun interface ChatResponder {
-    /**
-     * 基于完整历史生成回复，返回完整文本。
-     * 流式能力接入后可在实现内部逐步写库，UI 通过 Flow 自动刷新。
-     */
     suspend fun respond(request: ChatRequest): String
+    suspend fun respondOnce(request: ChatRequest): String = respond(request)
 }
 
 /**

@@ -178,7 +178,14 @@ struct CharacterChatsView: View {
             let matched = conversationID.flatMap { conversationID in
                 conversations.first { $0.id == conversationID && $0.characterID == character.id }
             }
-            let conversation = try matched ?? character.openConversation(modelID: model.id, in: context)
+            let conversation: ConversationEntity
+            if let matched {
+                try character.prepareOpening(for: matched, in: context)
+                if context.hasChanges { try context.save() }
+                conversation = matched
+            } else {
+                conversation = try character.openConversation(modelID: model.id, in: context)
+            }
             navigationPath.append(.chat(conversation, messageID: messageID))
         } catch {
             errorMessage = error.localizedDescription
@@ -193,31 +200,36 @@ private enum CharacterChatDestination: Hashable {
 
 private struct CharacterChatRow: View {
     let character: CharacterProfileEntity
-    @Query private var latestMessages: [MessageEntity]
+    @Query private var latestEvents: [TurnEventEntity]
 
     init(character: CharacterProfileEntity) {
         self.character = character
         let conversationID = character.id
-        let user = ChatRole.user.rawValue
-        let assistant = ChatRole.assistant.rawValue
-        var descriptor = FetchDescriptor<MessageEntity>(
-            predicate: #Predicate { message in
-                message.conversationID == conversationID &&
-                    (message.roleRawValue == user ||
-                        (message.roleRawValue == assistant && message.clientRequestID != nil)) &&
-                    (message.text != "" || message.imageAttachmentsJSON != nil)
+        let userKind = TurnEventKind.userMessage.rawValue
+        let agentKind = TurnEventKind.agentMessage.rawValue
+        var descriptor = FetchDescriptor<TurnEventEntity>(
+            predicate: #Predicate { event in
+                event.conversationID == conversationID &&
+                    (event.kindRawValue == userKind || event.kindRawValue == agentKind)
             },
-            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+            sortBy: [SortDescriptor(\.seq, order: .reverse)]
         )
-        descriptor.fetchLimit = 1
-        _latestMessages = Query(descriptor)
+        descriptor.fetchLimit = 3
+        _latestEvents = Query(descriptor)
     }
 
     private var preview: String {
-        guard let message = latestMessages.first else { return character.greeting }
-        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty { return text }
-        return message.imageAttachmentsJSON == nil ? character.greeting : "图片消息"
+        for event in latestEvents {
+            if case .userMessage(let p) = event.toTurnEvent()?.payload {
+                let text = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { return text }
+            }
+            if case .agentMessage(let p) = event.toTurnEvent()?.payload, p.isFinalAnswer {
+                let text = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { return text }
+            }
+        }
+        return character.greeting
     }
 
     var body: some View {
@@ -436,7 +448,6 @@ struct CharacterEditorView: View {
         )
         do {
             if character == nil { context.insert(profile) }
-            if let conversation { try profile.removeLegacyScene(from: conversation, in: context) }
             profile.name = clean(name)
             profile.setting = clean(setting)
             profile.greeting = clean(greeting)

@@ -39,12 +39,11 @@ final class GalleryContractTests: XCTestCase {
         let candidates = example.searchResults.map { ChatImageReference.web($0.url) }
         let restored = try XCTUnwrap(stored.galleryManifest?.resolve(messageId: choice.messageId, available: candidates))
         XCTAssertEqual(restored, displayed)
-        guard case .creation(let plan) = ChatTurnPlanner.plan(example.turn.text, latestImages: { restored }) else {
-            return XCTFail("Expected a video creation route")
+        guard case .reply = ChatTurnPlanner.plan(example.turn.text, latestImages: { restored }) else {
+            return XCTFail("Only a model tool call should initiate creation")
         }
-        XCTAssertEqual(plan.steps, [.imageToVideo(input: .assets([candidates[1]]))])
         let toolPlan = ChatTurnPlanner.planTool(.animateImage, request: example.turn.text, attachments: [], latestImages: { restored })
-        XCTAssertEqual(toolPlan.steps, plan.steps)
+        XCTAssertEqual(toolPlan.steps, [.imageToVideo(input: .assets([candidates[1]]))])
     }
 
     func testChangedOrderAdvancesRevisionAndForeignOrMissingAssetsAreRejected() throws {

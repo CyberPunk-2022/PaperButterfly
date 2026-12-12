@@ -203,7 +203,7 @@ struct ChatView: View {
     private func deleteConversation(_ conversation: ConversationEntity) {
         let conversationID = conversation.id
         do {
-            let descriptor = FetchDescriptor<MessageEntity>(
+            let descriptor = FetchDescriptor<TurnEventEntity>(
                 predicate: #Predicate { $0.conversationID == conversationID }
             )
             try modelContext.fetch(descriptor).forEach(modelContext.delete)

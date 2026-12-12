@@ -1,6 +1,6 @@
 # 手机端 Agent 架构
 
-用户在 iPhone 或 Android 上安装 App，配置可访问的模型服务，即可开始对话。手机按所用功能直接访问模型、搜索或生成服务，负责工具调用、会话历史、展示顺序与素材引用。两端共享行为契约，分别用 Swift 和 Kotlin 执行。产品要求零额外部署。[产品规划](PRODUCT_PLAN.md) · [特性档案](features/F_11_mobile-agent.md)
+用户在 iPhone 或 Android 上安装 App，配置可访问的模型服务，即可开始对话。手机按所用功能直接访问模型、搜索或生成服务，负责工具调用、会话历史、展示顺序与素材引用。两端共享行为契约，分别用 Swift 和 Kotlin 执行。产品要求零额外部署。[产品规划](PRODUCT_PLAN.md) · [特性档案](features/F_11_mobile-agent.md) · [Turn 执行引擎提案](TURN_ENGINE_DESIGN.md)
 
 ## 从搜图到生成视频
 
@@ -17,19 +17,20 @@
 | 位置 | 已有实现 | 后续端内改动 |
 | --- | --- | --- |
 | 发送与规划 | 两端的 `TurnExecutor` 和 `DirectTurnExecutor` 接收已落库的一轮消息。`ChatTurnPlanner` 处理意图、快捷路径和素材选择。 | 继续把普通回复、搜索和媒体工具接到同一执行入口。具体模型及媒体 API 的差异留给各 Provider 适配器。[Swift 入口](../PaperButterfly/Features/Chat/TurnExecutor.swift) · [Android 入口](../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/DirectTurnExecutor.kt) |
+| 模型与工具 | iOS 在 ReplyTask 创建 AgentLoop，Android 在装配 DirectTurnExecutor 时注入 AgentLoop。循环向 ModelClient 请求一次采样，收到 ModelReply 后通过 ToolRegistry 执行模型提出的工具调用。AgentState 与检索上下文写入本轮恢复记录。 | 后续新增工具时同时检查执行、权限、中断与重试语义。[双端实现和验证](features/F_11_mobile-agent.md#turn-执行引擎) |
 | 上下文组装 | `ChatWebTurn` 解析联网意图与来源，`ChatTurnContext` 组装本轮证据，Provider 处理模型请求和预算。 | 在两端整理一个 `TurnContextBuilder`，复用现有预算和引用解析。输入包括当前问题、当前分支历史、联网限制、来源、所选素材和工具结果。输出交给选定的模型适配器。搜索、看图、创作各步骤都能单独检查最终请求。[Swift 上下文](../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Models/ChatTurnContext.swift) · [Android 上下文](../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/ChatTurnContext.kt) |
 | 素材与展示 | `GalleryManifest` 保存展示顺序，`SelectedRef` 记录来源消息、版本、位置和素材 ID。本机附件存储已支持上传图片。 | 以现有附件存储为基础，用端内仓储按素材 ID 取得原图并记录来源。首次选用历史网图时校验原图并落盘，问图和创作复用同一份内容。厂商输入格式由适配器转换，原图过期时向用户说明可用选项。[共享图库样例](../contracts/v1/examples/gallery-selection.json) · [Swift 附件存储](../PaperButterfly/Features/Chat/ImageAttachmentStore.swift) · [Android 附件存储](../android/app/src/main/java/com/xhyyxl/paperbutterfly/domain/ImageAttachmentStore.kt) |
 | 生成与作业状态 | `ImageCreationAgent`、`VideoCreationAgent` 及媒体适配器负责提示词、提交和查询，已受理的视频可用 `SubmittedVideoTask` 找回。 | 图像、视频模型可独立配置。由手机的主执行流程通过工具调用这些能力，优先把任务状态与选中素材写回同一条助手消息。[图片生成](features/F_08_image-generation.md) · [视频生成](features/F_09_video-generation.md) |
 
-模型提议的工具批次按工具名和参数识别重复。参考 DeerFlow `v2.0.0` 的默认阈值，第三次重复提示主模型收尾，第五次终止工具循环并生成文字答复。创作轮仍应用手机端总预算，且客户端兜底只补主 Agent 未执行过的步骤。[DeerFlow 配置](https://github.com/bytedance/deer-flow/blob/v2.0.0/backend/packages/harness/deerflow/config/loop_detection_config.py#L25-L64)
+模型提议的工具批次按工具名和参数识别重复。参考 DeerFlow `v2.0.0` 的默认阈值，第三次重复提示主模型收尾，第五次终止工具循环并生成文字答复。创作轮共享手机端总预算。模型决定是否创作，客户端校验调用并复用相同参数的成功结果。[DeerFlow 配置](https://github.com/bytedance/deer-flow/blob/v2.0.0/backend/packages/harness/deerflow/config/loop_detection_config.py#L25-L64)
 
 ## 进程中断与恢复
 
 | 中断时机 | 约定的用户体验 |
 | --- | --- |
-| 文本流、搜索或多步创作仍由手机推进 | App 能运行时继续处理。进程终止后，从本机已保存的消息或步骤展示进度。后续改造要让用户看出中断位置，并能主动重试。 |
+| 文本流、搜索或多步创作仍由手机推进 | 重开后可主动重试。普通对话在工具结果之间保存进度，复用已完成的结果和剩余次数。未完成的文本请求重新生成。 |
 | 视频厂商已接单，手机已保存任务 ID | 厂商可独立完成已受理的作业。用户回到会话后，手机凭原任务 ID 查询状态、接收结果。 |
-| 外部生成请求已发出，返回状态未知且缺少可查凭据 | 将受理状态标为待核对，保留已有证据，让用户决定是否重新提交。此为待实现的异常路径，验收时检查厂商提交次数。 |
+| 外部生成请求已发出，返回状态未知且缺少可查凭据 | 已有创作提交记录但未保存成果或任务 ID 时，恢复流程提示先核对厂商记录，避免自动二次提交。[工具调用中断与恢复](features/F_11_mobile-agent.md#工具调用中断与恢复) |
 
 ## 端内重构顺序
 

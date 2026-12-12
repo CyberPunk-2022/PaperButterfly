@@ -2,6 +2,23 @@ import XCTest
 @testable import PaperButterflyCore
 
 final class ChatTurnPlannerTests: XCTestCase {
+
+    // ── 意图路由改为模型驱动后，plan() 只返回 .reply 或 .mediaAvailability ──
+
+    func testAllIntentsNowReturnReplyForModelToDecide() {
+        let creationRequests = [
+            "按刚才的角色设定画一张", "画一张海报", "先找角色官方参考图，再画一张竖版插画",
+            "让第六张图动起来", "先画一张海报，再让它动起来", "帮我找两张鸟的照片",
+            "先核对官方配色，再生成一张海报"
+        ]
+        for text in creationRequests {
+            guard case .reply = ChatTurnPlanner.plan(text) else {
+                XCTFail("Expected Route.Reply for: \(text)")
+                continue
+            }
+        }
+    }
+
     func testInformationRequestsAndWidgetsStayInChat() {
         for text in [
             "现在有哪些生图模型？", "生成视频怎么收费？", "帮我画一张用户登录流程图",
@@ -35,23 +52,6 @@ final class ChatTurnPlannerTests: XCTestCase {
         XCTAssertTrue(system.contains("视频模型尚未配置"))
     }
 
-    func testCreationFollowUpsUseTheConversationDescription() throws {
-        for text in [
-            "按刚才的角色设定画一张", "按刚才那个画", "就按上面那段描述出一张图吧", "把刚才那个提示词画出来",
-            "那你画张你自己的照片吧", "给我发一张你的自拍", "按你写的提示词画一张", "把它画出来", "Draw it"
-        ] {
-            let plan = try creation(ChatTurnPlanner.plan(text))
-            XCTAssertEqual(plan.steps, [.image(references: .automatic)], text)
-            XCTAssertTrue(plan.usesConversationContext, text)
-            XCTAssertNil(plan.resolvedPrompt("NONE", request: text))
-            XCTAssertNil(plan.resolvedPrompt("\"NONE\"", request: text))
-            XCTAssertNil(plan.resolvedPrompt("`NONE`。", request: text))
-            XCTAssertEqual(plan.resolvedPrompt("银色雨衣，望向港口。", request: text), "画面设定\n银色雨衣，望向港口。\n\n当前要求\n\(text)")
-        }
-        let standalone = try creation(ChatTurnPlanner.plan("画一张海报"))
-        XCTAssertFalse(standalone.usesConversationContext)
-    }
-
     func testReadOnlyPreparationPreservesImageAndPageRouting() throws {
         let image = try XCTUnwrap(URL(string: "https://example.org/photo.jpg"))
         let article = try XCTUnwrap(URL(string: "https://example.org/article"))
@@ -70,7 +70,7 @@ final class ChatTurnPlannerTests: XCTestCase {
         XCTAssertEqual(search.imageLookup?.query, "鸟的照片")
     }
 
-    func testConversationalRequestsForExistingPicturesUseTheGalleryWithoutCreatingMedia() throws {
+    func testImageLookupIsStillSetForSearchRequests() throws {
         let inputs = [
             ("能照几张哆啦 A 梦的照片给我看吗", "哆啦 A 梦的照片", 6),
             ("你为什么不联网搜索哆啦 A 梦然后用展示图片的组件展示给我呢", "哆啦 A 梦 图片", 6),
@@ -89,77 +89,51 @@ final class ChatTurnPlannerTests: XCTestCase {
         XCTAssertEqual(ChatWebImage.lookup(in: "找三张鸟的照片，它们有多大？")?.imagesOnly, false)
     }
 
-    func testCreationSetsReferencePolicyWithoutReusingAnUnrelatedImage() throws {
-        let image = try XCTUnwrap(URL(string: "https://example.org/previous.jpg"))
-        let route = ChatTurnPlanner.plan("那你能画一个姬小满伸懒腰的图片吗？") {
-            XCTFail("Do not look up previous images for a new subject.")
-            return [.web(image)]
-        }
-        XCTAssertEqual(try creation(route).steps, [.image(references: .automatic)])
-        XCTAssertEqual(try creation(ChatTurnPlanner.plan("先找角色官方参考图，再画一张竖版插画")).steps,
-                       [.image(references: .search)])
-        XCTAssertEqual(try creation(ChatTurnPlanner.plan("画一只猫，不要搜索参考图")).steps,
-                       [.image(references: .none)])
-    }
-
-    func testResearchBeforeCreationRunsThroughTheModelToolLoop() {
-        let text = "先核对官方配色，再生成一张海报"
-        guard case .reply = ChatTurnPlanner.plan(text) else { return XCTFail("The research must run first.") }
-        XCTAssertTrue(ChatTurnPlanner.allowsModelCreation(text, previousReply: nil))
-        XCTAssertFalse(ChatTurnPlanner.allowsModelCreation("先核对官方配色，再生成海报的提示词", previousReply: nil))
-    }
-
-    func testVisualQuestionsAndVideoUseTheSameDisplayedOrdinal() throws {
+    func testVisualQuestionsAndImageSelectionStillWorkForReply() {
+        // ImageSelection 保留：序号/单数/组引用解析不受影响
         let gallery = (1...6).map { ChatImageReference.web(URL(string: "https://example.org/\($0).png")!) }
         guard case let .reply(question) = ChatTurnPlanner.plan("第六张有什么特点？", latestImages: { gallery }) else {
             return XCTFail("Expected a question about the gallery.")
         }
         XCTAssertEqual(question.referencedImages, [gallery[5]])
         XCTAssertNil(question.imageLookup)
-        for text in ["让第六张图动起来", "把第六张图做成视频", "只把第六张图做成视频", "Animate the sixth photo"] {
-            XCTAssertEqual(try creation(ChatTurnPlanner.plan(text, latestImages: { gallery })).steps, [.imageToVideo(input: .assets([gallery[5]]))], text)
-        }
-        XCTAssertEqual(try creation(ChatTurnPlanner.plan("让第七张图动起来", latestImages: { gallery })).steps, [.imageToVideo(input: .missing)])
-        let current = UUID()
-        XCTAssertEqual(try creation(ChatTurnPlanner.plan("让第一张图动起来", attachments: [current], latestImages: { gallery })).steps,
-                       [.imageToVideo(input: .assets([.attachment(current)]))])
-        XCTAssertEqual(try creation(ChatTurnPlanner.plan("把上组第六张图做成视频", attachments: [current], latestImages: { gallery })).steps,
-                       [.imageToVideo(input: .assets([gallery[5]]))])
+
         guard case let .reply(english) = ChatTurnPlanner.plan("What is in the second photo?", latestImages: { gallery }) else { return XCTFail() }
         XCTAssertEqual(english.referencedImages, [gallery[1]])
-        XCTAssertEqual(ChatTurnPlanner.planTool(.animateImage, request: "用第二张和第四张图做视频", attachments: [], latestImages: { gallery }).steps,
-                       [.imageToVideo(input: .assets([gallery[1], gallery[3]]))])
     }
 
-    func testResolvesCurrentAndPreviousReferences() throws {
-        let image = try XCTUnwrap(URL(string: "https://example.org/previous.jpg"))
-        let attachment = UUID()
-        let previous = ChatTurnPlanner.plan("把上一张变成视频") { [.web(image)] }
-        XCTAssertEqual(try creation(previous).steps, [.imageToVideo(input: .assets([.web(image)]))])
+    func testPlanToolStillWorksForModelInitiatedCreation() throws {
+        // planTool 供模型调用工具时使用，行为不变
+        let gallery = (1...6).map { ChatImageReference.web(URL(string: "https://example.org/\($0).png")!) }
+        let current = UUID()
 
-        let current = ChatTurnPlanner.plan("参考这张图，画一张新封面", attachments: [attachment]) {
-            XCTFail("The current attachment supplies the reference.")
-            return [.web(image)]
-        }
-        XCTAssertEqual(try creation(current).steps, [.image(references: .input(.assets([.attachment(attachment)])))])
-        XCTAssertEqual(try creation(ChatTurnPlanner.plan("把这段文字做成视频")).steps, [.textToVideo])
-    }
+        // 图生视频 — 序号选择
+        XCTAssertEqual(
+            ChatTurnPlanner.planTool(.animateImage, request: "让第六张图动起来", attachments: [], latestImages: { gallery }).steps,
+            [.imageToVideo(input: .assets([gallery[5]]))])
 
-    func testPreflightRequiresAllCapabilitiesBeforeRunningACompoundPlan() throws {
-        let plan = try creation(ChatTurnPlanner.plan("先画一张海报，再让它动起来"))
-        XCTAssertEqual(plan.steps, [.image(references: .automatic), .imageToVideo(input: .previousStep)])
+        // 图生视频 — 当前附件
+        XCTAssertEqual(
+            ChatTurnPlanner.planTool(.animateImage, request: "让这张图动起来", attachments: [current], latestImages: { gallery }).steps,
+            [.imageToVideo(input: .assets([.attachment(current)]))])
+
+        // 生图 — 自动参考
+        XCTAssertEqual(
+            ChatTurnPlanner.planTool(.generateImage, request: "画一只猫", attachments: [], latestImages: { gallery }).steps,
+            [.image(references: .automatic)])
+
+        // 多图工具
+        XCTAssertEqual(
+            ChatTurnPlanner.planTool(.animateImage, request: "用第二张和第四张图做视频", attachments: [], latestImages: { gallery }).steps,
+            [.imageToVideo(input: .assets([gallery[1], gallery[3]]))])
+
+        // preflightMessage 仍然有效
+        let plan = ChatCreationPlan(request: "先画后动", steps: [.image(references: .automatic), .imageToVideo(input: .previousStep)])
         XCTAssertEqual(plan.preflightMessage(available: [.image]), "当前未配置图生视频能力，本轮还无法完成这个创作请求。")
         XCTAssertNil(plan.preflightMessage(available: [.image, .imageToVideo]))
-        let withSearch = try creation(ChatTurnPlanner.plan("先找角色官方参考图，再画一张海报，最后让它动起来"))
-        XCTAssertEqual(withSearch.steps, [.image(references: .search), .imageToVideo(input: .previousStep)])
 
-        let missingImage = try creation(ChatTurnPlanner.plan("把上一张动起来"))
-        XCTAssertEqual(missingImage.steps, [.imageToVideo(input: .missing)])
-        XCTAssertEqual(missingImage.preflightMessage(available: [.imageToVideo]), "你想让哪张图动起来？请上传图片或贴上图片链接。")
-    }
-
-    private func creation(_ route: ChatTurnPlanner.Route) throws -> ChatCreationPlan {
-        if case .creation(let plan) = route { return plan }
-        return try XCTUnwrap(nil as ChatCreationPlan?, "Expected a creation plan.")
+        // resolvedPrompt
+        XCTAssertNil(plan.resolvedPrompt("NONE", request: "画一张"))
+        XCTAssertEqual(plan.resolvedPrompt("银色雨衣，望向港口。", request: "画一张"), "画面设定\n银色雨衣，望向港口。\n\n当前要求\n画一张")
     }
 }

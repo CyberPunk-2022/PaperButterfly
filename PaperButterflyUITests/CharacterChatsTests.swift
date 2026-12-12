@@ -2,6 +2,85 @@ import XCTest
 
 final class CharacterChatsTests: XCTestCase {
     @MainActor
+    func testPhotoBackgroundBubbles() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-character-backdrop-fixture", "-application.language", "zh-Hans"]
+        app.launch()
+        app.tabBars.buttons["角色"].tap()
+        app.staticTexts["图书管理员"].firstMatch.tap()
+        for text in ["欢迎回来。上次借的那本书看完了吗？", "看完了，还有类似的书吗？", "有。我给你留了两本，放在窗边的书架上。"] {
+            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 5))
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Character background"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    func testExistingChatRestoresMissingOpeningBeforeSavedMessages() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-character-opening-repair-fixture", "-application.language", "zh-Hans"]
+        app.launch()
+        app.tabBars.buttons["角色"].tap()
+
+        let role = app.staticTexts["Role Search Fixture"]
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        for attempt in 0..<2 {
+            role.tap()
+            let greeting = app.staticTexts["GREETINGONLY"]
+            let question = app.staticTexts["ROLEBODY"]
+            let reply = app.staticTexts["SAVEDREPLY"]
+            XCTAssertTrue(reply.waitForExistence(timeout: 5))
+            XCTAssertTrue(greeting.isHittable)
+            XCTAssertTrue(question.isHittable)
+            XCTAssertLessThan(greeting.frame.minY, question.frame.minY)
+            XCTAssertLessThan(question.frame.minY, reply.frame.minY)
+            XCTAssertEqual(app.staticTexts.matching(identifier: "GREETINGONLY").count, 1)
+            if attempt == 0 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        }
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Reopened character chat with restored opening"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor
+    func testEditAndRewindOpeningInExistingChat() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-character-opening-repair-fixture", "-application.language", "zh-Hans"]
+        app.launch()
+        app.tabBars.buttons["角色"].tap()
+        let role = app.staticTexts["Role Search Fixture"].firstMatch
+        role.tap()
+        XCTAssertTrue(app.staticTexts["SAVEDREPLY"].waitForExistence(timeout: 5))
+        app.buttons["编辑角色"].tap()
+        enter("UPDATED", in: "character.editor.greeting", app: app)
+        app.buttons["保存"].tap()
+        let greeting = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "UPDATED")).firstMatch
+        XCTAssertTrue(app.staticTexts["SAVEDREPLY"].waitForExistence(timeout: 5))
+        XCTAssertTrue(greeting.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["GREETINGONLY"].exists)
+        XCTAssertTrue(app.staticTexts["ROLEBODY"].isHittable)
+        let rewind = app.buttons.matching(identifier: "回溯到这条消息").firstMatch
+        rewind.tap()
+        let confirm = app.buttons["回溯到这里"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["SAVEDREPLY"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(greeting.isHittable)
+        XCTAssertFalse(rewind.exists)
+        let draft = app.descendants(matching: .any).matching(NSPredicate(format: "value == %@", "ROLEBODY")).firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        role.tap()
+        XCTAssertTrue(greeting.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["SAVEDREPLY"].exists)
+        XCTAssertFalse(rewind.exists)
+    }
+
+    @MainActor
     func testCreateAndFindRoleAfterRelaunch() {
         let app = XCUIApplication()
         app.launch()

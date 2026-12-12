@@ -13,16 +13,16 @@ final class ChatTurnExecutionTests: XCTestCase {
         let (store, controller) = try makeSession(executor: executor, isDraft: true)
         let readback = ModelContext(store)
         controller.draft = " "
-        controller.send(history: [])
+        controller.send(turns: [])
         XCTAssertEqual(try readback.fetchCount(FetchDescriptor<ConversationEntity>()), 0)
-        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<MessageEntity>()), 0)
+        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<TurnEventEntity>()), 0)
 
         controller.draft = "首条消息"
-        controller.send(history: [])
+        controller.send(turns: [])
         let conversation = try XCTUnwrap(readback.fetch(FetchDescriptor<ConversationEntity>()).first)
         let turn = try XCTUnwrap(executor.turns.first)
-        XCTAssertEqual(conversation.id, turn.user.conversationID)
-        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<MessageEntity>()), 2)
+        XCTAssertEqual(conversation.id, turn.user.conversationId)
+        XCTAssertEqual(try readback.fetchCount(FetchDescriptor<TurnEventEntity>()), 2)
         controller.stop()
         try await waitUntilIdle(controller)
     }
@@ -31,25 +31,28 @@ final class ChatTurnExecutionTests: XCTestCase {
         let profile = CharacterProfileEntity(name: "馆长", setting: "守夜", greeting: "欢迎。", scene: "", avatar: nil, background: nil)
         let (store, controller) = try makeSession(executor: RecordingExecutor(), character: profile)
         let context = store.mainContext
-        let original = try XCTUnwrap(context.fetch(FetchDescriptor<MessageEntity>()).first)
-        let user = MessageEntity(conversationID: profile.id, role: .user, text: "你是谁？")
-        let reply = MessageEntity(conversationID: profile.id, parentMessageID: user.id, role: .assistant,
-                                  text: "我是馆长。", clientRequestID: UUID())
-        let later = MessageEntity(conversationID: profile.id, role: .user, text: "请继续。")
-        for message in [user, reply, later] { context.insert(message) }
+        let original = try XCTUnwrap(context.fetch(FetchDescriptor<TurnEventEntity>()).first)
+        let events = TurnEventStore(context: context)
+        let user = try events.append(.userMessage, payload: UserMessagePayload(text: "你是谁？", clientRequestId: UUID().uuidString), to: profile.id)
+        let reply = try events.append(.agentMessage, payload: AgentMessagePayload(text: "我是馆长。"), to: profile.id)
+        let later = try events.append(.userMessage, payload: UserMessagePayload(text: "请继续。"), to: profile.id)
         try context.save()
         let createdAt = reply.createdAt
 
-        XCTAssertThrowsError(try controller.rewriteCharacterReply(original, text: "另一段开场白"))
-        XCTAssertThrowsError(try controller.rewriteCharacterReply(reply, text: " \n"))
-        try controller.rewriteCharacterReply(reply, text: "我是夜间管理员。")
+        XCTAssertThrowsError(try controller.rewriteCharacterReply(agentEventRef: original, text: "另一段开场白"))
+        XCTAssertThrowsError(try controller.rewriteCharacterReply(agentEventRef: reply, text: " \n"))
+        try controller.rewriteCharacterReply(agentEventRef: reply, text: "我是夜间管理员。")
 
-        let stored = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>(sortBy: [SortDescriptor(\.createdAt)]))
+        let reader = TurnEventStore(context: ModelContext(store))
+        let stored = try reader.events(for: profile.id)
         XCTAssertEqual(stored.map(\.id), [original.id, user.id, reply.id, later.id])
         XCTAssertEqual(stored[2].createdAt, createdAt)
-        XCTAssertEqual(stored[2].text, "我是夜间管理员。")
-        XCTAssertEqual(stored[3].text, "请继续。")
-        let request = controller.makeRequestMessages(history: Array(stored.dropLast()), currentUserMessage: stored[3])
+        XCTAssertEqual(stored[2].decode(AgentMessagePayload.self)?.text, "我是夜间管理员。")
+        XCTAssertEqual(stored[3].decode(UserMessagePayload.self)?.text, "请继续。")
+        let turns = try reader.turnViews(for: profile.id)
+        let request = controller.makeHistoryMessages(
+            turns: Array(turns.dropLast()), currentUser: try XCTUnwrap(stored[3].toTurnEvent()), currentAttachments: []
+        )
         XCTAssertEqual(request[request.count - 2].content, [.text("我是夜间管理员。")])
     }
 
@@ -77,7 +80,7 @@ final class ChatTurnExecutionTests: XCTestCase {
         let reread = ModelContext(store)
         XCTAssertEqual(try reread.fetch(FetchDescriptor<CharacterProfileEntity>()).map(\.id), [otherID])
         XCTAssertEqual(try reread.fetch(FetchDescriptor<ConversationEntity>()).map(\.id), [otherID])
-        XCTAssertEqual(try reread.fetch(FetchDescriptor<MessageEntity>()).map(\.conversationID), [otherID])
+        XCTAssertEqual(try reread.fetch(FetchDescriptor<TurnEventEntity>()).map(\.conversationID), [otherID])
         XCTAssertFalse(FileManager.default.fileExists(atPath: selectedFolder.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: otherFolder.path))
     }
@@ -95,6 +98,153 @@ final class ChatTurnExecutionTests: XCTestCase {
         XCTAssertEqual(view.sizeThatFits(in: CGSize(width: 360, height: 240)).width, 88, accuracy: 1)
     }
 
+    func testRelocatedUploadRemainsReadableForHistoryCreationAndRewind() throws {
+        let (store, controller) = try makeSession(executor: RecordingExecutor())
+        let chat = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<ConversationEntity>()).first)
+        defer { ImageAttachmentStore.removeConversationFiles(chat.id) }
+        let events = controller.eventStore
+        let user = try events.append(.userMessage, payload: UserMessagePayload(text: "photo"), to: chat.id)
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 10)).pngData { _ in }
+        let draft = DraftImageAttachment(id: UUID(), image: try XCTUnwrap(UIImage(data: data)),
+                                         mimeType: "image/png", data: data)
+        let upload = try XCTUnwrap(ImageAttachmentStore.persist(
+            [draft], conversationID: chat.id, messageID: user.id
+        ).first)
+        let previous = URL(fileURLWithPath: "/old-container/Library/Application Support/MessageAttachments")
+            .appendingPathComponent(chat.id.uuidString).appendingPathComponent(user.id.uuidString)
+            .appendingPathComponent(upload.fileURL.lastPathComponent)
+        let payload = UserAttachmentPayload(id: draft.id, fileURL: previous, mimeType: draft.mimeType)
+        try events.append(.userAttachment, payload: payload, to: chat.id)
+        try events.append(.agentMessage, payload: AgentMessagePayload(text: "reply"), to: chat.id)
+        try store.mainContext.save()
+        let turns = try TurnEventStore(context: ModelContext(store)).turnViews(for: chat.id)
+        let turn = try XCTUnwrap(turns.first)
+        let messages = controller.makeRequestMessages(for: turn, currentUserMessage: nil)
+        let file = messages.flatMap(\.content).compactMap { item -> URL? in
+            if case .image(let image) = item { return image.fileURL }
+            return nil
+        }.first
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(file)), data)
+        let inputs = try controller.imageInputs(.assets([.attachment(draft.id)]), allowsNetwork: false)
+        XCTAssertTrue(try XCTUnwrap(inputs.first).hasPrefix("data:image/jpeg;base64,"))
+        controller.rewind(to: turn, in: turns)
+        XCTAssertNil(controller.presentedError)
+        XCTAssertEqual(controller.draft, "photo")
+        XCTAssertEqual(controller.imageAttachments.map(\.data), [data])
+        XCTAssertTrue(try events.turnViews(for: chat.id).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: upload.fileURL.path))
+    }
+
+    func testUnreadableUploadAbortsRewindBeforeDeletingAnything() throws {
+        let (store, controller) = try makeSession(executor: RecordingExecutor())
+        let chat = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<ConversationEntity>()).first)
+        let events = controller.eventStore
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).pngData { _ in }.write(to: file)
+        try events.append(.userMessage, payload: UserMessagePayload(text: "two photos"), to: chat.id)
+        for url in [file, file.appendingPathExtension("missing")] {
+            try events.append(.userAttachment, payload: UserAttachmentPayload(fileURL: url), to: chat.id)
+        }
+        try events.append(.agentMessage, payload: AgentMessagePayload(text: "reply"), to: chat.id)
+        try store.mainContext.save()
+        let turns = try events.turnViews(for: chat.id)
+        controller.draft = "keep this draft"
+        controller.rewind(to: try XCTUnwrap(turns.first), in: turns)
+        XCTAssertNotNil(controller.presentedError)
+        XCTAssertEqual(controller.draft, "keep this draft")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertEqual(try TurnEventStore(context: ModelContext(store)).turnViews(for: chat.id), turns)
+    }
+
+    func testCreatedImageUsesAnswerDirectoryForFollowUpAndRewind() async throws {
+        let (store, controller) = try makeSession(executor: RecordingExecutor())
+        let chat = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<ConversationEntity>()).first)
+        defer { ImageAttachmentStore.removeConversationFiles(chat.id) }
+        let events = controller.eventStore
+        try events.append(.userMessage, payload: UserMessagePayload(text: "draw"), to: chat.id)
+        let answer = try events.append(.agentMessage, payload: AgentMessagePayload(text: "drawn"), to: chat.id)
+        let media = CreatedMedia(kind: .image, remoteURL: nil)
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 10)).pngData { _ in }
+        try await ImageAttachmentStore.saveCreatedMedia(media, bytes: data, conversationID: chat.id, messageID: answer.id)
+        let event = try events.write(.createdMedia, payload: media, for: answer)
+        XCTAssertNotEqual(event.id, answer.id)
+        try events.append(.userMessage, payload: UserMessagePayload(text: "edit"), to: chat.id)
+        try store.mainContext.save()
+        let turns = try TurnEventStore(context: ModelContext(store)).turnViews(for: chat.id)
+        let file = try XCTUnwrap(ImageAttachmentStore.generatedImageURL(id: media.id, in: turns))
+        XCTAssertEqual(try Data(contentsOf: file), data)
+        let references = controller.latestImageReferences(in: turns)
+        XCTAssertEqual(references.count, 1)
+        let inputs = try controller.imageInputs(.assets(references), allowsNetwork: false)
+        let encoded = try XCTUnwrap(inputs.first?.split(separator: ",").last)
+        let jpeg = try XCTUnwrap(Data(base64Encoded: String(encoded)))
+        XCTAssertNotNil(UIImage(data: jpeg))
+        controller.rewind(to: turns[1], in: turns)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        let remaining = try events.turnViews(for: chat.id)
+        controller.rewind(to: try XCTUnwrap(remaining.first), in: remaining)
+        XCTAssertTrue(try events.turnViews(for: chat.id).isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testRewindToEditedOpeningKeepsGreetingAndRestoresFirstQuestion() throws {
+        let profile = CharacterProfileEntity(name: "馆长", setting: "守夜", greeting: "晚上好。", scene: "", avatar: nil, background: nil)
+        let (store, controller) = try makeSession(executor: RecordingExecutor(), character: profile)
+        let context = store.mainContext
+        let chat = try XCTUnwrap(profile.savedConversation(in: context))
+        let events = TurnEventStore(context: context)
+        let initial = try XCTUnwrap(events.turnViews(for: chat.id).first)
+        let opening = try XCTUnwrap(initial.finalAnswer)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).pngData { _ in }
+        try data.write(to: file)
+        try events.append(.userMessage, payload: UserMessagePayload(text: "还有座位吗？"), to: chat.id)
+        try events.append(.userAttachment, payload: UserAttachmentPayload(fileURL: file, mimeType: "image/png"), to: chat.id)
+        try events.append(.agentMessage, payload: AgentMessagePayload(text: "请坐。"), to: chat.id)
+        try events.append(.userMessage, payload: UserMessagePayload(text: "谢谢。"), to: chat.id)
+        try context.save()
+        let history = try events.turnViews(for: chat.id)
+        profile.greeting = "早上好。"
+        try profile.updateConversation(chat, in: context)
+        try context.save()
+
+        let reader = TurnEventStore(context: ModelContext(store))
+        let updated = try reader.turnViews(for: chat.id)
+        XCTAssertEqual(initial.userEvent.id, updated.first?.userEvent.id)
+        XCTAssertEqual(updated.first?.finalAnswer?.id, opening.id)
+        XCTAssertEqual(updated.first?.finalAnswer?.createdAt, opening.createdAt)
+        XCTAssertEqual(updated.dropFirst(), history.dropFirst())
+        XCTAssertEqual(try reader.events(for: chat.id).first?.decode(AgentMessagePayload.self)?.text, profile.greeting)
+
+        // A real question without a request ID must not become the opening in a partial history.
+        let partial = controller.makeHistoryMessages(
+            turns: [updated[1]], currentUser: updated[2].userEvent, currentAttachments: []
+        )
+        XCTAssertTrue(partial.contains { $0.role == .assistant && $0.content == [.text("请坐。")] })
+
+        // A confirmation dialog can hold a turn from before a view refresh.
+        controller.rewind(to: initial, in: updated)
+        XCTAssertNil(controller.presentedError)
+        XCTAssertEqual(controller.draft, "还有座位吗？")
+        XCTAssertEqual(controller.imageAttachments.map(\.data), [data])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let remaining = try TurnEventStore(context: ModelContext(store)).turnViews(for: chat.id)
+        XCTAssertEqual(remaining, Array(updated.prefix(1)))
+        controller.rewind(to: initial, in: remaining)
+        XCTAssertEqual(controller.draft, "还有座位吗？")
+        XCTAssertNil(controller.presentedError)
+
+        // Simulate a greeting edited in a build that did not update the saved opening.
+        profile.greeting = "欢迎回来。"
+        try context.save()
+        _ = try profile.openConversation(modelID: chat.modelProfileID, in: context)
+        let reopened = try TurnEventStore(context: ModelContext(store)).events(for: chat.id)
+        XCTAssertEqual(reopened.map(\.id), [opening.id])
+        XCTAssertEqual(reopened.first?.decode(AgentMessagePayload.self)?.text, profile.greeting)
+    }
+
     func testEditingRoleKeepsPastMessagesAndChangesTheActiveRequestModel() async throws {
         let profile = CharacterProfileEntity(
             name: "夜班馆长", setting: "图书馆", greeting: "晚上好。", scene: "外面下着雨。",
@@ -105,17 +255,14 @@ final class ChatTurnExecutionTests: XCTestCase {
         let context = store.mainContext
         let originalModel = try XCTUnwrap(context.fetch(FetchDescriptor<ModelProfileEntity>()).first)
         let profileConversation = try XCTUnwrap(profile.savedConversation(in: context))
-        let opening = try XCTUnwrap(context.fetch(FetchDescriptor<MessageEntity>()).first)
-        opening.text = "> 外面下着雨。\n\n晚上好。"
+        let opening = try XCTUnwrap(context.fetch(FetchDescriptor<TurnEventEntity>()).first)
         profile.modelProfileID = nil
-        let priorUser = MessageEntity(conversationID: profile.id, role: .user, text: "你好。")
-        let priorReply = MessageEntity(conversationID: profile.id, role: .assistant, text: "> 可以进来。", clientRequestID: UUID())
-        context.insert(priorUser)
-        context.insert(priorReply)
-        try context.save()
-
         _ = try profile.openConversation(modelID: UUID(), in: context)
-        XCTAssertEqual(opening.text, "晚上好。")
+        let events = TurnEventStore(context: context)
+        try events.append(.userMessage, payload: UserMessagePayload(text: "你好。", clientRequestId: UUID().uuidString), to: profile.id)
+        let priorReply = try events.append(.agentMessage, payload: AgentMessagePayload(text: "> 可以进来。"), to: profile.id)
+        try context.save()
+        XCTAssertEqual(opening.decode(AgentMessagePayload.self)?.text, "晚上好。")
         XCTAssertEqual(profile.modelProfileID, originalModel.id)
         let provider = ProviderProfileEntity(name: "Other", providerType: .openAICompatible, baseURLString: "https://other.invalid")
         let model = ModelProfileEntity(providerID: provider.id, displayName: "Other", modelIdentifier: "edited")
@@ -141,16 +288,16 @@ final class ChatTurnExecutionTests: XCTestCase {
         XCTAssertEqual(savedProfile.avatar, Data([9]))
         XCTAssertEqual(savedProfile.behaviorGuidelines, "不代替访客说话。")
         XCTAssertEqual(savedProfile.storyOutline, "等访客决定后再开启档案室。")
-        XCTAssertEqual(opening.text, "晚上好。")
-        XCTAssertEqual(priorReply.text, "> 可以进来。")
+        XCTAssertEqual(opening.decode(AgentMessagePayload.self)?.text, "早上好。")
+        XCTAssertEqual(priorReply.decode(AgentMessagePayload.self)?.text, "> 可以进来。")
         XCTAssertEqual(profileConversation.title, "新馆长")
         controller.draft = "我来借书。"
-        let history = [opening, priorUser, priorReply]
-        controller.send(history: history)
+        let history = try events.turnViews(for: profile.id)
+        controller.send(turns: history)
         let sent = try XCTUnwrap(executor.turns.last)
         XCTAssertEqual(sent.model.id, model.id)
         XCTAssertEqual(sent.provider.id, provider.id)
-        let wireMessages = controller.makeRequestMessages(history: history, currentUserMessage: sent.user)
+        let wireMessages = controller.makeHistoryMessages(turns: history, currentUser: sent.user, currentAttachments: sent.attachments)
         guard case let .text(system) = wireMessages.first?.content.first else {
             return XCTFail("缺少新角色设定")
         }
@@ -158,7 +305,8 @@ final class ChatTurnExecutionTests: XCTestCase {
         XCTAssertTrue(system.contains("雨已经停了。"))
         XCTAssertTrue(system.contains("AI 行为准则\n不代替访客说话。"))
         XCTAssertTrue(system.contains("等访客决定后再开启档案室。"))
-        XCTAssertTrue(system.contains("晚上好。"))
+        XCTAssertTrue(system.contains("早上好。"))
+        XCTAssertFalse(system.contains("晚上好。"))
         XCTAssertFalse(system.contains("外面下着雨。"))
         controller.stop()
         try await waitUntilIdle(controller)
@@ -166,7 +314,7 @@ final class ChatTurnExecutionTests: XCTestCase {
         profile.storyOutline = nil
         try profile.updateConversation(profileConversation, in: context)
         try context.save()
-        let cleared = controller.makeRequestMessages(history: history, currentUserMessage: sent.user)
+        let cleared = controller.makeHistoryMessages(turns: history, currentUser: sent.user, currentAttachments: sent.attachments)
         guard case let .text(clearedSystem) = cleared.first?.content.first else {
             return XCTFail("缺少角色系统提示")
         }
@@ -200,9 +348,9 @@ final class ChatTurnExecutionTests: XCTestCase {
         for enabled in [false, true] {
             UserDefaults.standard.set(enabled, forKey: GenerativeUIPreferences.enabled)
             ProfileReplyHTTPFixture.state.withLock { $0 = .init(png: Data(), forcesCard: true) }
-            let history = try store.mainContext.fetch(FetchDescriptor<MessageEntity>(sortBy: [SortDescriptor(\.createdAt)]))
+            let history = try TurnEventStore(context: store.mainContext).turnViews(for: controller.conversationID)
             controller.draft = "我来借书。"
-            controller.send(history: history)
+            controller.send(turns: history)
             try await waitUntilIdle(controller)
             let observed = ProfileReplyHTTPFixture.state.withLock { $0 }
             XCTAssertTrue(observed.system.contains(profile.systemPrompt))
@@ -215,10 +363,11 @@ final class ChatTurnExecutionTests: XCTestCase {
             XCTAssertEqual(observed.firstDialogueRole, "user")
             XCTAssertFalse(observed.assistantHistory.contains(profile.greeting))
             XCTAssertEqual(observed.assistantHistory.count, enabled ? 1 : 0)
-            let saved = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>(sortBy: [SortDescriptor(\.createdAt)])).last)
+            let turn = try latestTurn(in: ModelContext(store), conversationID: address)
+            let saved = try agentMessage(in: turn)
             XCTAssertEqual(saved.status, .completed)
             XCTAssertTrue(saved.text.contains("```openui-lang"))
-            XCTAssertNil(saved.generativeReply)
+            XCTAssertNil(generativeReply(in: turn))
         }
 
         let reopened = try PersistenceController.makeModelContainer(at: storeURL)
@@ -232,8 +381,8 @@ final class ChatTurnExecutionTests: XCTestCase {
             predicate: #Predicate { $0.characterID == nil }
         ))
         XCTAssertTrue(normalChats.isEmpty)
-        let persisted = try reopened.mainContext.fetch(FetchDescriptor<MessageEntity>())
-        XCTAssertEqual(persisted.filter { $0.text == savedProfile.greeting }.count, 1)
+        let persisted = try reopened.mainContext.fetch(FetchDescriptor<TurnEventEntity>())
+        XCTAssertEqual(persisted.filter { $0.decode(AgentMessagePayload.self)?.text == savedProfile.greeting }.count, 1)
     }
 
     func testProfileAndExplicitImageRepliesSaveVerifiedImages() async throws {
@@ -265,16 +414,17 @@ final class ChatTurnExecutionTests: XCTestCase {
                                                        credentials: credentials, toolSession: transport,
                                                        baseURL: "https://api.deepseek.com/v1", modelID: "deepseek-flash")
             controller.draft = example.question
-            controller.send(history: [])
+            controller.send(turns: [])
             try await waitUntilIdle(controller)
-            let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-                .first { $0.role == .assistant })
+            let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            let reply = try agentMessage(in: turn)
             XCTAssertEqual(reply.status, .completed)
-            let images = reply.responseDetails?.displayImages ?? []
+            let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
+            let images = details.displayImages
             XCTAssertEqual(images.map(\.url.path), example.match ? ["/Makoto.Kirihara.official.png"] : [])
             XCTAssertEqual(images.map(\.portraitFor), example.match ? ["雾原真"] : [])
-            XCTAssertEqual(GenerativeUICatalog.portraitSubject(reply.generativeReply)?.title, example.enabled ? "雾原真" : nil)
-            XCTAssertEqual(reply.responseDetails?.galleryManifest?.orderedAssetIds.count ?? 0, example.match ? 1 : 0)
+            XCTAssertEqual(GenerativeUICatalog.portraitSubject(generativeReply(in: turn))?.title, example.enabled ? "雾原真" : nil)
+            XCTAssertEqual(details.galleryManifest?.orderedAssetIds.count ?? 0, example.match ? 1 : 0)
             let observed = ProfileReplyHTTPFixture.state.withLock { $0 }
             let expectedQuery = example.match ? "Kirihara Makoto 人物图片" : "雾原真 人物图片"
             XCTAssertEqual(observed.queries, example.search ? ["雾原真 百科", expectedQuery] : [])
@@ -289,23 +439,29 @@ final class ChatTurnExecutionTests: XCTestCase {
                                                    credentials: credentials, toolSession: transport,
                                                    baseURL: "https://api.deepseek.com/v1", modelID: "deepseek-flash")
         controller.draft = "把雾原真的图片展示出来"
-        controller.send(history: [])
+        controller.send(turns: [])
         try await waitUntilIdle(controller)
-        let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-            .first { $0.role == .assistant })
+        let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+        let reply = try agentMessage(in: turn)
         XCTAssertEqual(reply.status, .completed)
-        XCTAssertEqual(reply.text, "找到 1 张相关图片。")
-        XCTAssertEqual(reply.responseDetails?.displayImages.map(\.url.path), ["/valid"])
-        XCTAssertEqual(reply.responseDetails?.galleryManifest?.orderedAssetIds.count, 1)
+        XCTAssertEqual(reply.text, "图片已展示。")
+        let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
+        XCTAssertEqual(details.displayImages.map(\.url.path), ["/valid"])
+        XCTAssertEqual(details.galleryManifest?.orderedAssetIds.count, 1)
         XCTAssertEqual(ProfileReplyHTTPFixture.state.withLock { $0.queries }, ["雾原真的图片"])
 
-        let history = try store.mainContext.fetch(FetchDescriptor<MessageEntity>(sortBy: [SortDescriptor(\.createdAt)]))
+        let events = TurnEventStore(context: store.mainContext)
+        try events.append(.agentMessage, payload: AgentMessagePayload(text: "PLANONLY", phase: .commentary),
+                          to: controller.conversationID)
+        try store.mainContext.save()
+        let history = try TurnEventStore(context: ModelContext(store)).turnViews(for: controller.conversationID)
         controller.draft = "把刚才搜到的图展示出来"
-        controller.send(history: history)
+        controller.send(turns: history)
         try await waitUntilIdle(controller)
-        let replay = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>(sortBy: [SortDescriptor(\.createdAt)])).last)
+        let replay = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
         XCTAssertEqual(replay.status, .completed)
-        XCTAssertEqual(replay.responseDetails?.displayImages, reply.responseDetails?.displayImages)
+        XCTAssertEqual(ChatResponseDetails.rebuild(from: replay.agentEvents).displayImages, details.displayImages)
+        XCTAssertEqual(ProfileReplyHTTPFixture.state.withLock { $0.assistantHistory }, [reply.text])
         XCTAssertEqual(ProfileReplyHTTPFixture.state.withLock { $0.queries }, ["雾原真的图片"])
     }
 
@@ -345,17 +501,18 @@ final class ChatTurnExecutionTests: XCTestCase {
             let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry,
                                                        credentials: credentials, toolSession: transport)
             controller.draft = "你能找个雾原真的图给我看吗"
-            controller.send(history: [])
+            controller.send(turns: [])
             try await waitUntilIdle(controller)
-            let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
-            let details = try XCTUnwrap(reply.responseDetails)
-            XCTAssertEqual(reply.text, retry ? "找到 1 张相关图片。" : "有候选，但我无法获取可展示的图片。")
+            let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            let reply = try agentMessage(in: turn)
+            let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
+            XCTAssertEqual(reply.text, retry ? "已换用另一个名字找到图片。" : "有候选，但我无法获取可展示的图片。")
             XCTAssertEqual(details.visibleActivities.map(\.state), retry ? [.failed, .completed] : [.failed])
             XCTAssertEqual(details.visibleActivities.first?.errorCode, "相关候选图片暂时无法加载。")
             XCTAssertEqual(details.displayImages.count, retry ? 1 : 0)
             let observed = ImageSearchRecoveryHTTPFixture.state.withLock { $0 }
             XCTAssertEqual(observed.queries, retry ? ["雾原真的图", "霧原真 角色图"] : ["雾原真的图"])
-            XCTAssertTrue(retry ? (2...3).contains(observed.chatRequests) : observed.chatRequests == 1)
+            XCTAssertEqual(observed.chatRequests, retry ? 3 : 1)
         }
     }
 
@@ -396,14 +553,14 @@ final class ChatTurnExecutionTests: XCTestCase {
                                                        baseURL: "https://api.deepseek.com",
                                                        modelCapabilities: .multimodal)
             controller.draft = scenario.inspect ? inspectionQuestion : "找一张雾原真的照片"
-            controller.send(history: [])
+            controller.send(turns: [])
             try await waitUntilIdle(controller)
-            let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
-            let details = try XCTUnwrap(reply.responseDetails)
+            let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
             let observed = ImageSearchRecoveryHTTPFixture.state.withLock { $0 }
             XCTAssertEqual(observed.downloads, scenario.download, "Scenario \(index)")
             XCTAssertEqual(observed.visionRequests, scenario.vision, "Scenario \(index)")
-            XCTAssertEqual(observed.chatRequests, scenario.vision.count + (scenario.inspect ? 1 : 0), "Scenario \(index)")
+            XCTAssertEqual(observed.chatRequests, scenario.vision.count + 1, "Scenario \(index)")
             XCTAssertEqual(details.displayImages.map { Int($0.url.lastPathComponent) }, scenario.selected.map(Optional.some))
             XCTAssertEqual(details.displayImages.map(\.caption), scenario.captions)
             XCTAssertEqual(observed.visionPrompts.filter { $0.contains(inspectionQuestion) }.count,
@@ -445,65 +602,267 @@ final class ChatTurnExecutionTests: XCTestCase {
         let executor = RecordingExecutor()
         let (store, controller) = try makeSession(executor: executor)
         executor.atStart = { turn in
-            let rows = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-            XCTAssertTrue(rows.contains { $0.id == turn.user.id })
-            let assistant = try XCTUnwrap(rows.first { $0.id == turn.assistant.id })
-            XCTAssertEqual(assistant.clientRequestID, turn.assistant.id)
-            XCTAssertEqual(assistant.executionModeRawValue, "direct")
+            let saved = try self.latestTurn(in: ModelContext(store), conversationID: turn.user.conversationId)
+            XCTAssertEqual(saved.userEvent.id, turn.user.id)
+            XCTAssertEqual(saved.finalAnswer?.id, turn.agentEventRef.id)
+            guard case .userMessage(let request) = saved.userEvent.payload else {
+                return XCTFail("Missing persisted user payload")
+            }
+            XCTAssertEqual(request.clientRequestId, turn.user.id.uuidString)
+            XCTAssertEqual(request.executionMode, "direct")
         }
         for question in ["帮我搜六张滕王阁的图片", "你能生成视频吗？", "给我画一幅山水画"] {
             controller.draft = question
-            controller.send(history: [])
+            let history = try TurnEventStore(context: store.mainContext).turnViews(for: controller.conversationID)
+            controller.send(turns: history)
             let turn = try XCTUnwrap(executor.turns.last)
-            XCTAssertEqual(controller.liveResponseMessageID, turn.assistant.id)
-            let independentReader = ModelContext(store)
-            let stored = try independentReader.fetch(FetchDescriptor<MessageEntity>())
-            let assistant = try XCTUnwrap(stored.first { $0.id == turn.assistant.id })
-            XCTAssertTrue(stored.contains { $0.id == turn.user.id && $0.text == question })
-            XCTAssertEqual(assistant.parentMessageID, turn.user.id)
-            XCTAssertEqual(assistant.executionModeRawValue, "direct")
-            XCTAssertEqual(assistant.status, .pending)
-            XCTAssertNotNil(assistant.clientRequestID)
+            XCTAssertEqual(controller.liveAgentEventRef?.id, turn.agentEventRef.id)
+            let saved = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            guard case .userMessage(let request) = saved.userEvent.payload else {
+                return XCTFail("Missing persisted user payload")
+            }
+            XCTAssertEqual(saved.userEvent.id, turn.user.id)
+            XCTAssertEqual(request.text, question)
+            XCTAssertEqual(saved.finalAnswer?.id, turn.agentEventRef.id)
+            XCTAssertEqual(saved.status, .pending)
             controller.stop()
             try await waitUntilIdle(controller)
-            let afterStop = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-            XCTAssertEqual(afterStop.first { $0.id == assistant.id }?.status, .cancelled)
+            let afterStop = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            XCTAssertEqual(afterStop.finalAnswer?.id, saved.finalAnswer?.id)
+            XCTAssertEqual(afterStop.status, .cancelled)
         }
         XCTAssertEqual(executor.turns.count, 3)
-        XCTAssertEqual(Set(executor.turns.compactMap { $0.assistant.clientRequestID }).count, 3)
+        XCTAssertEqual(Set(executor.turns.map { $0.user.id }).count, 3)
         XCTAssertEqual(executor.cancellationCount, 3)
     }
 
     func testDirectCapabilityReplyCompletesAndStopCancelsNextSend() async throws {
         let (store, controller) = try makeSession(executor: DirectTurnExecutor())
         controller.draft = "你能生成视频吗？"
-        controller.send(history: [])
+        controller.send(turns: [])
         try await waitUntilIdle(controller)
-        let previous = try store.mainContext.fetch(FetchDescriptor<MessageEntity>())
-        let result = try XCTUnwrap(previous.first { $0.role == .assistant })
+        let previous = try TurnEventStore(context: ModelContext(store)).turnViews(for: controller.conversationID)
+        let first = try XCTUnwrap(previous.first)
+        let result = try agentMessage(in: first)
         XCTAssertEqual(result.status, .completed)
         XCTAssertTrue(result.text.contains("视频"))
 
         controller.draft = "你能生成视频吗？"
-        controller.send(history: previous)
+        controller.send(turns: previous)
         controller.stop()
         try await waitUntilIdle(controller)
-        let persisted = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-        let cancelled = try XCTUnwrap(persisted.first { $0.role == .assistant && $0.id != result.id })
+        let cancelled = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
         XCTAssertEqual(cancelled.status, .cancelled)
-        XCTAssertNotEqual(cancelled.clientRequestID, result.clientRequestID)
-        XCTAssertNil(controller.liveResponseMessageID)
+        XCTAssertNotEqual(cancelled.userEvent.id, first.userEvent.id)
+        XCTAssertNotEqual(cancelled.finalAnswer?.id, first.finalAnswer?.id)
+        XCTAssertNil(controller.liveAgentEventRef?.id)
+    }
+
+    func testAgentLoopResumesFromDiskAfterDisconnect() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CheckpointTransport.self]
+        let transport = URLSession(configuration: config)
+        defer { transport.invalidateAndCancel() }
+        CheckpointTransport.receipts.withLock { $0 = [] }
+        let registry = ProviderRegistry(factories: [OpenAICompatibleProviderFactory(session: transport)])
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("chat.store")
+        let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry,
+            toolSession: transport, baseURL: "https://api.deepseek.com", modelID: "deepseek-flash", storeURL: url)
+        let chat = controller.conversationID
+        let events = TurnEventStore(context: store.mainContext)
+        try events.append(.userMessage, payload: UserMessagePayload(text: "早上好"), to: chat)
+        try events.append(.agentMessage, payload: AgentMessagePayload(text: "早"), to: chat)
+        try store.mainContext.save()
+        controller.draft = "联网查一下杭州天气"
+        controller.send(turns: try events.turnViews(for: chat))
+        try await waitUntilIdle(controller)
+
+        let reopened = try PersistenceController.makeModelContainer(at: url)
+        let context = reopened.mainContext
+        let model = try XCTUnwrap(context.fetch(FetchDescriptor<ModelProfileEntity>()).first)
+        let provider = try XCTUnwrap(context.fetch(FetchDescriptor<ProviderProfileEntity>()).first)
+        let conversation = try XCTUnwrap(context.fetch(FetchDescriptor<ConversationEntity>()).first)
+        let read = TurnEventStore(context: context)
+        let turns = try read.turnViews(for: chat)
+        XCTAssertEqual(turns.last?.status, .interrupted)
+        XCTAssertEqual(try read.events(.agentCheckpoint, in: chat).count, 1)
+        let anchor = try XCTUnwrap(read.events(for: chat).first { $0.id == turns.last?.finalAnswer?.id })
+        let retry = ChatSessionController(conversation: conversation, model: model, provider: provider,
+            availableModels: [model], availableProviders: [provider], container: controller.container, modelContext: context)
+        retry.retryInterrupted(agentEventRef: anchor, in: turns)
+        try await waitUntilIdle(retry)
+
+        let verified = TurnEventStore(context: ModelContext(reopened))
+        let completed = try XCTUnwrap(verified.turnViews(for: chat).last)
+        XCTAssertEqual(completed.status, .completed, retry.presentedError ?? "")
+        XCTAssertEqual(completed.finalAnswer?.id, anchor.id)
+        XCTAssertEqual(try agentMessage(in: completed).text, "已恢复。")
+        XCTAssertEqual(completed.progressMessages.count, 1)
+        XCTAssertTrue(try verified.events(.agentCheckpoint, in: chat).isEmpty)
+        XCTAssertEqual(CheckpointTransport.receipts.withLock { $0 }, [[], [], ["progress", "lookup"], ["progress", "lookup"]])
+    }
+
+    func testBackgroundExpirationPreservesCheckpointUntilExplicitStop() async throws {
+        let executor = RecordingExecutor()
+        let (store, controller) = try makeSession(executor: executor)
+        let events = TurnEventStore(context: store.mainContext)
+        let chat = controller.conversationID
+        controller.draft = "查证"
+        controller.send(turns: [])
+        let anchor = try XCTUnwrap(executor.turns.first?.agentEventRef)
+        try events.write(.agentCheckpoint, payload: ["version": 1], for: anchor)
+        controller.interruptForBackgroundExpiration(anchor)
+        try await waitUntilIdle(controller)
+        let read = TurnEventStore(context: ModelContext(store))
+        let interrupted = try read.turnViews(for: chat)
+        XCTAssertEqual(interrupted.last?.status, .interrupted)
+        XCTAssertEqual(try read.events(.agentCheckpoint, in: chat).count, 1)
+
+        controller.retryInterrupted(agentEventRef: anchor, in: interrupted)
+        controller.stop()
+        try await waitUntilIdle(controller)
+        let final = TurnEventStore(context: ModelContext(store))
+        XCTAssertEqual(try final.turnViews(for: chat).last?.status, .cancelled)
+        XCTAssertTrue(try final.events(.agentCheckpoint, in: chat).isEmpty)
+    }
+
+    func testInterruptedProgressStaysWithEarlierTurnOnRetry() async throws {
+        let executor = RecordingExecutor()
+        let (store, controller) = try makeSession(executor: executor)
+        let chat = controller.conversationID
+        let rows = TurnEventStore(context: store.mainContext)
+        try rows.append(.userMessage, payload: UserMessagePayload(text: "查证"), to: chat)
+        let anchor = try rows.append(.agentMessage, payload: AgentMessagePayload(text: "", status: .pending), to: chat)
+        try rows.append(.agentMessage, payload: AgentMessagePayload(text: "核对报价", phase: .commentary), to: chat)
+        try rows.append(.webSearch, payload: ChatActivity.search(id: "old", query: "price"), to: chat)
+        try rows.append(.userMessage, payload: UserMessagePayload(text: "另一轮"), to: chat)
+        let later = try rows.append(.agentMessage, payload: AgentMessagePayload(text: "独立答复"), to: chat)
+        try store.mainContext.save()
+        func read() throws -> [TurnView] {
+            try TurnEventStore(context: ModelContext(store)).turnViews(for: chat)
+        }
+        controller.classifyInterruptedTurns(in: try read())
+        let restored = try read()
+        XCTAssertEqual(restored.map(\.status), [.interrupted, .completed])
+        XCTAssertEqual(restored[0].processEvents.last?.visibleActivity?.state, .stopped)
+        controller.retryInterrupted(agentEventRef: anchor, in: restored)
+        controller.retryInterrupted(agentEventRef: anchor, in: restored)
+        defer { controller.stop() }
+        XCTAssertEqual(executor.turns.count, 1)
+        XCTAssertEqual(executor.turns.first?.history.count, 0)
+        controller.handle(event: .progressReport("核对报价"), agentEventRef: anchor)
+        controller.handle(event: .progressReport("再查日期"), agentEventRef: anchor)
+        controller.stop()
+        controller.handle(event: .progressReport("已停止"), agentEventRef: anchor)
+        try await waitUntilIdle(controller)
+        let saved = try read()
+        XCTAssertEqual(saved.map(\.status), [.cancelled, .completed])
+        XCTAssertEqual(saved[0].processEvents.map(\.kind), [.agentMessage, .webSearch, .agentMessage])
+        XCTAssertEqual(saved[0].finalAnswer?.id, anchor.id)
+        XCTAssertEqual(saved[1].finalAnswer?.id, later.id)
+        XCTAssertEqual(try agentMessage(in: saved[1]).text, "独立答复")
+        XCTAssertTrue(saved[1].processEvents.isEmpty)
+        let history = controller.makeHistoryMessages(turns: [saved[0]], currentUser: saved[1].userEvent, currentAttachments: [])
+        XCTAssertEqual(history.filter { $0.role != .system }.map(\.id), saved.map(\.userEvent.id))
+    }
+
+    func testSearchCountSurvivesNextLookupAndStopping() async throws {
+        let (store, controller) = try makeSession(executor: RecordingExecutor())
+        controller.draft = "调研黄金走势"
+        controller.send(turns: [])
+        let answer = try XCTUnwrap(controller.liveAgentEventRef)
+        defer { controller.stop() }
+        func emit(_ event: ChatStreamEvent) { controller.handle(event: event, agentEventRef: answer) }
+        let urls = (1...85).compactMap { ChatWebSource(url: "https://example.org/\($0)", title: "资料 \($0)") }
+        func check(_ count: Int) throws {
+            let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            let details = controller.liveResponseDetails ?? .rebuild(from: turn.agentEvents)
+            let rows = turn.processRows(details: details)
+            XCTAssertEqual(rows.count, 2)
+            guard case .search(let group) = rows.last else { return XCTFail("missing search") }
+            XCTAssertEqual(group.pages.map(\.url), urls.prefix(count).map(\.url))
+        }
+        emit(.progressReport("核对金价和利率。"))
+        // The server lists 35 URLs but sends only seven on the activity itself.
+        let first = ChatActivity(id: "a:web:0:0", kind: .search, state: .completed, queries: ["gold"], results: Array(urls.prefix(7)))
+        emit(.researchActivity(first))
+        emit(.webSearch(.init(phase: .summary, queries: first.queries, sources: Array(urls.prefix(35)), activities: [])))
+        try check(35)
+        var next = ChatActivity.search(id: "b:web:0:0", query: "rates")
+        emit(.webSearch(.init(phase: .started(id: "b:0:0"), queries: next.queries, sources: [], activities: [next])))
+        try check(35)
+        next.state = .completed
+        next.results = Array(urls.dropFirst(34))
+        emit(.webSearch(.init(phase: .finished(id: "b:0:0"), queries: next.queries, sources: next.results, activities: [next])))
+        try check(85)
+        emit(.researchActivity(.search(id: "c:web:0:0", query: "price")))
+        try check(85)
+        controller.stop()
+        try await waitUntilIdle(controller)
+        XCTAssertNil(controller.liveResponseDetails)
+        try check(85)
+    }
+
+    func testProgressSurvivesDraftDiscardAndCancellationInOrder() async throws {
+        let (store, controller) = try makeSession(executor: RecordingExecutor())
+        controller.draft = "查证"
+        controller.send(turns: [])
+        let answer = try XCTUnwrap(controller.liveAgentEventRef)
+        defer { controller.stop() }
+        func emit(_ event: ChatStreamEvent) { controller.handle(event: event, agentEventRef: answer) }
+        emit(.textDelta("临时草稿"))
+        emit(.discardDraft)
+        emit(.progressReport("  核对报价 "))
+        emit(.progressReport("核对报价"))
+        var search = ChatActivity.search(id: "a", query: "price")
+        emit(.researchActivity(search))
+        let running = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+        XCTAssertEqual(running.processEvents.map(\.kind), [.agentMessage, .webSearch])
+        XCTAssertEqual(running.processEvents.last?.visibleActivity?.state, .running)
+        XCTAssertEqual(try agentMessage(in: running).text, "")
+        let context = store.mainContext
+        let conversation = try XCTUnwrap(context.fetch(FetchDescriptor<ConversationEntity>()).first)
+        let model = try XCTUnwrap(context.fetch(FetchDescriptor<ModelProfileEntity>()).first)
+        let provider = try XCTUnwrap(context.fetch(FetchDescriptor<ProviderProfileEntity>()).first)
+        let reopened = ChatSessionController(conversation: conversation, model: model, provider: provider,
+                                             availableModels: [model], availableProviders: [provider],
+                                             container: controller.container, modelContext: context)
+        reopened.classifyInterruptedTurns(in: [running])
+        XCTAssertEqual(try latestTurn(in: ModelContext(store), conversationID: controller.conversationID).status, .pending)
+        reopened.draft = "不要重复发送"
+        reopened.send(turns: [running])
+        XCTAssertFalse(reopened.isSending)
+        let citation = try XCTUnwrap(ChatWebSource(url: "https://example.org/summary", title: "Summary", cited: true))
+        emit(.webSearch(.init(phase: .summary, queries: [], sources: [citation], activities: [])))
+        emit(.progressReport("核对日期"))
+        search.state = .completed
+        emit(.researchActivity(search))
+        emit(.textDelta("另一段草稿"))
+        emit(.discardDraft)
+        controller.stop()
+        try await waitUntilIdle(controller)
+        emit(.progressReport("迟到的进度"))
+        let saved = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+        XCTAssertEqual(saved.finalAnswer?.id, answer.id)
+        XCTAssertEqual(saved.status, .cancelled)
+        XCTAssertEqual(saved.processEvents.map(\.kind), [.agentMessage, .webSearch, .agentMessage])
+        XCTAssertEqual(saved.activityEvents.count, 1)
+        XCTAssertEqual(ChatResponseDetails.rebuild(from: saved.agentEvents).sources, [citation])
+        XCTAssertEqual(saved.processEvents[1].visibleActivity?.state, .completed)
     }
 
     func testDirectTextRunsTheProviderAndCommitsItsStreamingReply() async throws {
         let registry = ProviderRegistry(factories: [EchoProvider()])
         let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry)
         controller.draft = "晚安"
-        controller.send(history: [])
+        controller.send(turns: [])
         try await waitUntilIdle(controller)
-        let rows = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-        XCTAssertEqual(rows.count, 2)
-        let reply = try XCTUnwrap(rows.first { $0.role == .assistant })
+        let rows = try ModelContext(store).fetch(FetchDescriptor<TurnEventEntity>())
+        XCTAssertEqual(rows.filter { $0.kind == .userMessage || $0.kind == .agentMessage }.count, 2)
+        let reply = try XCTUnwrap(rows.first { $0.kind == .agentMessage }?.decode(AgentMessagePayload.self))
         XCTAssertEqual(reply.text, "收到：晚安")
         XCTAssertEqual(reply.status, .completed)
     }
@@ -617,12 +976,13 @@ final class ChatTurnExecutionTests: XCTestCase {
     func testCardSubmissionKeepsTheComposerDraft() async throws {
         let (store, controller) = try makeSession(executor: RecordingExecutor())
         controller.draft = "留在输入框"
-        controller.send(history: [], cardMessage: "提交人数\n{\"count\":5}")
+        controller.send(turns: [], cardMessage: "提交人数\n{\"count\":5}")
         controller.stop()
         try await waitUntilIdle(controller)
         XCTAssertEqual(controller.draft, "留在输入框")
-        let messages = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-        XCTAssertEqual(messages.filter { $0.role == .user }.map(\.text), ["提交人数\n{\"count\":5}"])
+        let messages = try ModelContext(store).fetch(FetchDescriptor<TurnEventEntity>())
+        XCTAssertEqual(messages.filter { $0.kind == .userMessage }.compactMap { $0.decode(UserMessagePayload.self)?.text },
+                       ["提交人数\n{\"count\":5}"])
     }
 
     func testLegacyRawBudgetReadersAndChineseChartFields() throws {
@@ -653,18 +1013,24 @@ final class ChatTurnExecutionTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("history.store")
+        let conversationID = UUID()
         do {
             let store = try PersistenceController.makeModelContainer(at: url)
-            let message = MessageEntity(id: id, conversationID: UUID(), role: .assistant, text: snapshot)
-            message.generativeReplyData = bytes
-            store.mainContext.insert(message)
+            let events = TurnEventStore(context: store.mainContext)
+            try events.append(.userMessage, payload: UserMessagePayload(text: "出游预算"), to: conversationID)
+            let answer = try events.append(.agentMessage, payload: AgentMessagePayload(text: snapshot), to: conversationID)
+            answer.id = id
+            // Store the original version 1 payload inside the event to exercise the history reader.
+            let card = TurnEventEntity(conversationID: conversationID, seq: answer.seq + 1,
+                                       kind: .generativeReply, payloadJSON: String(decoding: bytes, as: UTF8.self))
+            store.mainContext.insert(card)
             try store.mainContext.save()
         }
         let store = try PersistenceController.makeModelContainer(at: url)
-        let message = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<MessageEntity>()).first)
-        let reply = try XCTUnwrap(message.generativeReply)
-        XCTAssertEqual(message.generativeReplyData, bytes)
-        XCTAssertEqual(message.text, snapshot)
+        let turn = try latestTurn(in: store.mainContext, conversationID: conversationID)
+        let message = try XCTUnwrap(turn.finalAnswer)
+        let reply = try XCTUnwrap(generativeReply(in: turn))
+        XCTAssertEqual(try agentMessage(in: turn).text, snapshot)
         XCTAssertEqual(reply.textSnapshot, snapshot)
         XCTAssertEqual(reply.blocks.map(\.kind), ["markdown", "openui", "markdown"])
         let card = try XCTUnwrap(reply.blocks.first { $0.kind == "openui" })
@@ -690,24 +1056,27 @@ final class ChatTurnExecutionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("budget.store")
         BudgetReplyTransport.requests.withLock { $0 = [] }
+        let conversationID: UUID
         do {
             let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry,
                                                       baseURL: "https://api.deepseek.com/v1", modelID: "deepseek-flash", storeURL: url)
             controller.draft = "做一份三人出游预算"
-            controller.send(history: [])
+            controller.send(turns: [])
             try await waitUntilIdle(controller)
-            XCTAssertEqual(try store.mainContext.fetchCount(FetchDescriptor<MessageEntity>()), 2)
+            conversationID = controller.conversationID
+            XCTAssertEqual(try TurnEventStore(context: store.mainContext).turnViews(for: conversationID).count, 1)
         }
 
         let reopened = try PersistenceController.makeModelContainer(at: url)
-        let rows = try reopened.mainContext.fetch(FetchDescriptor<MessageEntity>())
-        let message = try XCTUnwrap(rows.first { $0.role == .assistant })
-        let reply = try XCTUnwrap(message.generativeReply)
-        XCTAssertEqual(message.status, .completed)
+        let turn = try latestTurn(in: reopened.mainContext, conversationID: conversationID)
+        let answer = try XCTUnwrap(turn.finalAnswer)
+        let message = try agentMessage(in: turn)
+        let reply = try XCTUnwrap(generativeReply(in: turn))
+        XCTAssertEqual(turn.status, .completed)
         XCTAssertEqual(reply.blocks.map(\.kind), ["markdown", "openui", "markdown", "openui"])
         XCTAssertEqual(reply.blocks.map(\.fallbackText), ["行程说明\n", "门票 ¥120", "分项说明\n", "餐饮 ¥180"])
         XCTAssertEqual(message.text, "行程说明\n\n门票 ¥120\n\n分项说明\n\n餐饮 ¥180")
-        XCTAssertTrue(reply.blocks.compactMap { $0.payload?.surface }.allSatisfy { $0.sourceMessageId == message.id })
+        XCTAssertTrue(reply.blocks.compactMap { $0.payload?.surface }.allSatisfy { $0.sourceMessageId == answer.id })
         XCTAssertEqual(BudgetReplyTransport.requests.withLock { $0 }, [.openUI])
     }
 
@@ -731,18 +1100,19 @@ final class ChatTurnExecutionTests: XCTestCase {
                 modelID: official ? "deepseek-flash" : "test"
             )
             controller.draft = "用卡片显示票价"
-            controller.send(history: [])
+            controller.send(turns: [])
             let deadline = ContinuousClock.now.advanced(by: .seconds(4))
             while CardRepairTransport.pending.withLock({ $0 == nil }) && ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(10))
             }
             let repair = try XCTUnwrap(CardRepairTransport.pending.withLock { $0 })
-            let live = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+            let liveTurn = try latestTurn(in: store.mainContext, conversationID: controller.conversationID)
+            let live = try agentMessage(in: liveTurn)
             XCTAssertTrue(controller.isSending)
             XCTAssertEqual(controller.statusText, "正在回答…")
             XCTAssertEqual(live.status, .streaming)
             XCTAssertEqual(live.text, "前文\n")
-            XCTAssertNil(live.generativeReply)
+            XCTAssertNil(generativeReply(in: liveTurn))
 
             if outcome == "cancelled" {
                 controller.stop()
@@ -753,13 +1123,14 @@ final class ChatTurnExecutionTests: XCTestCase {
                 repair(program)
             }
             try await waitUntilIdle(controller)
-            let saved = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+            let savedTurn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            let saved = try agentMessage(in: savedTurn)
             XCTAssertEqual(saved.status, outcome == "cancelled" ? .cancelled : .completed)
             XCTAssertTrue(saved.text.hasSuffix("回复尾段"))
             if outcome == "repaired" {
-                let blocks = try XCTUnwrap(saved.generativeReply?.blocks)
+                let blocks = try XCTUnwrap(generativeReply(in: savedTurn)?.blocks)
                 XCTAssertEqual(blocks.map(\.kind), ["markdown", "openui", "markdown"])
-                XCTAssertEqual(blocks[1].payload?.surface?.sourceMessageId, saved.id)
+                XCTAssertEqual(blocks[1].payload?.surface?.sourceMessageId, savedTurn.finalAnswer?.id)
                 XCTAssertEqual(blocks[1].fallbackText, "票价 ¥120")
                 XCTAssertTrue(controller.newCardIDs.contains(try XCTUnwrap(blocks[1].payload?.surface?.surfaceId)))
             } else {
@@ -802,13 +1173,14 @@ final class ChatTurnExecutionTests: XCTestCase {
             UserDefaults.standard.set(enabled, forKey: GenerativeUIPreferences.enabled)
             let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry)
             controller.draft = "比较两家印刷店的价格"
-            controller.send(history: [])
+            controller.send(turns: [])
             try await waitUntilIdle(controller)
-            let reply = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+            let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+            let reply = try agentMessage(in: turn)
             XCTAssertEqual(reply.status, .completed)
             // 替身对非 deepseek-flash 模型只回正文，因此没有可落库的 OpenUI 块；
             // 但出站系统提示在开关开启时已经携带完整 OpenUI 目录（见下方 policy 断言）。
-            XCTAssertNil(reply.generativeReply)
+            XCTAssertNil(generativeReply(in: turn))
         }
         XCTAssertEqual(BudgetReplyTransport.requests.withLock { $0 }, [.openUI, .standard])
     }
@@ -865,8 +1237,8 @@ final class ChatTurnExecutionTests: XCTestCase {
         let (store, controller) = try makeSession(executor: executor)
 
         controller.draft = "出游预算"
-        controller.send(history: [])
-        let first = try XCTUnwrap(executor.turns.last?.assistant)
+        controller.send(turns: [])
+        let first = try XCTUnwrap(executor.turns.last?.agentEventRef)
         // 门控只认「生成式界面」开关：关闭时任何模型都没有卡片指令，开启后不再区分服务商与模型。
         UserDefaults.standard.set(false, forKey: GenerativeUIPreferences.enabled)
         XCTAssertNil(controller.cardInstructionsForReply())
@@ -874,26 +1246,29 @@ final class ChatTurnExecutionTests: XCTestCase {
         let cardPrompt = try XCTUnwrap(controller.cardInstructionsForReply())
         XCTAssertTrue(cardPrompt.contains("```openui-lang\nroot = Col("))
         XCTAssertFalse(cardPrompt.contains(ChatWidget.fence))
-        controller.handle(event: .textDelta("正文\n```openui-lang\nroot = Card([a])\na = Text(\"旧卡\")\n"), assistantMessage: first)
+        controller.handle(event: .textDelta("正文\n```openui-lang\nroot = Card([a])\na = Text(\"旧卡\")\n"), agentEventRef: first)
         XCTAssertNil(controller.liveGenerativeReply)
-        XCTAssertEqual(first.text, "正文\n")
-        controller.handle(event: .textDelta("```"), assistantMessage: first)
+        XCTAssertEqual(first.decode(AgentMessagePayload.self)?.text, "正文\n")
+        controller.handle(event: .textDelta("```"), agentEventRef: first)
         XCTAssertEqual(controller.liveGenerativeReply?.blocks.last?.fallbackText, "旧卡")
         let surface = try XCTUnwrap(controller.liveGenerativeReply?.blocks.last?.payload?.surface)
         XCTAssertTrue(controller.newCardIDs.contains(surface.surfaceId))
-        controller.handle(event: .textDelta("\n继续生成正文"), assistantMessage: first)
+        controller.handle(event: .textDelta("\n继续生成正文"), agentEventRef: first)
         XCTAssertEqual(controller.newCardIDs, [surface.surfaceId])
 
-        XCTAssertNil(first.generativeReplyData)
-        controller.handle(event: .discardDraft, assistantMessage: first)
+        let liveTurn = try latestTurn(in: store.mainContext, conversationID: controller.conversationID)
+        XCTAssertNil(generativeReply(in: liveTurn))
+        controller.handle(event: .discardDraft, agentEventRef: first)
         XCTAssertNil(controller.liveGenerativeReply)
-        XCTAssertEqual(first.text, "")
-        controller.handle(event: .textDelta("保留正文\n```openui-lang\nroot = Card([a])\na = Text(\"未提交\")\n"), assistantMessage: first)
+        XCTAssertEqual(first.decode(AgentMessagePayload.self)?.text, "")
+        controller.handle(event: .textDelta("保留正文\n```openui-lang\nroot = Card([a])\na = Text(\"未提交\")\n"), agentEventRef: first)
         controller.stop()
         try await waitUntilIdle(controller)
-        let cancelled = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.id == first.id })
+        let cancelledTurn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+        XCTAssertEqual(cancelledTurn.finalAnswer?.id, first.id)
+        let cancelled = try agentMessage(in: cancelledTurn)
         XCTAssertEqual(cancelled.status, .cancelled)
-        XCTAssertNil(cancelled.generativeReplyData)
+        XCTAssertNil(generativeReply(in: cancelledTurn))
         XCTAssertNil(controller.liveGenerativeReply)
         XCTAssertFalse(cancelled.text.contains("openui-lang"))
 
@@ -938,15 +1313,22 @@ final class ChatTurnExecutionTests: XCTestCase {
                     registry: ProviderRegistry(factories: [provider]), credentials: credentials, toolSession: transport)
                 CreationTransportFixture.requests.withLock { $0.removeAll() }
                 controller.draft = needsReference ? "给我画一张铃屋什造" : "给我画一朵原创小花"
-                controller.send(history: [])
+                controller.send(turns: [])
                 try await waitUntilIdle(controller)
-                let persisted = try ModelContext(store).fetch(FetchDescriptor<MessageEntity>())
-                let reply = try XCTUnwrap(persisted.first { $0.role == .assistant })
-                let details = try XCTUnwrap(reply.responseDetails)
+                let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+                let reply = try agentMessage(in: turn)
+                let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
                 let rows = details.visibleActivities
                 let requests = CreationTransportFixture.requests.withLock { $0 }
                 let error = needsReference ? "参考图搜索没有返回图片" : "测试生图服务失败"
-                XCTAssertTrue((usesTool ? reply.text : reply.errorMessage ?? "").contains(error))
+                if !usesTool {
+                    XCTAssertEqual(reply.text, "准备画面。")
+                    XCTAssertEqual(reply.status, .completed)
+                    XCTAssertTrue(requests.isEmpty)
+                    XCTAssertTrue(rows.isEmpty)
+                    continue
+                }
+                XCTAssertTrue(reply.text.contains(error))
                 XCTAssertEqual(details.activityTimeline.map(\.kind), [needsReference ? .imageSearch : .createImage])
                 XCTAssertEqual(rows.map(\.kind), [needsReference ? .imageSearch : .createImage])
                 XCTAssertEqual(rows.map(\.state), [.failed])
@@ -966,9 +1348,10 @@ final class ChatTurnExecutionTests: XCTestCase {
             registry: ProviderRegistry(factories: [stopped]), credentials: credentials, toolSession: transport)
         CreationTransportFixture.requests.withLock { $0.removeAll() }
         controller.draft = "给我画一朵原创小花"
-        controller.send(history: [])
+        controller.send(turns: [])
         try await waitUntilIdle(controller)
-        let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
+        let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+        let reply = try agentMessage(in: turn)
         XCTAssertEqual(reply.text, "准备画面。")
         XCTAssertTrue(CreationTransportFixture.requests.withLock { $0.isEmpty })
     }
@@ -994,10 +1377,11 @@ final class ChatTurnExecutionTests: XCTestCase {
         let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry,
                                                   credentials: credentials, toolSession: transport)
         controller.draft = "给我画一朵原创小花"
-        controller.send(history: [])
+        controller.send(turns: [])
         try await waitUntilIdle(controller)
-        let reply = try XCTUnwrap(ModelContext(store).fetch(FetchDescriptor<MessageEntity>()).first { $0.role == .assistant })
-        let details = try XCTUnwrap(reply.responseDetails)
+        let turn = try latestTurn(in: ModelContext(store), conversationID: controller.conversationID)
+        let reply = try agentMessage(in: turn)
+        let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
         let activities = details.activityTimeline.filter { $0.kind == .createImage }
         XCTAssertEqual(activities.map(\.state), [.failed, .completed])
         XCTAssertEqual(Set(activities.map(\.id)).count, 2)
@@ -1008,6 +1392,26 @@ final class ChatTurnExecutionTests: XCTestCase {
         XCTAssertEqual(RetryCreationTransport.counts.withLock { $0.images }, 2)
     }
 
+    private func latestTurn(in context: ModelContext, conversationID: UUID) throws -> TurnView {
+        try XCTUnwrap(TurnEventStore(context: context).turnViews(for: conversationID).last)
+    }
+
+    private func agentMessage(in turn: TurnView, file: StaticString = #filePath, line: UInt = #line) throws -> AgentMessagePayload {
+        let payload: AgentMessagePayload? = if case .agentMessage(let value) = turn.finalAnswer?.payload {
+            value
+        } else {
+            nil
+        }
+        return try XCTUnwrap(payload, file: file, line: line)
+    }
+
+    private func generativeReply(in turn: TurnView) -> GenerativeReply? {
+        for event in turn.agentEvents.reversed() {
+            if case .generativeReply(let reply) = event.payload { return reply }
+        }
+        return nil
+    }
+
     private func makeSession(executor: any TurnExecutor, registry: ProviderRegistry? = nil,
                              credentials: KeychainCredentialStore = KeychainCredentialStore(),
                              toolSession: URLSession? = nil, baseURL: String = "https://example.invalid",
@@ -1016,7 +1420,7 @@ final class ChatTurnExecutionTests: XCTestCase {
                              modelCapabilities: ModelCapabilities = .textOnly,
                              isDraft: Bool = false) throws -> (ModelContainer, ChatSessionController) {
         let schema = Schema([ProviderProfileEntity.self, ModelProfileEntity.self,
-                             ConversationEntity.self, MessageEntity.self, CharacterProfileEntity.self])
+                             ConversationEntity.self, TurnEventEntity.self, CharacterProfileEntity.self])
         let store = try storeURL.map { try PersistenceController.makeModelContainer(at: $0) }
             ?? ModelContainer(for: schema, configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
         let provider = ProviderProfileEntity(name: "Test", providerType: .openAICompatible,
@@ -1113,7 +1517,7 @@ private final class ProfileReplyHTTPFixture: URLProtocol, @unchecked Sendable {
                     $0.assistantHistory = outgoingAssistants
                     $0.usedProfilePrompt = showsProfile
                     $0.offeredPortrait = offersPortrait
-                    XCTAssertTrue($0.queries.isEmpty)
+                    XCTAssertTrue($0.queries.isEmpty || $0.queries == ["雾原真的图片"])
                     return $0.forcesCard
                 }
                 if forcesCard && firstDialogueRole == "assistant" {
@@ -1122,7 +1526,8 @@ private final class ProfileReplyHTTPFixture: URLProtocol, @unchecked Sendable {
                     data = Data(#"{"error":{"message":"an assistant message must follow a user message"}}"#.utf8)
                     break
                 }
-                var answer = "雾原真是《东京喰种》中的角色。"
+                let hasImage = Self.state.withLock { $0.queries == ["雾原真的图片"] }
+                var answer = hasImage ? "图片已展示。" : "雾原真是《东京喰种》中的角色。"
                 if showsProfile || forcesCard {
                     let aliases = Self.state.withLock { $0.match } ? #",["外文名","Kirihara Makoto"],["原名","Makoto Kirihara"]"# : ""
                     answer = "```openui-lang\n" + #"root = Col([Title("雾原真"), Text("《东京喰种》中的角色。"), Table(["人物资料","内容"],[["所属作品","东京喰种"]"# + aliases + "])])\n```"
@@ -1348,7 +1753,7 @@ private final class ImageSearchRecoveryHTTPFixture: URLProtocol, @unchecked Send
                             XCTAssertEqual(messages.last?["tool_call_id"] as? String, "image-retry")
                             XCTAssertTrue((messages.last?["content"] as? String)?.contains(#""displayable_count":1"#) == true)
                         }
-                        choice = ["delta": ["content": retry ? "目前没有找到能展示的图。" : "有候选，但我无法获取可展示的图片。"]]
+                        choice = ["delta": ["content": retry ? "已换用另一个名字找到图片。" : "有候选，但我无法获取可展示的图片。"]]
                     }
                 }
                 let json = try JSONSerialization.data(withJSONObject: ["choices": [choice]])
@@ -1418,35 +1823,26 @@ private struct CreationProviderFixture: LLMProviderFactory, LLMProvider {
     func validateConnection() async throws {}
     func availableModels() async throws -> [RemoteModel] { [] }
 
-    func stream(request: ChatRequest) -> AsyncThrowingStream<ChatStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let text: String
-                    if let tools = request.creationTools {
-                        if stopsToolLoop { continuation.yield(.toolLoopStopped) }
-                        if usesTool, case let .message(reason) = try await tools.execute(.generateImage, arguments: #"{"prompt":"一张插图"}"#) {
-                            text = reason
-                        } else {
-                            text = "准备画面。"
-                        }
-                    } else if case let .text(instructions) = request.messages.first?.content.first,
-                              instructions.contains("参考图规划器") {
-                        text = needsReference
-                            ? #"{"prompt":"参考图中的角色半身像","subjects":[{"name":"铃屋什造","aliases":[],"query":"铃屋什造 官方造型"}]}"#
-                            : #"{"prompt":"白色的小花","subjects":[]}"#
-                    } else {
-                        text = "白色的小花。"
-                    }
-                    continuation.yield(.textDelta(text))
-                    continuation.yield(.completed(usage: nil))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
+    func sample(_ step: ModelStep, emit: (ChatStreamEvent) -> Void) async throws -> ModelReply {
+        let request = step.request
+        let text: String
+        if let tools = request.creationTools {
+            if stopsToolLoop { emit(.toolLoopStopped) }
+            if usesTool, case let .message(reason) = try await tools.execute(.generateImage, arguments: #"{"prompt":"一张插图"}"#) {
+                text = reason
+            } else {
+                text = "准备画面。"
             }
-            continuation.onTermination = { _ in task.cancel() }
+        } else if case let .text(instructions) = request.messages.first?.content.first,
+                  instructions.contains("参考图规划器") {
+            text = needsReference
+                ? #"{"prompt":"参考图中的角色半身像","subjects":[{"name":"铃屋什造","aliases":[],"query":"铃屋什造 官方造型"}]}"#
+                : #"{"prompt":"白色的小花","subjects":[]}"#
+        } else {
+            text = "白色的小花。"
         }
+        emit(.textDelta(text))
+        return ModelReply(text: text)
     }
 }
 
@@ -1461,6 +1857,32 @@ private final class CreationTransportFixture: URLProtocol, @unchecked Sendable {
         let body = search ? #"{"code":200,"data":{"images":{"value":[]}}}"# : #"{"error":{"message":"测试生图服务失败"}}"#
         let response = HTTPURLResponse(url: url, statusCode: search ? 200 : 503, httpVersion: nil,
                                        headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+private final class CheckpointTransport: URLProtocol, @unchecked Sendable {
+    static let receipts = Mutex<[[String]]>([])
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let json = try? ImageSearchRecoveryHTTPFixture.requestJSON(request)
+        let messages = json?["messages"] as? [[String: Any]] ?? []
+        let ids = messages.compactMap { $0["tool_call_id"] as? String }
+        let attempt = Self.receipts.withLock { $0.append(ids); return $0.count }
+        let body: String
+        switch attempt {
+        case 1: body = #"{"choices":[{"message":{"tool_calls":[{"id":"progress","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"核对预报\"}"}},{"id":"lookup","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"weather\"}"}}]},"finish_reason":"tool_calls"}]}"#
+        case 2: body = #"{"choices":[{"message":{"content":"weather verified","server_tool_calls":[{"index":0,"calls":[{"index":0,"action":{"type":"search","queries":["weather"]},"sources":[{"url":"https://example.org/weather","title":"Forecast"}]}]}]},"finish_reason":"stop"}]}"#
+        case 3: body = #"{"error":{"message":"interrupted"}}"#
+        default: body = #"{"choices":[{"message":{"content":"已恢复。"},"finish_reason":"stop"}]}"#
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: attempt == 3 ? 503 : 200,
+            httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -1532,15 +1954,11 @@ private struct EchoProvider: LLMProviderFactory, LLMProvider {
     func validateConnection() async throws {}
     func availableModels() async throws -> [RemoteModel] { [] }
 
-    func stream(request: ChatRequest) -> AsyncThrowingStream<ChatStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
-            if case let .text(question) = request.messages.last?.content.first {
-                continuation.yield(.textDelta("收到："))
-                continuation.yield(.textDelta(question))
-            }
-            continuation.yield(.completed(usage: nil))
-            continuation.finish()
-        }
+    func sample(_ step: ModelStep, emit: (ChatStreamEvent) -> Void) async throws -> ModelReply {
+        guard case let .text(question) = step.request.messages.last?.content.first else { return ModelReply() }
+        emit(.textDelta("收到："))
+        emit(.textDelta(question))
+        return ModelReply(text: "收到：" + question)
     }
 }
 

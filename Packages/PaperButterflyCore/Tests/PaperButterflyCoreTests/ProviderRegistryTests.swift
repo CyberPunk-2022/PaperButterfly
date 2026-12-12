@@ -65,10 +65,7 @@ private struct StubProvider: LLMProvider {
         [RemoteModel(id: "test-model")]
     }
 
-    func stream(request: ChatRequest) -> AsyncThrowingStream<ChatStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
-            continuation.yield(.completed(usage: nil))
-            continuation.finish()
-        }
+    func sample(_ step: ModelStep, emit: (ChatStreamEvent) -> Void) async throws -> ModelReply {
+        ModelReply()
     }
 }

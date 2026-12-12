@@ -30,20 +30,24 @@ interface ConversationDao {
     suspend fun searchTargets(characters: Boolean): List<SearchTarget>
 
     @Query("""
-        SELECT m.id, COALESCE(c.characterId, c.id) AS targetId, m.conversationId, m.text, m.createdAt, m.role,
-            (c.characterId IS NULL AND m.role = 'assistant'
-                AND (instr(m.text, :openUIFence) > 0 OR instr(m.text, :widgetFence) > 0)) AS hasCards
-        FROM messages m JOIN conversations c ON m.conversationId = c.id
+        SELECT m.id, COALESCE(c.characterId, c.id) AS targetId, m.conversationId, m.payloadJson AS text,
+            m.createdAt,
+            CASE WHEN m.kindRawValue = 'userMessage' THEN 'user' ELSE 'assistant' END AS role,
+            (c.characterId IS NULL AND m.kindRawValue = 'agentMessage'
+                AND (instr(m.payloadJson, :openUIFence) > 0 OR instr(m.payloadJson, :widgetFence) > 0)) AS hasCards
+        FROM turn_events m JOIN conversations c ON m.conversationId = c.id
         WHERE (:characters AND c.characterId IS NOT NULL OR NOT :characters AND c.characterId IS NULL)
             AND (:targetId IS NULL OR COALESCE(c.characterId, c.id) = :targetId)
-            AND m.role IN ('user', 'assistant') AND m.status = 'completed' AND trim(m.text) != ''
-            AND NOT (c.characterId IS NOT NULL AND m.role = 'assistant' AND m.clientRequestId IS NULL
-                AND m.rowid = (SELECT opening.rowid FROM messages opening WHERE opening.conversationId = c.id
-                    ORDER BY opening.createdAt ASC, opening.rowid ASC LIMIT 1))
+            AND m.kindRawValue IN ('userMessage', 'agentMessage')
+            AND (:characters = 0 OR m.kindRawValue <> 'agentMessage' OR m.seq <> (
+                SELECT MIN(earliest.seq) FROM turn_events AS earliest
+                WHERE earliest.conversationId = m.conversationId
+                    AND earliest.kindRawValue IN ('userMessage', 'agentMessage')
+            ))
             AND CASE
-                WHEN c.characterId IS NULL AND m.role = 'assistant'
-                    AND (instr(m.text, :openUIFence) > 0 OR instr(m.text, :widgetFence) > 0) THEN 1
-                ELSE m.text LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+                WHEN c.characterId IS NULL AND m.kindRawValue = 'agentMessage'
+                    AND (instr(m.payloadJson, :openUIFence) > 0 OR instr(m.payloadJson, :widgetFence) > 0) THEN 1
+                ELSE m.payloadJson LIKE '%' || :escapedQuery || '%' ESCAPE '\'
             END
         ORDER BY m.createdAt DESC, m.rowid DESC
     """)

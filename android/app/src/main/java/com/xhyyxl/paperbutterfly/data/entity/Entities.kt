@@ -114,24 +114,19 @@ data class CharacterProfileEntity(
         }
 }
 
-/**
- * 消息实体
- * 对应 iOS 端的 MessageEntity
- */
-@Entity(tableName = "messages", indices = [Index(value = ["clientRequestId"], unique = true)])
+/** In-memory projection for rendering and legacy row conversion. Only TurnEventEntity is stored. */
 data class MessageEntity(
-    @PrimaryKey
-    val id: String = UUID.randomUUID().toString(),
-    val conversationId: String,
-    val parentMessageId: String? = null, // 支持对话分支和重新生成
-    val role: String, // user, assistant, system
-    val text: String,
-    val status: String = STATUS_COMPLETED, // pending, streaming, completed, failed, cancelled
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val conversationId: String = "",
+    val parentMessageId: String? = null,
+    val role: String = ROLE_USER,
+    val text: String = "",
+    val status: String = STATUS_COMPLETED,
     val modelIdentifier: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val errorMessage: String? = null,
-    val imageAttachmentsJson: String? = null, // JSON 序列化的附件列表
+    val imageAttachmentsJson: String? = null,
     val responseDetailsJson: String? = null,
     val clientRequestId: String? = null,
     val executionMode: String? = null
@@ -149,5 +144,24 @@ data class MessageEntity(
         const val STATUS_COMPLETED = "completed"
         const val STATUS_FAILED = "failed"
         const val STATUS_CANCELLED = "cancelled"
+        const val STATUS_INTERRUPTED = "interrupted"
+        const val EXECUTION_MODE_PROGRESS_REPORT = "progressReport"
     }
 }
+
+/**
+ * 对话事件流实体（Room，替代 MessageEntity）。
+ */
+@androidx.room.Entity(
+    tableName = "turn_events",
+    indices = [androidx.room.Index(value = ["conversationId", "seq"])]
+)
+data class TurnEventEntity(
+    @androidx.room.PrimaryKey
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val conversationId: String,
+    val seq: Long,
+    val kindRawValue: String,
+    val payloadJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)

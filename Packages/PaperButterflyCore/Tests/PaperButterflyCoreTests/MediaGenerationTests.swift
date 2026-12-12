@@ -20,8 +20,8 @@ final class MediaGenerationTests: XCTestCase {
         }
         XCTAssertEqual(inspection.referencedImages, expected)
         let request = "只把第六张图做成视频"
-        guard case let .creation(plan) = ChatTurnPlanner.plan(request, latestImages: { visible }),
-              case let .imageToVideo(.assets(selected)) = plan.steps.first else {
+        let plan = ChatTurnPlanner.planTool(.animateImage, request: request, attachments: [], latestImages: { visible })
+        guard case let .imageToVideo(.assets(selected)) = plan.steps.first else {
             return XCTFail("Expected image-to-video")
         }
         XCTAssertEqual(selected, expected)

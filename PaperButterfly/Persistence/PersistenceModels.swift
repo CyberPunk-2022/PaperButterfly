@@ -215,10 +215,15 @@ final class CharacterProfileEntity {
 
     @MainActor
     func savedConversation(in context: ModelContext) throws -> ConversationEntity? {
+        try linkedConversations(in: context).first
+    }
+
+    @MainActor
+    private func linkedConversations(in context: ModelContext) throws -> [ConversationEntity] {
         let profileID = id
         return try context.fetch(FetchDescriptor<ConversationEntity>(
             predicate: #Predicate { $0.characterID == profileID }
-        )).first
+        ))
     }
 
     @MainActor
@@ -228,13 +233,8 @@ final class CharacterProfileEntity {
                 modelProfileID = conversation.modelProfileID
                 visionModelProfileID = conversation.visionModelProfileID
             }
-            do {
-                try removeLegacyScene(from: conversation, in: context)
-                if context.hasChanges { try context.save() }
-            } catch {
-                context.rollback()
-                throw error
-            }
+            try prepareOpening(for: conversation, in: context)
+            if context.hasChanges { try context.save() }
             return conversation
         }
 
@@ -243,10 +243,9 @@ final class CharacterProfileEntity {
             visionModelProfileID: visionModelProfileID, systemPrompt: systemPrompt, characterID: id
         )
         modelProfileID = conversation.modelProfileID
-        let opening = MessageEntity(conversationID: id, role: .assistant, text: greeting)
         context.insert(conversation)
-        context.insert(opening)
         do {
+            try prepareOpening(for: conversation, in: context)
             try context.save()
         } catch {
             context.rollback()
@@ -256,51 +255,25 @@ final class CharacterProfileEntity {
     }
 
     @MainActor
-    func removeLegacyScene(from conversation: ConversationEntity, in context: ModelContext) throws {
-        guard !scene.isEmpty else { return }
-        let quotedScene = scene.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
-        let conversationID = conversation.id
-        let legacyOpening = quotedScene + "\n\n" + greeting
-        var descriptor = FetchDescriptor<MessageEntity>(
-            predicate: #Predicate { $0.conversationID == conversationID },
-            sortBy: [SortDescriptor(\.createdAt)]
-        )
-        descriptor.fetchLimit = 1
-        if let opening = try context.fetch(descriptor).first, opening.role == .assistant,
-           opening.status == .completed, opening.clientRequestID == nil, opening.text == legacyOpening {
-            opening.text = greeting
-        }
-    }
-
-    @MainActor
     func updateConversation(_ conversation: ConversationEntity, in context: ModelContext) throws {
         conversation.title = name
         conversation.systemPrompt = systemPrompt
         if let modelProfileID { conversation.modelProfileID = modelProfileID }
         conversation.visionModelProfileID = visionModelProfileID
-
-        let conversationID = conversation.id
-        var descriptor = FetchDescriptor<MessageEntity>(
-            predicate: #Predicate { $0.conversationID == conversationID }
-        )
-        descriptor.fetchLimit = 2
-        let messages = try context.fetch(descriptor)
-        if messages.count == 1, let opening = messages.first,
-           opening.role == .assistant, opening.status == .completed, opening.clientRequestID == nil {
-            opening.text = greeting
+        try prepareOpening(for: conversation, in: context)
+        for other in try linkedConversations(in: context) where other.id != conversation.id {
+            try prepareOpening(for: other, in: context)
         }
     }
 
     @MainActor
     func deleteWithChat(in context: ModelContext) throws {
         let profileID = id
-        let conversations = try context.fetch(FetchDescriptor<ConversationEntity>(
-            predicate: #Predicate { $0.characterID == profileID }
-        ))
+        let conversations = try linkedConversations(in: context)
         let conversationIDs = Set(conversations.map(\.id)).union([profileID])
         do {
             for conversationID in conversationIDs {
-                let descriptor = FetchDescriptor<MessageEntity>(
+                let descriptor = FetchDescriptor<TurnEventEntity>(
                     predicate: #Predicate { $0.conversationID == conversationID }
                 )
                 try context.fetch(descriptor).forEach(context.delete)
@@ -316,130 +289,118 @@ final class CharacterProfileEntity {
     }
 }
 
+/// 对话事件流中的一条事件（SwiftData 持久化层）。
+/// 会话记录由事件组成。
+/// 对齐 Codex ThreadItemPayload 模型。
 @Model
-final class MessageEntity {
+final class TurnEventEntity {
     @Attribute(.unique) var id: UUID
+    /// 归属的会话 ID
     var conversationID: UUID
-    var parentMessageID: UUID?
-    var roleRawValue: String
-    var text: String
-    var statusRawValue: String
-    var modelIdentifier: String?
+    /// 全会话级别单调递增，渲染和回放按此排序
+    var seq: Int64
+    /// TurnEventKind rawValue
+    var kindRawValue: String
+    /// 各 kind 对应的 JSON payload
+    var payloadJSON: String
     var createdAt: Date
-    var errorMessage: String?
-    var imageAttachmentsJSON: String?
-    var responseDetailsData: Data?
-    var generativeReplyData: Data?
-    var clientRequestID: UUID?
-    var executionModeRawValue: String?
 
     init(
         id: UUID = UUID(),
         conversationID: UUID,
-        parentMessageID: UUID? = nil,
-        role: ChatRole,
-        text: String,
-        status: MessageStatus = .completed,
-        modelIdentifier: String? = nil,
-        createdAt: Date = Date(),
-        errorMessage: String? = nil,
-        imageAttachmentsJSON: String? = nil,
-        clientRequestID: UUID? = nil,
-        executionMode: TurnExecutionMode? = nil
+        seq: Int64,
+        kind: TurnEventKind,
+        payloadJSON: String,
+        createdAt: Date = Date()
     ) {
         self.id = id
         self.conversationID = conversationID
-        self.parentMessageID = parentMessageID
-        self.roleRawValue = role.rawValue
-        self.text = text
-        self.statusRawValue = status.rawValue
-        self.modelIdentifier = modelIdentifier
+        self.seq = seq
+        self.kindRawValue = kind.rawValue
+        self.payloadJSON = payloadJSON
         self.createdAt = createdAt
-        self.errorMessage = errorMessage
-        self.imageAttachmentsJSON = imageAttachmentsJSON
-        self.clientRequestID = clientRequestID
-        self.executionModeRawValue = executionMode?.rawValue
     }
 
-    var role: ChatRole {
-        get { ChatRole(rawValue: roleRawValue) ?? .user }
-        set { roleRawValue = newValue.rawValue }
-    }
-
-    var canRewriteCharacterReply: Bool {
-        role == .assistant && status == .completed && clientRequestID != nil &&
-            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var executionMode: TurnExecutionMode? {
-        guard role == .assistant else { return nil }
-        guard let executionModeRawValue else { return .direct }
-        return TurnExecutionMode(rawValue: executionModeRawValue)
-    }
-
-    var status: MessageStatus {
-        get { MessageStatus(rawValue: statusRawValue) ?? .completed }
-        set { statusRawValue = newValue.rawValue }
-    }
-
-    var responseDetails: ChatResponseDetails? {
-        get {
-            guard let responseDetailsData else { return nil }
-            return try? JSONDecoder().decode(ChatResponseDetails.self, from: responseDetailsData)
-        }
-        set {
-            responseDetailsData = newValue.flatMap { try? JSONEncoder().encode($0) }
-        }
-    }
-
-    var generativeReply: GenerativeReply? {
-        get {
-            guard let data = generativeReplyData,
-                  let reply = try? JSONDecoder().decode(GenerativeReply.self, from: data),
-                  reply.contentSchemaVersion == GenerativeReply.currentSchemaVersion else { return nil }
-            return reply
-        }
-        set {
-            generativeReplyData = newValue.flatMap { try? JSONEncoder().encode($0) }
-        }
-    }
-
-    var imageAttachments: [PersistedMessageImageAttachment] {
-        get {
-            guard let imageAttachmentsJSON,
-                  let data = imageAttachmentsJSON.data(using: .utf8),
-                  let attachments = try? JSONDecoder().decode(
-                    [PersistedMessageImageAttachment].self,
-                    from: data
-                  ) else {
-                return []
-            }
-
-            return attachments
-        }
-        set {
-            guard !newValue.isEmpty,
-                  let data = try? JSONEncoder().encode(newValue),
-                  let json = String(data: data, encoding: .utf8) else {
-                imageAttachmentsJSON = nil
-                return
-            }
-
-            imageAttachmentsJSON = json
-        }
+    var kind: TurnEventKind? {
+        TurnEventKind(rawValue: kindRawValue)
     }
 }
 
-enum TurnExecutionMode: String {
+// MARK: - TurnEventEntity helpers
+
+extension TurnEventEntity {
+    /// 解码 payload 为具体类型
+    func decode<T: Decodable>(_ type: T.Type) -> T? {
+        guard let data = payloadJSON.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    /// 解码 payload 为 TurnEventPayload
+    func decodedPayload() -> TurnEventPayload? {
+        guard let kind else { return nil }
+        switch kind {
+        case .userMessage:
+            return decode(UserMessagePayload.self).map { .userMessage($0) }
+        case .userAttachment:
+            return decode(UserAttachmentPayload.self).map { .userAttachment($0) }
+        case .agentThinking:
+            return decode(ChatActivity.self).map { .agentThinking($0) }
+        case .webSearch:
+            return decode(ChatActivity.self).map { .webSearch($0) }
+        case .pageFetch:
+            return decode(ChatActivity.self).map { .pageFetch($0) }
+        case .imageSearch:
+            return decode(ChatActivity.self).map { .imageSearch($0) }
+        case .imageAnalysis:
+            return decode(ChatActivity.self).map { .imageAnalysis($0) }
+        case .contextTrim:
+            return decode(ChatActivity.self).map { .contextTrim($0) }
+        case .agentCheckpoint:
+            // The transcript is private to the loop, never rendered or sent as chat history.
+            return .agentCheckpoint
+        case .executionRecord:
+            return decode(TurnExecutionRecord.self).map { .executionRecord($0) }
+        case .agentMessage:
+            return decode(AgentMessagePayload.self).map { .agentMessage($0) }
+        case .webImage:
+            return decode(ChatWebImage.self).map { .webImage($0) }
+        case .createdMedia:
+            return decode(CreatedMedia.self).map { .createdMedia($0) }
+        case .videoTask:
+            return decode(SubmittedVideoTask.self).map { .videoTask($0) }
+        case .visionCache:
+            return decode(VisionCachePayload.self).map { .visionCache($0) }
+        case .generativeReply:
+            return decode(GenerativeReply.self).map { .generativeReply($0) }
+        case .galleryManifest:
+            return decode(GalleryManifest.self).map { .galleryManifest($0) }
+        }
+    }
+
+    /// 把 TurnEventEntity 转换为内存模型 TurnEvent
+    func toTurnEvent() -> TurnEvent? {
+        guard let payload = decodedPayload(), let kind else { return nil }
+        return TurnEvent(id: id, conversationId: conversationID, seq: seq,
+                         kind: kind, payload: payload, createdAt: createdAt)
+    }
+}
+
+// MARK: - TurnEventEntity factory
+
+extension TurnEventEntity {
+    static func make<P: Encodable>(conversationID: UUID, seq: Int64,
+                                   kind: TurnEventKind, payload: P) -> TurnEventEntity? {
+        guard let data = try? JSONEncoder().encode(payload),
+              let json = String(data: data, encoding: .utf8) else { return nil }
+        return TurnEventEntity(conversationID: conversationID, seq: seq, kind: kind, payloadJSON: json)
+    }
+}
+
+// MARK: - PersistedMessageImageAttachment（保留用于附件文件管理）
+
+/// Turn 执行模式，存入 userMessage 事件 payload
+enum TurnExecutionMode: String, Codable {
     case direct
-}
-
-enum MessageStatus: String, Codable {
-    case pending
-    case streaming
-    case completed
-    case failed
-    case cancelled
 }
 
 struct PersistedMessageImageAttachment: Hashable, Codable {

@@ -7,7 +7,7 @@ enum PersistenceController {
             ProviderProfileEntity.self,
             ModelProfileEntity.self,
             ConversationEntity.self,
-            MessageEntity.self,
+            TurnEventEntity.self,
             CharacterProfileEntity.self
         ])
 

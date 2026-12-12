@@ -9,6 +9,8 @@ final class AppContainer: ObservableObject {
     let turnExecutor: any TurnExecutor
     let toolSession: URLSession?
     var activeCharacterTurns: Set<UUID> = []
+    // A new view can open while the previous controller is still awaiting a tool.
+    var activeChatTurns: Set<UUID> = []
 
     init(
         providerRegistry: ProviderRegistry? = nil,

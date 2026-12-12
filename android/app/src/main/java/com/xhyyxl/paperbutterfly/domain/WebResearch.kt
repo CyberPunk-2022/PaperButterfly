@@ -45,6 +45,7 @@ class WebResearchOptions(val question: String, val bochaApiKey: String? = null,
     }
 }
 
+@Serializable
 data class ImageDisplaySearchResult(
     val images: List<ChatWebImage> = emptyList(),
     val query: String? = null,
@@ -96,6 +97,9 @@ internal class WebResearchSession(
     private val key = options.bochaApiKey?.trim()?.takeIf { it.isNotEmpty() }
     private val pages = mutableMapOf<URI, WebPageFetchResult>()
     private val searchUrls = mutableSetOf<URI>()
+    private val searchResults = mutableMapOf<String, String>()
+    private val imageQueries = mutableSetOf<String>()
+    private var imageResult: ImageDisplaySearchResult? = null
 
     val tools = buildList {
         if (key != null) add(WebResearchTool.function("web_search", appText("搜索公开网页，返回结果链接和摘要。"), mapOf("query" to appText("要查证的精简搜索词"))))
@@ -128,11 +132,16 @@ internal class WebResearchSession(
         if (name == IMAGE_SEARCH_TOOL) {
             val search = options.searchImages ?: return errorResult("图片搜索不可用。")
             val query = field(fields["query"], 240) ?: return errorResult(appText("搜索词无效。"))
-            return search(query).modelEvidence
+            imageResult?.let { return it.modelEvidence }
+            val result = search(query)
+            imageQueries.add(query)
+            if (result.images.isNotEmpty()) imageResult = result
+            return result.modelEvidence
         }
         if (name == "web_search") {
             val query = field(fields["query"], 300)
             if (key == null || query == null) return errorResult("搜索尚未配置或搜索词无效。")
+            searchResults[query]?.let { return it }
             val activity = ChatActivity(id, ActivityKind.SEARCH, ActivityState.RUNNING, queries = listOf(query))
             emit(activity)
             val hits = try {
@@ -154,7 +163,7 @@ internal class WebResearchSession(
                         put("snippet", hit.snippet)
                     })
                 })
-            }.toString()
+            }.toString().also { searchResults[query] = it }
         }
         if (name != "web_fetch" && name != "find_in_page") return errorResult("未知或未开放的工具。")
         val url = fields["url"]?.let(::webUrl)?.takeIf { it in pages || it in searchUrls }
@@ -193,6 +202,30 @@ internal class WebResearchSession(
                 Json.encodeToString(mapOf("url" to page.url.toString(), "error" to outcome.reason))
             }
         }
+    }
+
+    @Serializable
+    data class Snapshot(
+        val pages: List<WebPageFetchResult>,
+        val searchUrls: List<String>,
+        val searchResults: Map<String, String>,
+        val imageQueries: Set<String>,
+        val imageResult: ImageDisplaySearchResult?
+    )
+
+    fun snapshot(initial: List<WebPageFetchResult>): Snapshot {
+        val seen = initial.mapTo(mutableSetOf()) { it.requestedUrl }
+        val extra = pages.values.filter { seen.add(it.requestedUrl) }
+        return Snapshot(extra.map { it.checkpointPage() }, searchUrls.map { it.toString() },
+            searchResults.toMap(), imageQueries.toSet(), imageResult)
+    }
+
+    fun restore(snapshot: Snapshot) {
+        snapshot.pages.forEach(::remember)
+        searchUrls.addAll(snapshot.searchUrls.mapNotNull(::webUrl))
+        searchResults.putAll(snapshot.searchResults)
+        imageQueries.addAll(snapshot.imageQueries)
+        imageResult = snapshot.imageResult
     }
 
     private fun remember(page: WebPageFetchResult) {

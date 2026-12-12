@@ -113,15 +113,13 @@ public enum ChatTurnPlanner {
         attachments: [UUID] = [],
         latestImages: () -> [ChatImageReference] = { [] }
     ) -> Route {
+        // 能力询问：直接返回，不进模型
         if let kind = mediaAvailabilityQuestion(message) { return .mediaAvailability(kind) }
+
+        // 其余意图（普通回复、搜图、生图、视频）全部走 .reply，由模型通过工具调用决定执行路径
         let mediaLinks = WebPageReader.links(in: message, limit: 12)
         let currentImages = attachments.map(ChatImageReference.attachment)
             + ChatWebImage.references(in: mediaLinks).map { .web($0.url) }
-        if let steps = creationSteps(message, currentImages: currentImages, latestImages: latestImages) {
-            let text = message.replacingOccurrences(of: #"https?://[^\s]+"#, with: " ", options: [.regularExpression, .caseInsensitive])
-            let useContext = matches(text, conversationReference) || matches(command(text), shortContextLead)
-            return .creation(ChatCreationPlan(request: message, steps: steps, usesConversationContext: useContext))
-        }
 
         let directImages = ChatWebImage.references(in: mediaLinks)
         let imageURLs = Set(directImages.map(\.url))
@@ -142,22 +140,8 @@ public enum ChatTurnPlanner {
         ))
     }
 
-    public static func allowsModelCreation(_ message: String, previousReply: String?) -> Bool {
-        let text = message.replacingOccurrences(of: #"https?://[^\s]+"#, with: " ", options: [.regularExpression, .caseInsensitive])
-        guard !matches(text, textOnlyRequest), !matches(text, discussion), !matches(text, textDeliverable),
-              !matches(text, dataWidget), mediaAvailabilityQuestion(text) == nil else { return false }
-        if let delimiter = text.range(of: sequence, options: [.regularExpression, .caseInsensitive]),
-           matches(command(String(text[..<delimiter.lowerBound])), #"^(?:查证|核实|核对|查阅|搜索|查找|verify|research|check)"#) {
-            let (action, _) = nextCommand(text[delimiter.upperBound...])
-            if isImageCommand(action) || isVideoCommand(action) { return true }
-        }
-        if matches(text, #"(?:给我|帮我|请|直接|试着|就|把|能不能|麻烦).{0,28}(?:画|绘制|生图|出图|生成(?:一段|一张|图片|视频)|做成视频|动起来|来一张|来一幅)|(?:画|绘制|出|发|来)(?:一张|一幅|张)|(?:把|将).{0,30}(?:画出来|做成视频|动起来)|(?:画|绘制|生成)(?:出来|一下|吧)|(?:draw|generate|create|animate)\s+(?:it|that|(?:an?|me)\b|this)"#) {
-            return true
-        }
-        guard matches(text, #"^\s*(?:(?:好[的啊吧么]?|行[啊吧]?|可以|yes|sure|sounds good|okay|ok)(?:[，,。！!.\s]+(?:(?:那)?就)?(?:来吧|开始吧|做吧|画吧|直接来|go ahead|do it|please))?|(?:(?:好[的啊吧么]?|行[啊吧]?|可以)[，,。！!.\s]+)?(?:那)?(?:就)?按(?:刚才|之前|前面|上面|这个|那个)(?:的设定|的描述|的提示词|的)?(?:来|做|画)?|来吧|开始吧|做吧|画吧|直接来|go ahead|do it)[，,。！!?.\s]*$"#),
-              let previousReply else { return false }
-        return matches(previousReply, #"画图|生图|出图|画(?:一张|一幅|张|出来|给)|绘制|生成(?:图片|图像|视频|一张|一段)|(?:生成|创作).{0,20}(?:海报|插画|视频)|\b(?:draw|generate|create|animate)\b.{0,46}\b(?:image|illustration|picture|video|poster|it)\b"#)
-    }
+    // allowsModelCreation 已废弃：意图判断移交模型，工具列表始终下发
+    // creationSteps 已废弃：不再由 planner 预判创作意图
 
     public static func planTool(_ tool: ChatCreationTools.Tool, request: String, attachments: [UUID],
                                 latestImages: () -> [ChatImageReference]) -> ChatCreationPlan {
@@ -225,23 +209,8 @@ public enum ChatTurnPlanner {
         }
     }
 
-    private static let politePrefix = #"^\s*(?:那么?[，,\s]*)?(?:(?:只(?=把|将|让)|请(?:你)?|麻烦(?:你)?|帮我|给我|你(?:自己)?(?=\s*(?:画|绘制|生成|出图|给我|发(?:一|张|你的)))|(?:你)?(?:能不能|可以(?:请)?|能否|能)|我想(?:让你|请你|要)?|我需要|先)\s*|(?:please|can you|could you|would you|first)\s+)*"#
-    private static let imageAction = #"^(?:画(?!(?:法|画的|图工具|图软件|图教程|图功能|图能力|图提示词|图API))|绘制|生图(?!模型|工具|功能|能力|服务)|(?:生成|制作|创作|做|设计).{0,40}?(?:图片|插画|海报|封面|壁纸|照片|效果图|头像|张图|幅画)|(?:generate|draw|create|make)\b.{0,60}\b(?:image|picture|illustration|poster|photo|wallpaper|cover)s?\b)"#
-    private static let videoAction = #"^(?:文生视频|图生视频|(?:生成|制作|做|创作|拍).{0,36}?(?:视频|短片|动画)|(?:generate|create|make|produce)\b.{0,60}\b(?:video|animation|animated clip)s?\b)"#
-    private static let convertToVideo = #"^(?:(?:把|将|让).{0,60}?(?:动起来|(?:做|变|转|改|生成)成.{0,12}?(?:视频|短片|动画))|(?:做|变|转|改)成.{0,12}?(?:视频|短片|动画)|用.{0,60}?(?:图|照片|封面).{0,24}?(?:生成|制作|做成).{0,12}?(?:视频|短片|动画)|(?:animate|turn)\s+(?:it|(?:this|that|the|my)\b.{0,40}?(?:image|picture|photo|cover))\b)"#
     private static let contextualImage = #"(?:这|那|上[一]?|前[一]?|刚刚[的]?)\s*(?:张|幅|个封面|图片|照片)|\b(?:this|that|previous|last|above)\s+(?:image|picture|photo|cover)\b"#
     private static let suppliedImage = #"(?:参考|用|基于|按照|根据).{0,24}?(?:我发的|我上传的|附件|这张|那张|上一张|这个图片链接)|\b(?:using|based on|reference)\b.{0,30}\b(?:attached|uploaded|previous|this)\b"#
-    private static let discussion = #"(?:怎么(?:收费|使用|用|实现|接入|配置|调用|操作)|如何(?:收费|使用|实现|接入|配置|调用)|要(?:多少钱|多久)|多少钱|有哪些|有什么要求|优缺点|区别|支持吗|能做到吗)\s*[呢啊吗呀]?[？?。.]?$|^(?:生成|制作|做|创作)\s*(?:图片|视频|动画|短片)(?:的)?\s*(?:提示词|教程|原理|接口|API|怎么|如何|prompt)"#
-    private static let textDeliverable = #"(?:图片|照片|视频|动画|封面|海报)(?:的|内容|分析)?\s*(?:提示词|文案|脚本|总结|摘要|分析报告|使用教程)|\b(?:image|video|animation|poster)\s+(?:prompt|script|summary|caption|tutorial)\b"#
-    private static let dataWidget = #"流程图|时序图|甘特图|图表|散点图|柱状图|折线图|饼图|函数图像|思维导图|表格|\b(?:flowchart|sequence diagram|bar chart|line chart|pie chart|table)\b"#
-    private static let sequence = #"\s*[，,、。；;]?\s*(?:然后(?:再)?|接着|最后(?:再)?|之后再|再(?=(?:请|帮我)?(?:把|将|让|做|转|生成|画))|\b(?:and then|then)\b)\s*"#
-    private static let referenceLead = #"^(?:参考|用|基于|按照|根据|照着).{1,40}?(?:图(?:片)?|照片|附件|这张|那张|上一张)(?:作为参考|为参考|为底稿)?\s*[，,]?\s*(?=画|绘制|生成|制作|做|创作)"#
-    private static let imageVideoCue = #"^图生视频|动起来|^(?:animate|turn)\b|^(?:把|将|用).{0,40}?(?:照片|图片|参考图|封面|附件).{0,40}?(?:做成|转成|变成|生成|改成|制作)"#
-    private static let conversationReference = #"(?:刚才|刚刚|刚提到的|之前|前面|上面|上一条|上条|前一条).{0,12}?(?:设定|描述|提示词|角色|说的|写的|样子|人设|信息)|(?:这个|那个|这段|那段|上文|你给的|你写的|你说的|我写的|我说的|你的|我的).{0,6}?(?:描述|提示词|设定|角色|人设)|(?:画|绘制|生成|出图|发|来).{0,20}?(?:你自己|你的(?:外貌|样子|头像|照片)|自拍|(?:扮演里|戏里)的你)|(?:把|将)(?:它|这个角色)\s*(?:画|绘制)出来|\bdraw\s+(?:it|that)\b|\b(?:above|previous|earlier)\b.{0,24}\b(?:description|prompt|character|scene)\b"#
-    private static let contextLead = #"^(?:(?:就)?(?:按(?:照)?|根据|照着|参考|用|基于)|把|将).{1,36}?(?:设定|描述|提示词|角色|说的|写的|样子|人设|信息)\s*[，,]?\s*(?:来|再|直接)?\s*(?=(?:给我|帮我)?(?:画|绘制|生成|出|做|来))"#
-    private static let shortContextLead = #"^(?:就)?(?:按(?:照)?|照着|参考|根据)(?:刚才|刚刚|前面|上面|上文|上一条|上条|之前)(?:的|那个|这个)?[，,\s]*(?:来|再|直接)?\s*(?=(?:给我|帮我)?(?:画|绘制|生成|出|做|来))"#
-    private static let directImage = #"^(?:(?:出图|生一张图)|(?:出|来|给我来).{0,12}?(?:一张|一幅|张).{0,24}?(?:图(?!片生成|标|表)|插画|海报|封面|照片|壁纸|头像)|(?:发|来|给).{0,16}?(?:你的(?:照片|自拍)|一张自拍)|(?:把|将)(?:它|这个角色)\s*(?:画|绘制)出来|\bdraw\s+(?:it|that)\b)"#
-    private static let textOnlyRequest = #"(?:先别|别|不要|暂时不|不用)\s*(?:实际|真的|直接)?\s*(?:生图|出图|生成(?:图片|视频)|画图)|(?:只|仅)(?:需要|要|写|给|提供|输出)\s*(?:我)?\s*(?:文字|提示词|文案|脚本)|\b(?:don.t|do not)\s+(?:actually\s+)?(?:draw|generate|create)\b"#
     private static let skipReferenceSearch = #"(?:不要|不用|别|无需)\s*(?:联网|找图|搜图|搜索|找参考图|参考图)|\b(?:no reference images?|without (?:a )?reference|(?:don.t|do not) search)\b"#
 
     private static func mediaAvailabilityQuestion(_ message: String) -> CreatedMedia.Kind? {
@@ -256,82 +225,6 @@ public enum ChatTurnPlanner {
             return .video
         }
         return nil
-    }
-
-    private static func creationSteps(
-        _ message: String,
-        currentImages: [ChatImageReference],
-        latestImages: () -> [ChatImageReference]
-    ) -> [ChatCreationPlan.Step]? {
-        let text = message.replacingOccurrences(of: #"https?://[^\s]+"#, with: " ", options: [.regularExpression, .caseInsensitive])
-        guard !matches(text, textOnlyRequest) else { return nil }
-        let (first, remaining) = nextCommand(text[...])
-        let (second, last) = nextCommand(remaining)
-        let referencePrefix = first.range(of: referenceLead, options: [.regularExpression, .caseInsensitive])
-            ?? first.range(of: contextLead, options: [.regularExpression, .caseInsensitive])
-            ?? first.range(of: shortContextLead, options: [.regularExpression, .caseInsensitive])
-        let firstAction = referencePrefix.map { command(String(first[$0.upperBound...])) } ?? first
-        let looksForReference = matches(first, #"^(?:搜(?:索)?|找|查找|收集).{0,60}?(?:参考图|图片|照片|官图)|^(?:find|search for|look up)\b.{0,60}\b(?:reference|image|photo)s?\b"#)
-
-        let selection = ImageSelection(first)
-        func imageInput() -> ChatCreationPlan.ImageInput {
-            let images = selection.resolve(current: currentImages, previous: latestImages)
-            return images.isEmpty ? .missing : .assets(images)
-        }
-
-        func imageStep(_ action: String, searchFirst: Bool = false) -> ChatCreationPlan.Step {
-            if !currentImages.isEmpty || selection.isExplicit || matches(action, contextualImage) || matches(action, suppliedImage) {
-                return .image(references: .input(imageInput()))
-            }
-            if matches(text, skipReferenceSearch) {
-                return .image(references: .none)
-            }
-            return .image(references: searchFirst ? .search : .automatic)
-        }
-
-        func imageSequence(_ image: ChatCreationPlan.Step, followedBy action: String) -> [ChatCreationPlan.Step] {
-            isVideoCommand(action) ? [image, .imageToVideo(input: .previousStep)] : [image]
-        }
-
-        if isImageCommand(firstAction) {
-            return imageSequence(imageStep(first), followedBy: second)
-        }
-        if looksForReference && isImageCommand(second) {
-            return imageSequence(imageStep(second, searchFirst: true), followedBy: nextCommand(last).0)
-        }
-        if matches(first, #"^(?:参考|用|基于|按照|根据|照着)"#), selection.isExplicit, isImageCommand(second) {
-            return imageSequence(imageStep(first), followedBy: nextCommand(last).0)
-        }
-        if matches(first, conversationReference), isImageCommand(second) {
-            return imageSequence(imageStep(first), followedBy: nextCommand(last).0)
-        }
-        if isVideoCommand(firstAction) {
-            let usesImage = !firstAction.hasPrefix("文生视频") && (!currentImages.isEmpty || matches(first, imageVideoCue)
-                || selection.isExplicit || matches(first, suppliedImage))
-            return [usesImage ? .imageToVideo(input: imageInput()) : .textToVideo]
-        }
-        return nil
-    }
-
-    private static func nextCommand(_ text: Substring) -> (String, Substring) {
-        if let separator = text.range(of: sequence, options: [.regularExpression, .caseInsensitive]) {
-            return (command(String(text[..<separator.lowerBound])), text[separator.upperBound...])
-        }
-        return (command(String(text)), "")
-    }
-
-    private static func command(_ text: String) -> String {
-        text.replacingOccurrences(of: politePrefix, with: "", options: [.regularExpression, .caseInsensitive])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func isImageCommand(_ text: String) -> Bool {
-        (matches(text, imageAction) || matches(text, directImage))
-            && !matches(text, dataWidget) && !matches(text, discussion) && !matches(text, textDeliverable)
-    }
-
-    private static func isVideoCommand(_ text: String) -> Bool {
-        (matches(text, videoAction) || matches(text, convertToVideo)) && !matches(text, discussion) && !matches(text, textDeliverable)
     }
 
     private static func matches(_ text: String, _ pattern: String) -> Bool {

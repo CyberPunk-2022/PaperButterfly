@@ -105,16 +105,13 @@ internal object ChatTurnPlanner {
         attachments: List<String> = emptyList(),
         latestImages: () -> List<ChatImageReference> = { emptyList() }
     ): Route {
+        // 能力询问：直接返回，不进模型
         mediaAvailabilityQuestion(message)?.let { return Route.MediaAvailability(it) }
+
+        // 其余意图全部走 Reply，由模型通过工具调用决定执行路径
         val mediaLinks = WebPageReader.links(message, limit = 12)
         val currentImages = attachments.map { ChatImageReference.Attachment(it) } +
             ChatWebImage.references(mediaLinks).map { ChatImageReference.Web(it.url) }
-        val steps = creationSteps(message, currentImages, latestImages)
-        if (steps != null) {
-            val text = urls.replace(message, " ")
-            val useContext = conversationReference.containsMatchIn(text) || shortContextLead.containsMatchIn(command(text))
-            return Route.Creation(ChatCreationPlan(message, steps, useContext))
-        }
 
         val directImages = ChatWebImage.references(mediaLinks)
         val imageUrls = directImages.map { it.url }.toSet()
@@ -135,18 +132,7 @@ internal object ChatTurnPlanner {
         )
     }
 
-    fun allowsModelCreation(message: String, previousReply: String?): Boolean {
-        val text = urls.replace(message, " ")
-        if (textOnlyRequest.containsMatchIn(text) || discussion.containsMatchIn(text) || textDeliverable.containsMatchIn(text) ||
-            dataWidget.containsMatchIn(text) || mediaAvailabilityQuestion(text) != null) return false
-        val stages = sequence.split(text, limit = 3)
-        if (stages.size > 1 && researchAction.containsMatchIn(command(stages.first()))) {
-            val action = command(stages[1])
-            if (isImageCommand(action) || isVideoCommand(action)) return true
-        }
-        if (modelCreationAction.containsMatchIn(text)) return true
-        return previousReply != null && creationAssent.containsMatchIn(text) && priorCreationOffer.containsMatchIn(previousReply)
-    }
+    // allowsModelCreation 已废弃：意图判断移交模型，工具列表始终下发
 
     fun planTool(tool: ChatCreationTools.Tool, request: String, attachments: List<String>,
                  latestImages: () -> List<ChatImageReference>): ChatCreationPlan {

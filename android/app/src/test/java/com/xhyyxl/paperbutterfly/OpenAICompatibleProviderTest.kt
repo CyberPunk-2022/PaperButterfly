@@ -3,6 +3,13 @@ package com.xhyyxl.paperbutterfly
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
+import com.xhyyxl.paperbutterfly.domain.TurnEvent
+import com.xhyyxl.paperbutterfly.domain.TurnEventKind
+import com.xhyyxl.paperbutterfly.domain.TurnEventPayload
+import com.xhyyxl.paperbutterfly.domain.TurnProcessRow
+import com.xhyyxl.paperbutterfly.domain.TurnView
+import com.xhyyxl.paperbutterfly.domain.UserMessagePayload
+import com.xhyyxl.paperbutterfly.domain.processRows
 import com.xhyyxl.paperbutterfly.domain.ActivityKind
 import com.xhyyxl.paperbutterfly.domain.ActivityState
 import com.xhyyxl.paperbutterfly.domain.ChatActivity
@@ -15,6 +22,13 @@ import com.xhyyxl.paperbutterfly.domain.ChatImageSearch
 import com.xhyyxl.paperbutterfly.domain.ChatWebImage
 import com.xhyyxl.paperbutterfly.domain.ChatWebTurn
 import com.xhyyxl.paperbutterfly.domain.referenceSources
+import com.xhyyxl.paperbutterfly.domain.AgentCheckpoint
+import com.xhyyxl.paperbutterfly.domain.AgentLoop
+import com.xhyyxl.paperbutterfly.domain.AgentSnapshot
+import com.xhyyxl.paperbutterfly.domain.ModelClient
+import com.xhyyxl.paperbutterfly.domain.AgentToolCall
+import com.xhyyxl.paperbutterfly.domain.ModelStep
+import com.xhyyxl.paperbutterfly.domain.WebResearchTool
 import com.xhyyxl.paperbutterfly.domain.ChatRequest
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.ChatResponseEvent
@@ -57,6 +71,55 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 class OpenAICompatibleProviderTest {
+    private fun agent(client: HttpClient): AgentLoop =
+        AgentLoop(ModelClient(OpenAICompatibleProvider(client)::sample), searchClient = client)
+
+
+    @Test fun toolSamplingDoesNotSendLowestReasoningParameters() = runBlocking {
+        val engine = MockEngine { request ->
+            val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+            assertTrue("tools" in payload)
+            assertFalse(payload.keys.any { it in setOf("thinking", "reasoning_effort", "output_config", "enable_thinking") })
+            respond("""{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+        }
+        HttpClient(engine).use { client ->
+            val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://api.openai.com/v1")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "gpt-5-mini")
+            val request = ChatRequest(provider, model, null, listOf(MessageEntityStub(role = "user", text = "Test")),
+                webResearch = WebResearchOptions("Test", bochaApiKey = "fixture"), reasoningPreference = ReasoningPreference.LOWEST_SUPPORTED)
+            assertEquals("ok", agent(client).respond(request))
+        }
+    }
+
+    @Test fun oneSampleReturnsToolCallAndUsageWithoutDispatching() = runBlocking {
+        var requests = 0
+        val client = HttpClient(MockEngine {
+            requests++
+            respond("""
+                data: {"choices":[{"delta":{"content":"draft","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"web_search","arguments":"{\"query\":"}}]}}]}
+
+                data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"price\"}"}}]},"finish_reason":"tool_calls"}]}
+
+                data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}
+
+                data: [DONE]
+
+            """.trimIndent(), headers = headersOf("Content-Type", "text/event-stream"))
+        })
+        try {
+            val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://example.test")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "test")
+            val input = ChatRequest(provider, model, null, listOf(MessageEntityStub(role = "user", text = "price")))
+            val step = ModelStep(input, tools = listOf(WebResearchTool.function("web_search", "search", emptyMap())))
+            val result = OpenAICompatibleProvider(client).sample(step)
+            assertEquals(1, requests)
+            assertEquals(listOf(AgentToolCall("a", "web_search", """{"query":"price"}""")), result.calls)
+            assertEquals("draft", result.text)
+            assertEquals("tool_calls", result.finishReason)
+            assertEquals(100, result.inputTokens)
+            assertEquals(20, result.outputTokens)
+        } finally { client.close() }
+    }
 
     @Test
     fun lowestReasoningIsEncodedForTheSelectedEndpointAndModel() = runBlocking {
@@ -102,7 +165,7 @@ class OpenAICompatibleProviderTest {
                     val model = ModelProfileEntity(providerId = provider.id, displayName = route.model, modelIdentifier = route.model)
                     val request = ChatRequest(provider, model, null, listOf(MessageEntityStub(role = "user", text = "Test")),
                         reasoningPreference = preference)
-                    assertEquals("ok", OpenAICompatibleProvider(client, null).respond(request))
+                    assertEquals("ok", agent(client).respond(request))
                 }
             }
         }
@@ -145,13 +208,13 @@ class OpenAICompatibleProviderTest {
         HttpClient(engine).use { client ->
             val provider = ProviderProfileEntity(name = "Custom", providerType = "anthropic", baseUrl = "https://example.com/proxy")
             val model = ModelProfileEntity(providerId = provider.id, displayName = "Claude Test", modelIdentifier = "claude-test")
-            val llm = OpenAICompatibleProvider(client, null)
+            val llm = OpenAICompatibleProvider(client)
             assertEquals("Claude Test", llm.fetchAvailableModels(provider.baseUrl, "fixture-key", provider.providerType).single().displayName)
             val request = ChatRequest(provider, model, "fixture-key", listOf(
                 MessageEntityStub(role = "system", text = "角色设定"),
                 MessageEntityStub(role = "user", text = "你好")
             ))
-            assertEquals("你好", llm.respond(request))
+            assertEquals("你好", AgentLoop(ModelClient(llm::sample)).respond(request))
             assertEquals("你好", llm.respondDirectly(request))
         }
         assertEquals(2, completions)
@@ -166,7 +229,9 @@ class OpenAICompatibleProviderTest {
             val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             val body = Json.parseToJsonElement(raw).jsonObject
             if (++requests == 1) {
-                val tool = body.getValue("tools").jsonArray.single().jsonObject
+                val tool = body.getValue("tools").jsonArray
+                    .map { it.jsonObject }
+                    .first { it["name"]?.jsonPrimitive?.content == "generate_image" }
                 assertEquals("generate_image", tool.getValue("name").jsonPrimitive.content)
                 assertEquals("object", tool.getValue("input_schema").jsonObject.getValue("type").jsonPrimitive.content)
                 respond("""
@@ -197,7 +262,7 @@ class OpenAICompatibleProviderTest {
                 generated = true
                 ChatCreationTools.Result.Generated
             }
-            val llm = OpenAICompatibleProvider(client, null)
+            val llm = agent(client)
             val output = llm.respond(ChatRequest(provider, model, "fixture-key", listOf(
                 MessageEntityStub(role = "user", text = "生成山水图")
             ), creationTools = creation))
@@ -220,7 +285,8 @@ class OpenAICompatibleProviderTest {
             val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
             val body = Json.parseToJsonElement(raw).jsonObject
             if (++modelRequests == 1) {
-                assertEquals(3, body.getValue("tools").jsonArray.size)
+                // report_progress 始终加入工具列表，size 至少为 3
+                assertTrue(body.getValue("tools").jsonArray.size >= 3)
                 val calls = (1..3).joinToString(",") { i ->
                     """{"type":"tool_use","id":"search-$i","name":"web_search","input":{"query":"行情 $i"}}"""
                 }
@@ -242,7 +308,7 @@ class OpenAICompatibleProviderTest {
         HttpClient(engine).use { client ->
             val provider = ProviderProfileEntity(name = "Custom", providerType = "anthropic", baseUrl = "https://example.com")
             val model = ModelProfileEntity(providerId = provider.id, displayName = "Claude", modelIdentifier = "claude-test")
-            val llm = OpenAICompatibleProvider(client, null, searchClient = client)
+            val llm = agent(client)
             val output = llm.respond(ChatRequest(provider, model, "fixture-key", listOf(
                 MessageEntityStub(role = "system", text = "可以使用 OpenUI 作答。"),
                 MessageEntityStub(role = "user", text = "行情走势")
@@ -393,7 +459,7 @@ class OpenAICompatibleProviderTest {
                         attempts.add(it)
                         ImageDisplaySearchResult(listOf(selected), it, 1)
                     }))
-            assertEquals("换个搜索词后找到了一张。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("换个搜索词后找到了一张。", agent(client).respond(request))
         }
         assertEquals(listOf(alternate), attempts)
     }
@@ -437,9 +503,12 @@ class OpenAICompatibleProviderTest {
             when (requests) {
                 1 -> {
                     assertTrue(payload.getValue("stream").jsonPrimitive.boolean)
-                    assertEquals(listOf("web_fetch", "find_in_page"), payload.getValue("tools").jsonArray.map {
+                    val toolNames = payload.getValue("tools").jsonArray.map {
                         it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
-                    })
+                    }
+                    assertTrue("web_fetch" in toolNames)
+                    assertTrue("find_in_page" in toolNames)
+                    assertTrue("report_progress" in toolNames)
                     respond(
                         """
                         data: {"choices":[{"delta":{"content":"正在查看。"}}]}
@@ -478,12 +547,102 @@ class OpenAICompatibleProviderTest {
                 webResearch = WebResearchOptions.automatic("查证条款", hasPages = true, bochaApiKey = null),
                 onEvent = events::add
             )
-            assertEquals("证据核对完成。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("证据核对完成。", agent(client).respond(request))
             assertEquals(3, requests)
             val activities = events.filterIsInstance<ChatResponseEvent.ResearchActivity>().map { it.activity }
             assertEquals(3, activities.count { it.state == ActivityState.COMPLETED })
             assertTrue(activities.all { it.kind == ActivityKind.FIND_IN_PAGE })
         }
+    }
+
+    private val twoNativeSearches = """{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"first\"}"}},{"id":"b","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"second\"}"}}]},"finish_reason":"tool_calls"}]}"""
+
+    @Test fun nativeRejectionWithoutBochaEndsBatchButTemporaryFailureIsRetryable() = runBlocking {
+        for (status in listOf(HttpStatusCode.BadRequest, HttpStatusCode.ServiceUnavailable)) {
+            var count = 0
+            val engine = MockEngine { request ->
+                val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+                when (++count) {
+                    1 -> respond(twoNativeSearches)
+                    2 -> {
+                        assertEquals("deepseek_web_search", payload.getValue("tools").jsonArray.single().jsonObject.getValue("type").jsonPrimitive.content)
+                        respond("""{"error":{"message":"deepseek_web_search is not available"}}""", status)
+                    }
+                    else -> {
+                        assertFalse("tools" in payload)
+                        respond("""{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+                    }
+                }
+            }
+            val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com")
+            val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "deepseek-flash")
+            val request = ChatRequest(provider, model, null, listOf(MessageEntityStub(role = "user", text = "news")),
+                webSearchEnabled = true, coordinateNativeSearch = true)
+            HttpClient(engine).use { client ->
+                val result = runCatching { agent(client).respond(request) }
+                if (status == HttpStatusCode.BadRequest) {
+                    assertEquals("ok", result.getOrThrow())
+                    assertEquals(3, count)
+                } else {
+                    assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("503"))
+                    assertEquals(2, count)
+                }
+            }
+        }
+    }
+
+    @Test fun nativeRejectionSwitchesPendingBatchAndResumesWithBocha() = runBlocking {
+        val requests = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+            val tools = payload["tools"]?.jsonArray
+            when {
+                request.url.host == "api.bocha.cn" -> {
+                    requests += payload.getValue("query").jsonPrimitive.content
+                    respond("""{"code":200,"data":{"webPages":{"value":[{"url":"https://example.org/news","name":"news","snippet":"facts"}]}}}""")
+                }
+                tools?.first()?.jsonObject?.get("type")?.jsonPrimitive?.content == "deepseek_web_search" -> {
+                    requests += "native"
+                    respond("""{"error":{"message":"deepseek_web_search is not available for this account"}}""", HttpStatusCode.BadRequest)
+                }
+                else -> {
+                    val names = checkNotNull(tools).map { it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content }
+                    if ("use_native_web_search" in names) {
+                        requests += "start"
+                        respond(twoNativeSearches)
+                    } else {
+                        assertTrue("web_search" in names)
+                        assertEquals(listOf("a", "b"), payload.getValue("messages").jsonArray.mapNotNull {
+                            it.jsonObject["tool_call_id"]?.jsonPrimitive?.content
+                        })
+                        requests += "done"
+                        respond("""{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+                    }
+                }
+            }
+        }
+        val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com")
+        val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "deepseek-flash")
+        var saved: String? = null
+        class Pause : Exception()
+        HttpClient(engine).use { client ->
+            val loop = agent(client)
+            for (restart in listOf(false, true)) {
+                val checkpoint = AgentCheckpoint("answer", model, provider, saved, 0) {
+                    saved = Json.encodeToString(AgentSnapshot.serializer(), it)
+                    if (!restart && it.state.nativeDisabled) throw Pause()
+                }
+                val input = ChatRequest(provider, model, null, listOf(MessageEntityStub(role = "user", text = "news")),
+                    webSearchEnabled = true, coordinateNativeSearch = true, agentCheckpoint = checkpoint,
+                    webResearch = WebResearchOptions("news", "fixture", searchFirst = true))
+                try {
+                    assertEquals("ok", loop.run(input).text)
+                    assertTrue(restart)
+                } catch (_: Pause) { assertFalse(restart) }
+            }
+        }
+        assertEquals(1, Json.decodeFromString<AgentSnapshot>(checkNotNull(saved)).state.remaining)
+        assertEquals(listOf("start", "native", "first", "second", "done"), requests)
     }
 
     @Test
@@ -540,7 +699,7 @@ class OpenAICompatibleProviderTest {
                 onEvent = { if (it is ChatResponseEvent.ResearchActivity) details = details.recordResearchActivity(it.activity) }
             )
             HttpClient(engine).use { client ->
-                assertEquals("已查证。", OpenAICompatibleProvider(client, null, searchClient = client).respond(request))
+                assertEquals("已查证。", agent(client).respond(request))
             }
             val nativeRequests = if (native) listOf("native") else emptyList()
             assertEquals(nativeRequests + listOf("bocha", "tool-request", "plain-request"), requests)
@@ -570,7 +729,7 @@ class OpenAICompatibleProviderTest {
                 webResearch = WebResearchOptions.automatic("你好", hasPages = false, bochaApiKey = "fixture-key"),
                 onEvent = events::add
             )
-            assertEquals("你好，请问有什么可以帮你？", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("你好，请问有什么可以帮你？", agent(client).respond(request))
             assertEquals(1, requests)
             assertEquals(2, events.count { it is ChatResponseEvent.Answer })
             assertTrue(events.none { it is ChatResponseEvent.ResearchActivity })
@@ -650,7 +809,7 @@ class OpenAICompatibleProviderTest {
             }
         }
 
-        val provider = OpenAICompatibleProvider(client, null)
+        val provider = OpenAICompatibleProvider(client)
         val models = provider.fetchAvailableModels("https://api.openai.com/v1", "test-api-key")
 
         // 验证去重、去空并升序排序 (claude-3-opus -> gpt-3.5-turbo -> gpt-4o)
@@ -674,7 +833,7 @@ class OpenAICompatibleProviderTest {
             )
         }
         HttpClient(engine).use { client ->
-            val models = OpenAICompatibleProvider(client, null)
+            val models = OpenAICompatibleProvider(client)
                 .fetchAvailableModels("https://ark.cn-beijing.volces.com/api/v3", "test")
             assertEquals(listOf("compatible", "seed", "unknown"), models.map { it.id })
             assertEquals("Doubao", models[1].displayName)
@@ -703,7 +862,7 @@ class OpenAICompatibleProviderTest {
                 MessageEntityStub(role = "user", text = "current question")
             ))
             val configured = request.copy(model = checkNotNull(request.model).copy(contextWindowTokens = 1_024))
-            assertEquals("ok", OpenAICompatibleProvider(client, null).respond(configured))
+            assertEquals("ok", agent(client).respond(configured))
         }
     }
 
@@ -718,7 +877,7 @@ class OpenAICompatibleProviderTest {
 
         val client = HttpClient(engine)
 
-        val provider = OpenAICompatibleProvider(client, null)
+        val provider = OpenAICompatibleProvider(client)
         try {
             provider.fetchAvailableModels("https://api.openai.com/v1", "test-api-key")
             fail("Expected exception was not thrown")
@@ -747,7 +906,7 @@ class OpenAICompatibleProviderTest {
             )
         }
         HttpClient(engine).use { client ->
-            val provider = OpenAICompatibleProvider(client, null)
+            val provider = agent(client)
             val events = mutableListOf<ChatResponseEvent>()
             val response = provider.respond(chatRequest(history = listOf(
                 MessageEntityStub(role = "system", text = "system"),
@@ -824,7 +983,7 @@ class OpenAICompatibleProviderTest {
                 turnContext = ChatTurnContext(fetchedPages = results),
                 onEvent = events::add
             )
-            assertEquals("ok", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("ok", agent(client).respond(request))
             assertTrue(events.none { it is ChatResponseEvent.ContextTrimmed })
             assertFalse(details.usedWebSearch)
             assertEquals(listOf(ActivityState.COMPLETED, ActivityState.FAILED), details.visibleActivities.map { it.state })
@@ -834,6 +993,150 @@ class OpenAICompatibleProviderTest {
             assertEquals(details, Json.decodeFromString(ChatResponseDetails.serializer(),
                 Json.encodeToString(ChatResponseDetails.serializer(), details)))
         }
+    }
+
+    @Test
+    fun nestedSearchKeepsEarlierPagesWhenStepNumbersRestart() = runBlocking {
+        var index = 0
+        val engine = MockEngine { request ->
+            when (++index) {
+                1 -> respond("""{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"gold\"}"}},{"id":"b","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"rates\"}"}}]}}]}""")
+                2, 3 -> {
+                    val query = if (index == 2) "gold" else "rates"
+                    val urls = (if (index == 2) 1..35 else 35..85).joinToString(",") { """{"url":"https://example.org/$it"}""" }
+                    respond(buildString {
+                        appendLine("""data: {"choices":[{"delta":{},"server_tool_event":{"type":"call_started","step":0,"call":{"index":0,"action":{"type":"search","queries":["$query"]}}}}]}""")
+                        appendLine("""data: {"choices":[{"delta":{},"server_tool_event":{"type":"call_completed","step":0,"call":{"index":0,"sources":[$urls]}}}]}""")
+                        if (index == 2) for (page in 1..7) {
+                            appendLine("""data: {"choices":[{"delta":{},"server_tool_event":{"type":"call_completed","step":1,"call":{"index":$page,"action":{"type":"open_page"},"page":{"url":"https://example.org/$page"}}}}]}""")
+                        }
+                        appendLine("""data: {"choices":[{"delta":{"server_tool_calls":[{"index":0,"calls":[{"index":0,"action":{"type":"search","queries":["$query"]},"sources":[$urls]}]}]}}]}""")
+                    }, headers = headersOf("Content-Type", "text/event-stream"))
+                }
+                else -> {
+                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                    val messages = Json.parseToJsonElement(body).jsonObject.getValue("messages").jsonArray
+                    assertEquals(listOf("a", "b"), messages.mapNotNull { it.jsonObject["tool_call_id"]?.jsonPrimitive?.content })
+                    respond("""data: {"choices":[{"delta":{"content":"done"}}]}""")
+                }
+            }
+        }
+        val user = TurnEvent("user", "chat", 1, TurnEventKind.userMessage, TurnEventPayload.UserMessage(UserMessagePayload("gold")))
+        val turn = TurnView(user)
+        val counts = mutableListOf<Int>()
+        var details = ChatResponseDetails()
+        val original = chatRequest(listOf(MessageEntityStub(role = "user", text = "gold")))
+        val request = original.copy(provider = original.provider?.copy(baseUrl = "https://api.deepseek.com"),
+            model = original.model?.copy(modelIdentifier = "deepseek-flash"),
+            webSearchEnabled = true, coordinateNativeSearch = true, onEvent = { event ->
+                if (event is ChatResponseEvent.WebSearch) {
+                    details = details.record(event, includeReasoning = false)
+                    val search = turn.processRows(details).single() as TurnProcessRow.Search
+                    if (counts.lastOrNull() != search.group.pages.size) counts.add(search.group.pages.size)
+                }
+            })
+        HttpClient(engine).use { assertEquals("done", agent(it).respond(request)) }
+        assertEquals(listOf(0, 35, 85), counts)
+        assertEquals(listOf(listOf("gold"), listOf("rates")), details.visibleActivities.filter { it.kind == ActivityKind.SEARCH }.map { it.queries })
+        assertEquals(9, details.visibleActivities.size)
+    }
+
+    @Test
+    fun progressOnlyLoopStopsAndAnswersWithoutTools() = runBlocking {
+        var count = 0
+        val events = mutableListOf<ChatResponseEvent>()
+        val engine = MockEngine { request ->
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            if (++count >= 4) {
+                assertFalse("tools" in Json.parseToJsonElement(body).jsonObject)
+                respond("""data: {"choices":[{"delta":{"content":"done"}}]}""")
+            } else {
+                respond("""{"choices":[{"message":{"tool_calls":[{"id":"p","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"Check\"}"}}]}}]}""")
+            }
+        }
+        val original = chatRequest(listOf(MessageEntityStub(role = "user", text = "请核实")))
+        val request = original.copy(provider = original.provider?.copy(baseUrl = "https://api.deepseek.com"),
+            model = original.model?.copy(modelIdentifier = "deepseek-flash"),
+            webSearchEnabled = true, coordinateNativeSearch = true, onEvent = { events.add(it) })
+        HttpClient(engine).use { assertEquals("done", agent(it).respond(request)) }
+        assertEquals(1, events.count { it == ChatResponseEvent.ProgressReport("Check") })
+        assertEquals(1, events.count { it == ChatResponseEvent.ToolLoopStopped })
+        assertEquals(4, count)
+    }
+
+    @Test
+    fun malformedDeepSeekCallsDoNotLeakIntoDraftsOrTheFinalRequest() = runBlocking {
+        var count = 0
+        val drafts = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            when (++count) {
+                1 -> respond("""{"choices":[{"message":{"reasoning_content":"private","tool_calls":[{"id":"p","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"Checking\"}"}},{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"price\"}"}}]}}]}""")
+                2 -> respond("""{"choices":[{"message":{"content":"verified result","annotations":[{"type":"url_citation","url":"https://example.org/verified"}]}}]}""")
+                3 -> respond("""
+                    data: {"choices":[{"delta":{"content":"<"}}]}
+                    data: {"choices":[{"delta":{"content":"｜｜DSML｜｜calls>"}}]}
+                """.trimIndent())
+                else -> {
+                    val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+                    val payload = Json.parseToJsonElement(body).jsonObject
+                    assertFalse("tools" in payload)
+                    val sent = payload.getValue("messages").jsonArray
+                    assertTrue(sent.all { "tool_calls" !in it.jsonObject && it.jsonObject["role"]?.jsonPrimitive?.content != "tool" })
+                    assertTrue("verified result" in sent.toString())
+                    listOf("Checking", "private", "DSML").forEach { assertFalse(it in sent.toString()) }
+                    respond("""data: {"choices":[{"delta":{"content":"done"}}]}""")
+                }
+            }
+        }
+        val original = chatRequest(listOf(MessageEntityStub(role = "user", text = "请核实")))
+        val request = original.copy(provider = original.provider?.copy(baseUrl = "https://api.deepseek.com"),
+            model = original.model?.copy(modelIdentifier = "deepseek-flash"),
+            webSearchEnabled = true, coordinateNativeSearch = true, onDraft = { drafts.add(it) })
+        HttpClient(engine).use { assertEquals("done", agent(it).respond(request)) }
+        assertFalse(drafts.any { "DSML" in it || it == "<" })
+        assertEquals(4, count)
+    }
+
+    @Test
+    fun mainChatCanReportBeforeNativeLookupWithoutCreationTools() = runBlocking {
+        val events = mutableListOf<ChatResponseEvent>()
+        val drafts = mutableListOf<String>()
+        var count = 0
+        val engine = MockEngine { request ->
+            val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+            val tools = payload.getValue("tools").jsonArray
+            when (++count) {
+                1 -> {
+                    assertTrue(payload.getValue("messages").jsonArray.first().toString().contains("需要多步查证"))
+                    assertTrue(tools.last().toString().contains("向用户汇报计划"))
+                    assertEquals(listOf("use_native_web_search", "report_progress"),
+                        tools.map { it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content })
+                    respond("""
+                        data: {"choices":[{"delta":{"content":"draft"}}]}
+                        data: {"choices":[{"message":{"tool_calls":[{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"price\"}"}},{"id":"r","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"Checking\"}"}},{"id":"s2","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"price\"}"}}]}}]}
+                    """.trimIndent())
+                }
+                2 -> {
+                    assertEquals("deepseek_web_search", tools.single().jsonObject.getValue("type").jsonPrimitive.content)
+                    assertTrue(events.contains(ChatResponseEvent.ProgressReport("Checking")))
+                    respond("""{"choices":[{"message":{"content":"verified","annotations":[{"type":"url_citation","url":"https://example.org/data"}]}}]}""")
+                }
+                else -> {
+                    assertEquals(listOf("s", "r", "s2"), payload.getValue("messages").jsonArray.mapNotNull { it.jsonObject["tool_call_id"]?.jsonPrimitive?.content })
+                    respond("""data: {"choices":[{"delta":{"content":"done"}}]}""")
+                }
+            }
+        }
+        val original = chatRequest(listOf(MessageEntityStub(role = "user", text = "请核实")))
+        val request = original.copy(
+            provider = original.provider?.copy(baseUrl = "https://api.deepseek.com/v1"),
+            model = original.model?.copy(modelIdentifier = "deepseek-flash"),
+            webSearchEnabled = true, coordinateNativeSearch = true,
+            onEvent = { events.add(it) }, onDraft = { drafts.add(it) }
+        )
+        HttpClient(engine).use { assertEquals("done", agent(it).respond(request)) }
+        assertEquals(listOf("draft", "", "done"), drafts)
+        assertEquals(3, count)
     }
 
     @Test
@@ -873,7 +1176,7 @@ class OpenAICompatibleProviderTest {
             onEvent = { events.add(it) }
         )
         HttpClient(engine).use { client ->
-            assertEquals("核实后的回答。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("核实后的回答。", agent(client).respond(request))
         }
         assertEquals(ChatResponseEvent.Reasoning("先核实。"), events.first())
         val updates = events.filterIsInstance<ChatResponseEvent.WebSearch>()
@@ -903,7 +1206,7 @@ class OpenAICompatibleProviderTest {
             MessageEntityStub(role = "user", text = "你好")
         )).copy(turnContext = ChatTurnContext(), allowsGenerativeUI = false)
         HttpClient(engine).use { client ->
-            assertEquals("请进。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("请进。", agent(client).respond(request))
         }
     }
 
@@ -927,7 +1230,7 @@ class OpenAICompatibleProviderTest {
             onEvent = events::add
         )
         HttpClient(engine).use { client ->
-            assertEquals("你好。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("你好。", agent(client).respond(request))
         }
         assertEquals(1, calls)
         assertTrue(events.none { it is ChatResponseEvent.WebSearch || it is ChatResponseEvent.ResearchActivity })
@@ -966,7 +1269,7 @@ class OpenAICompatibleProviderTest {
                 onEvent = events::add
             )
             HttpClient(engine).use { client ->
-                assertEquals("你好。", OpenAICompatibleProvider(client, null).respond(request))
+                assertEquals("你好。", agent(client).respond(request))
             }
             assertEquals(2, calls)
             assertTrue(events.none { it is ChatResponseEvent.WebSearch || it is ChatResponseEvent.ResearchActivity })
@@ -997,7 +1300,7 @@ class OpenAICompatibleProviderTest {
             MessageEntityStub(role = "user", text = "这个模型已经发布了吗？")
         )).copy(turnContext = ChatTurnContext(ZonedDateTime.parse("2026-11-29T11:05:00-05:00[America/New_York]")))
         HttpClient(engine).use { client ->
-            assertEquals("目前无法核实。", OpenAICompatibleProvider(client, null).respondDirectly(request))
+            assertEquals("目前无法核实。", OpenAICompatibleProvider(client).respondDirectly(request))
         }
     }
 
@@ -1036,13 +1339,14 @@ class OpenAICompatibleProviderTest {
                 is ChatResponseEvent.ReasoningStepCompleted -> details.completeReasoning(event.step)
                 is ChatResponseEvent.WebSearch -> details.record(event)
                 ChatResponseEvent.Answer -> details.completeReasoning()
+                is ChatResponseEvent.ProgressReport -> details
             }
             if (event is ChatResponseEvent.WebSearch && event.phase == SearchPhase.FINISHED && event.id == "1:1") {
                 assertEquals(ActivityKind.READ_PAGE, details.runningWebActivity?.kind)
             }
         })
         HttpClient(engine).use { client ->
-            assertEquals("本轮答案。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("本轮答案。", agent(client).respond(request))
         }
         details = details.finishActivities(ActivityState.COMPLETED)
         assertEquals(
@@ -1074,7 +1378,7 @@ class OpenAICompatibleProviderTest {
             respond("gateway error", HttpStatusCode.PayloadTooLarge)
         }
         HttpClient(engine).use { client ->
-            val provider = OpenAICompatibleProvider(client, null, imageForRequest = { ByteArray(629_142) })
+            val provider = OpenAICompatibleProvider(client, imageForRequest = { ByteArray(629_142) })
             val attachments = Json.encodeToString(
                 ListSerializer(PersistedMessageImageAttachment.serializer()),
                 List(10) { PersistedMessageImageAttachment(fileURL = "/fixture/$it.jpg") }
@@ -1097,50 +1401,48 @@ class OpenAICompatibleProviderTest {
     }
 
     @Test
-    fun creationToolRunsOnlyForAnAcceptedProposalAndReturnsAnObservation() = runBlocking {
-        val proposal = "要我把刚才描述的港口画一张图吗？"
-        for (question in listOf("好，就按这个来", "好的，先讲背景")) {
-            val shouldCreate = question == "好，就按这个来"
-            var executions = 0
-            var requests = 0
-            val creation = ChatCreationTools(imageConfigured = true, videoConfigured = false,
-                allowExecution = ChatTurnPlanner.allowsModelCreation(question, proposal)) { tool, prompt ->
-                executions++
-                assertEquals(ChatCreationTools.Tool.GENERATE_IMAGE, tool)
-                assertEquals("Foggy harbor", prompt)
-                ChatCreationTools.Result.Generated
-            }
-            val engine = MockEngine { request ->
-                requests++
-                val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
-                val payload = Json.parseToJsonElement(body).jsonObject
-                val names = payload.getValue("tools").jsonArray.map {
-                    it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
-                }
-                assertEquals(listOf("generate_image"), names)
-                if (requests == 1) {
-                    respond("""
-                        data: {"choices":[{"message":{"tool_calls":[{"id":"create-1","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"Foggy harbor\"}"}}]}}]}
-                        data: [DONE]
-                    """.trimIndent())
-                } else {
-                    val toolMessage = payload.getValue("messages").jsonArray.last().jsonObject
-                    assertEquals("tool", toolMessage.getValue("role").jsonPrimitive.content)
-                    assertEquals("create-1", toolMessage.getValue("tool_call_id").jsonPrimitive.content)
-                    val output = Json.parseToJsonElement(toolMessage.getValue("content").jsonPrimitive.content).jsonObject
-                    assertEquals(if (shouldCreate) "generated" else "not_generated", output.getValue("status").jsonPrimitive.content)
-                    respond("""data: {"choices":[{"delta":{"content":"工具结果已处理。"}}]}""")
-                }
-            }
-            HttpClient(engine).use { client ->
-                val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "港口是什么样？"),
-                    MessageEntityStub(role = "assistant", text = proposal), MessageEntityStub(role = "user", text = question)))
-                    .copy(creationTools = creation)
-                assertEquals("工具结果已处理。", OpenAICompatibleProvider(client, null).respond(request))
-            }
-            assertEquals(2, requests)
-            assertEquals(if (shouldCreate) 1 else 0, executions)
+    fun creationToolRunsWhenModelCallsItAndReturnsAnObservation() = runBlocking {
+        // allowExecution 现在永远为 true，模型决定是否调用工具
+        var executions = 0
+        var requests = 0
+        val creation = ChatCreationTools(imageConfigured = true, videoConfigured = false,
+            allowExecution = true) { tool, prompt ->
+            executions++
+            assertEquals(ChatCreationTools.Tool.GENERATE_IMAGE, tool)
+            assertEquals("Foggy harbor", prompt)
+            ChatCreationTools.Result.Generated
         }
+        val engine = MockEngine { request ->
+            requests++
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val payload = Json.parseToJsonElement(body).jsonObject
+            val names = payload.getValue("tools").jsonArray.map {
+                it.jsonObject.getValue("function").jsonObject.getValue("name").jsonPrimitive.content
+            }.filterNot { it == "report_progress" }
+            assertEquals(listOf("generate_image"), names)
+            if (requests == 1) {
+                respond("""
+                    data: {"choices":[{"message":{"tool_calls":[{"id":"create-1","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"Foggy harbor\"}"}}]}}]}
+                    data: [DONE]
+                """.trimIndent())
+            } else {
+                val toolMessage = payload.getValue("messages").jsonArray.last().jsonObject
+                assertEquals("tool", toolMessage.getValue("role").jsonPrimitive.content)
+                assertEquals("create-1", toolMessage.getValue("tool_call_id").jsonPrimitive.content)
+                val output = Json.parseToJsonElement(toolMessage.getValue("content").jsonPrimitive.content).jsonObject
+                assertEquals("generated", output.getValue("status").jsonPrimitive.content)
+                respond("""data: {"choices":[{"delta":{"content":"工具结果已处理。"}}]}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "港口是什么样？"),
+                MessageEntityStub(role = "assistant", text = "要我把刚才描述的港口画一张图吗？"),
+                MessageEntityStub(role = "user", text = "好，就按这个来")))
+                .copy(creationTools = creation)
+            assertEquals("工具结果已处理。", agent(client).respond(request))
+        }
+        assertEquals(2, requests)
+        assertEquals(1, executions)
     }
 
     @Test
@@ -1196,10 +1498,10 @@ class OpenAICompatibleProviderTest {
         HttpClient(engine).use { client ->
             val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "画一张插图")))
                 .copy(creationTools = tools, onEvent = events::add)
-            assertEquals("已根据结果收尾。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("已根据结果收尾。", agent(client).respond(request))
         }
         assertEquals(1, events.count { it == ChatResponseEvent.ToolLoopStopped })
-        assertEquals(listOf("第一版") + List(4) { "修订版" }, prompts)
+        assertEquals(listOf("第一版", "修订版"), prompts)
         assertEquals(7, requests)
     }
 
@@ -1215,7 +1517,8 @@ class OpenAICompatibleProviderTest {
             when (++requests) {
                 1 -> {
                     assertEquals(listOf("generate_image", "use_native_web_search"),
-                        tools.map { it.getValue("function").jsonObject.getValue("name").jsonPrimitive.content })
+                        tools.map { it.getValue("function").jsonObject.getValue("name").jsonPrimitive.content }
+                            .filterNot { it == "report_progress" })  // report_progress 始终加入，过滤后对比
                     respond("""data: {"choices":[{"message":{"tool_calls":[{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"Official colors\"}"}},{"id":"premature","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"unknown palette\"}"}}]}}]}""")
                 }
                 2 -> {
@@ -1251,11 +1554,31 @@ class OpenAICompatibleProviderTest {
             }
         )
         HttpClient(engine).use { client ->
-            assertEquals("已完成。", OpenAICompatibleProvider(client, null).respond(request))
+            assertEquals("已完成。", agent(client).respond(request))
         }
         assertEquals(listOf("Cobalt blue poster"), prompts)
         assertEquals(4, requests)
         assertTrue(events.filterIsInstance<ChatResponseEvent.WebSearch>().any { it.sources.isNotEmpty() })
+    }
+
+    @Test fun nonDeepSeekNativeSearchFailsBeforeSendingToolSamplingRequest() = runBlocking {
+        var requests = 0
+        val engine = MockEngine {
+            requests++
+            respond("""{"choices":[{"message":{"content":"unexpected"},"finish_reason":"stop"}]}""")
+        }
+        val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "查一下今天天气"))).copy(
+            webSearchEnabled = true,
+            coordinateNativeSearch = true
+        )
+        HttpClient(engine).use { client ->
+            try {
+                agent(client).respond(request)
+                fail("Expected IllegalArgumentException")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+        assertEquals(0, requests)
     }
 
     private fun chatRequest(

@@ -25,9 +25,17 @@ import org.jsoup.nodes.TextNode
 import org.jsoup.select.NodeTraversor
 import org.jsoup.select.NodeVisitor
 
+internal object PageUriSerializer : kotlinx.serialization.KSerializer<URI> {
+    override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor(
+        "PageUri", kotlinx.serialization.descriptors.PrimitiveKind.STRING)
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: URI) = encoder.encodeString(value.toString())
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): URI = URI(decoder.decodeString())
+}
+
+@Serializable
 data class WebPageFetchResult(
-    val requestedUrl: URI,
-    val url: URI,
+    @Serializable(with = PageUriSerializer::class) val requestedUrl: URI,
+    @Serializable(with = PageUriSerializer::class) val url: URI,
     val title: String? = null,
     val outcome: Outcome,
     internal val documentText: String? = null,
@@ -35,13 +43,13 @@ data class WebPageFetchResult(
     val images: List<ChatWebImage> = emptyList(),
     val leadImageUrl: String? = null
 ) {
-    data class Selection(val included: Int, val total: Int) {
+    @Serializable data class Selection(val included: Int, val total: Int) {
         internal val note: String get() = "本轮从全文选入 $included / $total 段。"
     }
 
-    sealed interface Outcome {
-        data class Read(val text: String, val selection: Selection?) : Outcome
-        data class Failed(val reason: String) : Outcome
+    @Serializable sealed interface Outcome {
+        @Serializable data class Read(val text: String, val selection: Selection?) : Outcome
+        @Serializable data class Failed(val reason: String) : Outcome
     }
 
     @Serializable

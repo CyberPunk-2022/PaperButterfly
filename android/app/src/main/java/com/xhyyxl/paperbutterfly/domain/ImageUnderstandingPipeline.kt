@@ -6,7 +6,7 @@ import com.xhyyxl.paperbutterfly.localization.appText
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
+import com.xhyyxl.paperbutterfly.data.repository.AttachmentMessages
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.sync.Mutex
@@ -18,7 +18,7 @@ import java.security.MessageDigest
 
 class ImageUnderstandingPipeline(
     client: HttpClient,
-    private val messageRepository: MessageRepository,
+    private val messageRepository: AttachmentMessages,
     private val apiKeyStore: ApiKeyStore,
     private val imageAnalysisTool: ImageAnalysisTool = ImageAnalysisTool(client)
 ) {

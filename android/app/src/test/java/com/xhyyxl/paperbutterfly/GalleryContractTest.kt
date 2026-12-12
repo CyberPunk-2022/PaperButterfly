@@ -43,10 +43,9 @@ class GalleryContractTest {
         val candidates = example.searchResults.map { ChatImageReference.Web(it.url) }
         val restored = requireNotNull(stored.galleryManifest?.resolve(choice.messageId, candidates))
         assertEquals(displayed, restored)
-        val route = ChatTurnPlanner.plan(example.turn.text, latestImages = { restored }) as ChatTurnPlanner.Route.Creation
-        assertEquals(listOf(ChatCreationPlan.Step.ImageToVideo(ChatCreationPlan.ImageInput.Assets(listOf(candidates[1])))), route.plan.steps)
+        // plan() 现在返回 .reply；图生视频通过 planTool 验证图片选择逻辑
         val toolPlan = ChatTurnPlanner.planTool(ChatCreationTools.Tool.ANIMATE_IMAGE, example.turn.text, emptyList()) { restored }
-        assertEquals(route.plan.steps, toolPlan.steps)
+        assertEquals(listOf(ChatCreationPlan.Step.ImageToVideo(ChatCreationPlan.ImageInput.Assets(listOf(candidates[1])))), toolPlan.steps)
     }
 
     @Test

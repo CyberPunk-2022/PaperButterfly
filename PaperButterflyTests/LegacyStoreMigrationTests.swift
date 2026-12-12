@@ -1,11 +1,12 @@
 import Foundation
+import PaperButterflyCore
 import SwiftData
 import XCTest
 @testable import PaperButterfly
 
 final class LegacyStoreMigrationTests: XCTestCase {
     @MainActor
-    func testOpensStoreFromBeforeTurnExecutorsWithoutChangingLegacyHistory() throws {
+    func testOpensLegacyStoreWithEmptyHistoryAndPersistsNewEvents() throws {
         // Captured with the original iOS 26.5 simulator app and synthetic records.
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "pre-executor-store", withExtension: "zlib"))
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -32,22 +33,21 @@ final class LegacyStoreMigrationTests: XCTestCase {
         let providers = try context.fetch(FetchDescriptor<ProviderProfileEntity>())
         XCTAssertEqual(providers.map(\.id), models.map(\.providerID))
 
-        let messages = try context.fetch(FetchDescriptor<MessageEntity>())
-        XCTAssertEqual(messages.count, 2)
-        let user = try XCTUnwrap(messages.first { $0.role == .user })
-        let assistant = try XCTUnwrap(messages.first { $0.role == .assistant })
-        XCTAssertEqual(assistant.parentMessageID, user.id)
-        XCTAssertEqual(assistant.conversationID, conversation.id)
-        XCTAssertEqual(user.conversationID, conversation.id)
-        XCTAssertEqual(user.text, "legacy question")
-        XCTAssertEqual(assistant.text, "legacy gallery")
-        XCTAssertEqual(user.imageAttachments.count, 1)
-        let attachment = try XCTUnwrap(user.imageAttachments.first)
-        XCTAssertEqual(attachment.fileURL.lastPathComponent, attachment.id.uuidString + ".png")
-        XCTAssertEqual(assistant.responseDetails?.displayImages.count, 6)
-        XCTAssertEqual(assistant.responseDetails?.videoTask?.id, "retained-provider-job")
-        XCTAssertNil(assistant.clientRequestID)
-        XCTAssertNil(assistant.executionModeRawValue)
-        XCTAssertEqual(assistant.executionMode, .direct)
+        let events = TurnEventStore(context: context)
+        XCTAssertTrue(try events.events(for: conversation.id).isEmpty)
+        let question = UserMessagePayload(text: "new question", clientRequestId: UUID().uuidString)
+        let answer = AgentMessagePayload(text: "new answer")
+        let user = try events.append(.userMessage, payload: question, to: conversation.id)
+        let assistant = try events.append(.agentMessage, payload: answer, to: conversation.id)
+        try context.save()
+
+        let reopened = try PersistenceController.makeModelContainer(at: store)
+        let history = try TurnEventStore(context: reopened.mainContext).turnViews(for: conversation.id)
+        XCTAssertEqual(history.count, 1)
+        let turn = try XCTUnwrap(history.first)
+        XCTAssertEqual(turn.userEvent.id, user.id)
+        XCTAssertEqual(turn.userEvent.payload, .userMessage(question))
+        XCTAssertEqual(turn.finalAnswer?.id, assistant.id)
+        XCTAssertEqual(turn.finalAnswer?.payload, .agentMessage(answer))
     }
 }

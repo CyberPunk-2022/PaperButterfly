@@ -3,7 +3,7 @@ package com.xhyyxl.paperbutterfly
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
+import com.xhyyxl.paperbutterfly.data.repository.AttachmentMessages
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.ImageAnalysisTool
@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class ImageUnderstandingPipelineTest {
 
     private lateinit var mockHttpClient: HttpClient
-    private lateinit var messageRepository: MessageRepository
+    private lateinit var messageRepository: TestAttachments
     private lateinit var modelRepository: ModelRepository
     private lateinit var providerRepository: ProviderRepository
     private lateinit var apiKeyStore: ApiKeyStore
@@ -50,49 +50,11 @@ class ImageUnderstandingPipelineTest {
         coerceInputValues = true
     }
 
-    // 假的 DAO 用于单元测试
-    private class FakeMessageDao : com.xhyyxl.paperbutterfly.data.dao.MessageDao {
-        val messages = mutableMapOf<String, MessageEntity>()
-
-        override fun getMessagesByConversationFlow(conversationId: String) = throw UnsupportedOperationException()
-        override fun getLatestCharacterMessagePreviewFlow(conversationId: String) = throw UnsupportedOperationException()
-        override suspend fun getFirstTwoMessages(conversationId: String): List<MessageEntity> = throw UnsupportedOperationException()
-        override suspend fun getMessagesByConversation(conversationId: String) = messages.values.toList()
+    private class TestAttachments : AttachmentMessages {
+        private val messages = mutableMapOf<String, MessageEntity>()
         override suspend fun getMessageById(id: String) = messages[id]
-        override suspend fun getChildMessages(parentId: String) = messages.values.filter { it.parentMessageId == parentId }
-        override suspend fun insertMessage(message: MessageEntity): Long {
-            messages[message.id] = message
-            return 1L
-        }
-        override suspend fun insertTurn(user: MessageEntity, assistant: MessageEntity) {
-            error("Turn insertion is outside the image-understanding pipeline")
-        }
         override suspend fun updateMessage(message: MessageEntity) {
             messages[message.id] = message
-        }
-        override suspend fun deleteMessage(message: MessageEntity) {
-            messages.remove(message.id)
-        }
-        override suspend fun deleteMessageById(id: String) {
-            messages.remove(id)
-        }
-        override suspend fun deleteMessagesByConversation(conversationId: String) {
-            messages.clear()
-        }
-        override suspend fun updateMessageStatus(messageId: String, status: String, timestamp: Long) {
-            messages[messageId]?.let {
-                messages[messageId] = it.copy(status = status, updatedAt = timestamp)
-            }
-        }
-        override suspend fun updateMessageText(messageId: String, text: String, timestamp: Long) {
-            messages[messageId]?.let {
-                messages[messageId] = it.copy(text = text, updatedAt = timestamp)
-            }
-        }
-        override suspend fun updateMessageError(messageId: String, status: String, error: String, timestamp: Long) {
-            messages[messageId]?.let {
-                messages[messageId] = it.copy(status = status, errorMessage = error, updatedAt = timestamp)
-            }
         }
     }
 
@@ -156,7 +118,7 @@ class ImageUnderstandingPipelineTest {
                 })
             }
         }
-        messageRepository = MessageRepository(FakeMessageDao())
+        messageRepository = TestAttachments()
         modelRepository = ModelRepository(FakeModelDao())
         providerRepository = ProviderRepository(FakeProviderDao())
         apiKeyStore = FakeApiKeyStore()
@@ -209,7 +171,7 @@ class ImageUnderstandingPipelineTest {
                     listOf(attachment, secondAttachment)
                 )
             )
-            messageRepository.insertMessage(userMsg)
+            messageRepository.updateMessage(userMsg)
 
             val pipeline = ImageUnderstandingPipeline(
                 client = mockHttpClient,
@@ -310,9 +272,11 @@ class ImageUnderstandingPipelineTest {
         val last = user("Latest image", "third")
         val uploadForVideo = user("让这张照片动起来", "video-input")
         val textModel = model.copy(capabilities = ModelProfileEntity.CAPABILITY_TEXT_ONLY)
-        val mediaRoute = ChatTurnPlanner.plan(uploadForVideo.text, listOf("video-input"))
-            as ChatTurnPlanner.Route.Creation
-        val videoStep = mediaRoute.plan.steps.single() as ChatCreationPlan.Step.ImageToVideo
+        // plan() 现在返回 .reply；通过 planTool 验证图片选择逻辑
+        val videoPlan = ChatTurnPlanner.planTool(
+            com.xhyyxl.paperbutterfly.domain.ChatCreationTools.Tool.ANIMATE_IMAGE,
+            uploadForVideo.text, listOf("video-input")) { emptyList() }
+        val videoStep = videoPlan.steps.single() as ChatCreationPlan.Step.ImageToVideo
         assertEquals(
             ChatCreationPlan.ImageInput.Assets(listOf(ChatImageReference.Attachment("video-input"))),
             videoStep.input

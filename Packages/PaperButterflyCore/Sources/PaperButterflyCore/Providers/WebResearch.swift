@@ -23,7 +23,7 @@ public struct WebResearchOptions: Sendable {
     }
 }
 
-public struct ImageDisplaySearchResult: Sendable {
+public struct ImageDisplaySearchResult: Sendable, Codable {
     public let images: [ChatWebImage]
     public let query: String?
     public let candidateCount: Int?
@@ -57,27 +57,27 @@ public struct ImageDisplaySearchResult: Sendable {
     }
 }
 
-struct WebResearchTool: Encodable {
-    struct Function: Encodable {
-        let name: String
-        let description: String
-        let parameters: Parameters
+public struct WebResearchTool: Encodable, Sendable {
+    public struct Function: Encodable, Sendable {
+        public let name: String
+        public let description: String
+        public let parameters: Parameters
     }
 
-    struct Parameters: Encodable {
-        let type = "object"
-        let properties: [String: Property]
-        let required: [String]
-        let additionalProperties = false
+    public struct Parameters: Encodable, Sendable {
+        public let type = "object"
+        public let properties: [String: Property]
+        public let required: [String]
+        public let additionalProperties = false
     }
 
-    struct Property: Encodable {
-        let type = "string"
-        let description: String
+    public struct Property: Encodable, Sendable {
+        public let type = "string"
+        public let description: String
     }
 
-    let type: String
-    let function: Function?
+    public let type: String
+    public let function: Function?
 
     init(type: String, function: Function? = nil) {
         self.type = type
@@ -106,6 +106,9 @@ struct WebResearchSession {
     let tools: [WebResearchTool]
     private var pages: [URL: WebPageFetchResult] = [:]
     private var searchURLs: Set<URL> = []
+    private var searchResults: [String: String] = [:]
+    private var imageQueries: Set<String> = []
+    private var imageResult: ImageDisplaySearchResult?
     private let reader: WebPageReader
     private let searchSession: URLSession?
 
@@ -152,11 +155,16 @@ struct WebResearchSession {
             guard let search = options.searchImages, let query = Self.field(fields["query"], limit: 240) else {
                 return Self.result(["error": "图片搜索不可用或搜索词无效。"])
             }
-            return try await search(query).modelEvidence
+            if let imageResult { return imageResult.modelEvidence }
+            let result = try await search(query)
+            imageQueries.insert(query)
+            if !result.images.isEmpty { imageResult = result }
+            return result.modelEvidence
         case "web_search":
             guard let key = options.bochaAPIKey, !key.isEmpty, let query = Self.field(fields["query"], limit: 300) else {
                 return Self.result(["error": "搜索尚未配置或搜索词无效。"])
             }
+            if let cached = searchResults[query] { return cached }
             var activity = ChatActivity.search(id: id, query: query)
             emit(activity)
             do {
@@ -165,7 +173,9 @@ struct WebResearchSession {
                 activity.state = .completed
                 activity.results = hits.map(\.source)
                 emit(activity)
-                return Self.result(["results": hits.map { ["url": $0.source.url.absoluteString, "title": $0.source.title ?? "", "snippet": $0.snippet] }])
+                let result = Self.result(["results": hits.map { ["url": $0.source.url.absoluteString, "title": $0.source.title ?? "", "snippet": $0.snippet] }])
+                searchResults[query] = result
+                return result
             } catch {
                 try Task.checkCancellation()
                 activity.state = .failed
@@ -219,6 +229,29 @@ struct WebResearchSession {
         default:
             return Self.result(["error": "未知或未开放的工具。"])
         }
+    }
+
+    struct Snapshot: Codable, Sendable {
+        var pages: [WebPageFetchResult]
+        var searchURLs: Set<URL>
+        var searchResults: [String: String]
+        var imageQueries: Set<String>
+        var imageResult: ImageDisplaySearchResult?
+    }
+
+    func snapshot(excluding initial: [WebPageFetchResult]) -> Snapshot {
+        var seen = Set(initial.map(\.requestedURL))
+        let extra = pages.values.filter { seen.insert($0.requestedURL).inserted }
+        return Snapshot(pages: extra.map(\.checkpointPage), searchURLs: searchURLs,
+                        searchResults: searchResults, imageQueries: imageQueries, imageResult: imageResult)
+    }
+
+    mutating func restore(_ snapshot: Snapshot) {
+        snapshot.pages.forEach { remember($0) }
+        searchURLs = snapshot.searchURLs
+        searchResults = snapshot.searchResults
+        imageQueries = snapshot.imageQueries
+        imageResult = snapshot.imageResult
     }
 
     private mutating func remember(_ page: WebPageFetchResult) {

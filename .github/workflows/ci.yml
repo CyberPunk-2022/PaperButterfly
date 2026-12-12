@@ -47,7 +47,7 @@ jobs:
   android:
     name: Android
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -75,10 +75,38 @@ jobs:
             sdkmanager="$tools/cmdline-tools/bin/sdkmanager"
           fi
           "$sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-36' 'build-tools;36.0.0' \
-            'ndk;27.1.12297006' 'cmake;3.22.1'
+            'ndk;27.1.12297006' 'cmake;3.22.1' 'platform-tools' 'emulator' \
+            'system-images;android-34;google_apis;x86_64'
+          echo "$(dirname "$sdkmanager")" >> "$GITHUB_PATH"
       - name: Build debug APK and run JVM tests
         run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
         working-directory: android
+      - name: Verify Room upgrades and chat history on Android 14
+        working-directory: android
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          sudo chown "$USER" /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/history-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n history -p "$ANDROID_AVD_HOME/history.avd" \
+            -k 'system-images;android-34;google_apis;x86_64'
+          emulator -list-avds | grep -Fx history
+          emulator -avd history -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect \
+            > "$RUNNER_TEMP/history-emulator.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          deadline=$((SECONDS + 240))
+          until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            if ! kill -0 "$pid" 2>/dev/null || (( SECONDS >= deadline )); then
+              tail -100 "$RUNNER_TEMP/history-emulator.log"
+              exit 1
+            fi
+            sleep 2
+          done
+          ./gradlew --no-daemon :app:connectedDebugAndroidTest \
+            -Pandroid.testInstrumentationRunnerArguments.class=com.xhyyxl.paperbutterfly.TurnStorageTest
       - name: Build unsigned release APK
         if: github.ref_type == 'tag' || inputs.build_android_candidate
         working-directory: android

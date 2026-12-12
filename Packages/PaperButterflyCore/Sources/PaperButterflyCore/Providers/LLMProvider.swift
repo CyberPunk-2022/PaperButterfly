@@ -1,11 +1,10 @@
 import Foundation
 
-public protocol LLMProvider: Sendable {
+public protocol LLMProvider: ModelClient {
     var providerType: ProviderType { get }
 
     func validateConnection() async throws
     func availableModels() async throws -> [RemoteModel]
-    func stream(request: ChatRequest) -> AsyncThrowingStream<ChatStreamEvent, Error>
 }
 
 public struct RemoteModel: Hashable, Codable, Sendable, Identifiable {

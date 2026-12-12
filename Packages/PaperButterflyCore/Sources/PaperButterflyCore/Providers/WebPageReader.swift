@@ -2,15 +2,15 @@ import CoreFoundation
 import Foundation
 import libxml2
 
-public struct WebPageFetchResult: Sendable {
-    public struct Selection: Sendable {
+public struct WebPageFetchResult: Sendable, Codable {
+    public struct Selection: Sendable, Codable {
         let included: Int
         let total: Int
 
         var note: String { "本轮从全文选入 \(included) / \(total) 段。" }
     }
 
-    public enum Outcome: Sendable {
+    public enum Outcome: Sendable, Codable {
         case read(text: String, selection: Selection?)
         case failed(String)
     }

@@ -108,12 +108,12 @@ class ConversationSearchTest {
                 repository.insertConversation(chat)
                 repository.insertCharacter(role)
                 repository.insertConversation(roleChat)
-                db.messageDao().insertMessage(card)
-                db.messageDao().insertMessage(MessageEntity(conversationId = roleChat.id, role = "assistant", createdAt = 1, text = role.greeting))
-                db.messageDao().insertMessage(MessageEntity(conversationId = roleChat.id, role = "user", createdAt = 2, text = roleMarker))
+                db.eventRepository().insertMessage(card)
+                db.eventRepository().insertMessage(MessageEntity(conversationId = roleChat.id, role = "assistant", createdAt = 1, text = role.greeting))
+                db.eventRepository().insertMessage(MessageEntity(conversationId = roleChat.id, role = "user", createdAt = 2, text = roleMarker))
                 for (index in 3..30) {
                     for (id in listOf(chat.id, roleChat.id)) {
-                        db.messageDao().insertMessage(MessageEntity(conversationId = id, role = "user", createdAt = index.toLong(), text = "Later message $index"))
+                        db.eventRepository().insertMessage(MessageEntity(conversationId = id, role = "user", createdAt = index.toLong(), text = "Later message $index"))
                     }
                 }
                 assertEquals(card.id, repository.searchConversations("甲店 · 总价 44", false).first().first { it.targetId == chat.id }.messageId)
@@ -181,7 +181,7 @@ class ConversationSearchTest {
         val (multiple, oldestMessage) = fixtures.chat("发布计划", oldest, anchorTime = now - 4 * day)
         val (single, singleMessage) = fixtures.chat("个人备忘", "下次 Weekly 带上笔记", anchorTime = now - 2 * day)
         runBlocking {
-            val messages = fixtures.db.messageDao()
+            val messages = fixtures.db.eventRepository()
             messages.insertMessage(MessageEntity(conversationId = multiple.id, role = "assistant",
                 createdAt = now - 3 * day,
                 text = "较早的会议卡片\n${ChatWidget.OPENUI_FENCE}\nroot = Col([Text(\"$middle\")])\n```"))
@@ -263,13 +263,11 @@ class ConversationSearchTest {
         val day = 86_400_000L
         val now = System.currentTimeMillis()
         val (current) = fixtures.chat(role.name, newer, anchorTime = now - day, characterId = role.id)
-        val (historical) = fixtures.chat(role.name, "Earlier role history", characterId = role.id)
-        val olderMessage = MessageEntity(conversationId = historical.id, role = "assistant", createdAt = now - 5 * day, text = older)
         val opening = "Weekly 开场白不参与搜索"
+        val (historical) = fixtures.chat(role.name, "Earlier role history", characterId = role.id, opening = opening)
+        val olderMessage = MessageEntity(conversationId = historical.id, role = "assistant", createdAt = now - 5 * day, text = older)
         runBlocking {
-            fixtures.db.messageDao().insertMessage(MessageEntity(conversationId = historical.id, role = "assistant",
-                createdAt = 0, text = opening))
-            fixtures.db.messageDao().insertMessage(olderMessage)
+            fixtures.db.eventRepository().insertMessage(olderMessage)
         }
         fixtures.chat("发布计划", "周五 Weekly 确认发布安排")
 
@@ -315,8 +313,8 @@ class ConversationSearchTest {
         ui.runOnIdle {
             nav.addOnDestinationChangedListener(NavController.OnDestinationChangedListener { _, _, arguments ->
                 when (arguments?.getString(Routes.ARG_INITIAL_MESSAGE_ID)) {
-                    first.second.id -> runBlocking { fixtures.db.messageDao().deleteMessagesByConversation(first.first.id) }
-                    second.second.id -> runBlocking { fixtures.db.messageDao().deleteMessageById(second.second.id) }
+                    first.second.id -> runBlocking { fixtures.db.eventRepository().deleteAll(first.first.id) }
+                    second.second.id -> runBlocking { fixtures.db.eventRepository().deleteById(second.second.id) }
                 }
             })
         }
@@ -445,7 +443,7 @@ class ConversationSearchTest {
         }
 
         fun chat(title: String, anchor: String, program: String? = null, anchorTime: Long = 1,
-                 characterId: String? = null): Pair<ConversationEntity, MessageEntity> {
+                 characterId: String? = null, opening: String? = null): Pair<ConversationEntity, MessageEntity> {
             val chat = ConversationEntity(title = title, modelProfileId = model.id, characterId = characterId)
             val body = if (program == null) anchor else listOf(anchor, ChatWidget.OPENUI_FENCE, program, "```").joinToString("\n")
             val message = MessageEntity(conversationId = chat.id, role = if (program == null) "user" else "assistant",
@@ -453,9 +451,11 @@ class ConversationSearchTest {
             chats += chat.id
             runBlocking {
                 app.conversationRepository.insertConversation(chat)
-                db.messageDao().insertMessage(message)
+                if (opening != null) db.eventRepository().insertMessage(MessageEntity(conversationId = chat.id,
+                    role = "assistant", createdAt = 0, text = opening))
+                db.eventRepository().insertMessage(message)
                 if (program == null && title != "Empty Search Fixture") {
-                    for (index in 2..30) db.messageDao().insertMessage(
+                    for (index in 2..30) db.eventRepository().insertMessage(
                         MessageEntity(conversationId = chat.id, role = "user", createdAt = index.toLong(), text = "Later message $index")
                     )
                 }
