@@ -191,6 +191,9 @@ object ImageAttachmentStore {
 
         return runCatching {
             val data = file.readBytes()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             DraftImageAttachment(
                 id = attachment.id,
                 mimeType = attachment.mimeType,

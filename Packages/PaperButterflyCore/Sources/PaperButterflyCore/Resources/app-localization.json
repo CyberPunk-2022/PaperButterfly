@@ -1,5 +1,12 @@
 {
   "strings": {
+    "用 DeepSeek 查询公开资料。涉及多步查证或比较分析时，先调用 report_progress 告知查证计划。根据资料创作前先查证。": "Search public sources with DeepSeek. For multi-step checks or comparisons call report_progress with a brief plan first. Verify facts before generating media.",
+    "向用户汇报计划或已确认的进展，随后继续执行。简单问题和最终答复无需调用。": "Report a plan or confirmed progress to the user, then continue working. Skip this for simple questions and final answers.",
+    "一句面向用户的纯文本，最多 200 字。": "One plain-text sentence for the user, up to 200 characters.",
+    "正在准备工具…": "Preparing tools…",
+    "正在核对资料…": "Checking sources…",
+    "正在生成回复…": "Generating a reply…",
+    "正在查询视频…": "Checking video status…",
     "语言": "Language",
     "设置": "Settings",
     "服务商与模型": "Providers & Models",
@@ -202,7 +209,11 @@
     "将删除这条用户消息及其后的内容，并将文字和图片放回输入框。": "This removes this user message and later messages, and returns its text and images to the composer.",
     "将删除这条未完成的助手消息，以及它之后的所有消息。": "This removes this unfinished reply and all later messages.",
     "将保留这条助手答复，并将下一条用户消息的文字和图片放回输入框。": "This keeps the reply and returns the next user message’s text and images to the composer.",
+    "将保留开场白，删除之后的所有消息，并将第一条用户消息的文字和图片放回输入框。": "This keeps the opening line, deletes all later messages, and returns your first message and images to the composer.",
+    "无法恢复这次任务。请检查原模型和服务配置，或重新发起任务。": "Cannot resume this task. Check the original model and provider settings or start a new task.",
+    "上次创作请求的提交结果未知。为避免重复扣费，未再次提交，请先在服务商处核对。": "The previous generation request could not be confirmed. It was not submitted again to avoid duplicate charges. Check with your provider first.",
     "找不到要回溯的消息。": "Could not find the message to rewind to.",
+    "无法读取原消息中的图片，已保留聊天记录。": "Couldn’t read the original images. Your chat history is unchanged.",
     "改写": "Edit",
     "改写回复": "Edit Reply",
     "无法改写回复": "Could Not Edit Reply",
@@ -299,6 +310,9 @@
     "执行过程": "Activity",
     "已展开": "Expanded",
     "已收起": "Collapsed",
+    "搜索失败": "Search failed",
+    "搜索已停止": "Search stopped",
+    "未找到网页": "No pages found",
     "搜索汇总": "Search Summary",
     "搜索关键词": "Search Queries",
     "搜索详情": "Search Details",
@@ -462,6 +476,7 @@
     "搜索结果中没有可核对角色名称或别名的参考图。": "No reference image in the results had a verifiable character name or alias."
   },
   "prompts": {
+    "agent.progress": "For multi-step research, comparisons that require looking things up, or lengthy work, your first action must be to call report_progress with a brief plan. Continue immediately. You may include other actions in that same batch. Update only for significant findings, blockers or a change of direction. Ground each update in evidence and avoid repetition. If evidence is already available, state the next step. Answer simple questions directly. Keep internal reasoning, drafts and final answers out of updates. Use the user’s language.",
     "title.system": "Generate a concise English chat title from the user's first message.\nOutput only the title, without quotes, a prefix, an explanation, or Markdown. Use at most 30 characters.\nBase it directly on the topic. Do not discuss your capabilities, web access, live data, or tools.",
     "vision.analyze": "You are an image analysis tool. Report only what can be confirmed from the image. Do not invent facts outside the image.\nOutput JSON without a Markdown fence using exactly these fields: summary, visibleText, relevantDetails, and uncertainties.",
     "vision.verify": "You verify whether an image is relevant. Judge only what can be confirmed from the image. Do not invent facts outside it.\nOutput JSON without a Markdown fence using exactly these fields: summary (a description of the actual visible scene) and relevant (a boolean or null).",

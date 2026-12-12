@@ -357,7 +357,10 @@ struct ConversationView: View {
     }
 
     private func rewindDescription(for turnView: TurnView) -> String {
-        "将删除这条用户消息及其后的所有内容，并将文字和图片放回输入框。"
+        if turnView.isOpening {
+            return AppLocalization.text("将保留开场白，删除之后的所有消息，并将第一条用户消息的文字和图片放回输入框。")
+        }
+        return AppLocalization.text("将删除这条用户消息及其后的内容，并将文字和图片放回输入框。")
     }
 }
 
@@ -618,7 +621,7 @@ private struct MessageList<Footer: View>: View {
             allowsCardMarkup: allowsCardMarkup,
             character: character,
             liveAgentEventID: liveAgentEventID,
-            liveText: isLast ? liveText : nil,
+            liveText: turnView.finalAnswer?.id == liveAgentEventID ? liveText : nil,
             liveResponseDetails: liveResponseDetails,
             liveGenerativeReply: liveGenerativeReply,
             generativeUIEnabled: generativeUIEnabled,
@@ -628,8 +631,9 @@ private struct MessageList<Footer: View>: View {
             visibleSourceCount: sourceEntranceCountForTurn(turnView),
             onCardStage: { _, bounds in entranceStageBounds = bounds; queueEntranceScroll() },
             onCardPresented: cardPresented,
-            liveStatus: isLast ? liveStatus : nil,
-            canRewind: !isSending && !isPresenting,
+            onSearchExpand: { followsLatest = false },
+            liveStatus: turnView.finalAnswer?.id == liveAgentEventID ? liveStatus : nil,
+            canRewind: !isSending && !isPresenting && (!turnView.isOpening || !isLast),
             onRewind: onRewind, onRewrite: onRewrite,
             onResumeVideo: onResumeVideo, onRetryInterrupted: onRetryInterrupted
         )
@@ -638,28 +642,10 @@ private struct MessageList<Footer: View>: View {
 
     private var overlayEmptyState: some View {
         Group {
-            if turns.isEmpty {
-                if let character {
-                    // 角色对话：开场白尚未写入事件流时，直接渲染 greeting 作为兜底
-                    VStack(alignment: .leading) {
-                        HStack(alignment: .top, spacing: 8) {
-                            CharacterAvatar(name: character.name, data: character.avatar, size: 36)
-                                .padding(.top, 4)
-                            Text(character.greeting)
-                                .padding(12)
-                                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
-                            Spacer(minLength: 48)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.top, 16)
-                        Spacer()
-                    }
-                    .contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
-                } else {
-                    ContentUnavailableView("开始对话", systemImage: "bubble.left.and.bubble.right",
-                                           description: Text("在下方输入消息。"))
-                        .padding(.top, 80).contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
-                }
+            if turns.isEmpty && character == nil {
+                ContentUnavailableView("开始对话", systemImage: "bubble.left.and.bubble.right",
+                                       description: Text("在下方输入消息。"))
+                    .padding(.top, 80).contentShape(Rectangle()).onTapGesture(perform: onBackgroundTap)
             }
         }
     }
@@ -816,6 +802,7 @@ private struct CreatedVideoPlayer: View {
 
 /// 渲染一个完整 turn（用户消息 + 所有助手事件）
 private struct TurnBubbleGroup: View {
+    @Environment(\.modelContext) private var modelContext
     let turnView: TurnView
     let allowsCardMarkup: Bool
     let character: CharacterProfileEntity?
@@ -830,6 +817,7 @@ private struct TurnBubbleGroup: View {
     let visibleSourceCount: Int?
     let onCardStage: (Int, CGRect?) -> Void
     let onCardPresented: (String) -> Void
+    let onSearchExpand: () -> Void
     let liveStatus: String?
     let canRewind: Bool
     let onRewind: (TurnView) -> Void
@@ -840,18 +828,30 @@ private struct TurnBubbleGroup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 用户气泡（开场白占位符 seq=-1 / text 为空时不渲染）
-            if turnView.userEvent.seq >= 0 {
+            if !turnView.isOpening {
                 userBubble
             }
-            // 进度消息（commentary）
-            ForEach(turnView.progressMessages, id: \.id) { event in
-                if case .agentMessage(let p) = event.payload {
-                    progressMessageBubble(p.text)
+            let answer = turnView.finalAnswer
+            let details = answer?.id == liveAgentEventID && liveAgentEventID != nil
+                ? liveResponseDetails : ChatResponseDetails.rebuild(from: turnView.agentEvents)
+            let rows = turnView.processRows(details: details)
+            ForEach(rows) { row in
+                switch row {
+                case .commentary(_, let text):
+                    progressMessageBubble(text)
+                case .search(let group):
+                    SearchProcessDisclosure(group: group, active: group.isRunning || (row.id == rows.last?.id && liveStatus != nil),
+                                            onExpand: onSearchExpand)
+                        .padding(.horizontal, 16)
+                case .activity(let activity):
+                    MessageActivityRow(activity: activity)
+                        .font(.footnote)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
                 }
             }
-            // 助手正式回复
-            if let finalAnswer = turnView.finalAnswer {
-                agentBubble(for: finalAnswer)
+            if let answer {
+                agentBubble(for: answer, details: details, rows: rows)
             }
         }
         .padding(.vertical, 4)
@@ -876,7 +876,13 @@ private struct TurnBubbleGroup: View {
                 }
             }
             .padding(12)
-            .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 16))
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 16)
+                if character?.background != nil {
+                    shape.fill(Color(uiColor: .systemBackground))
+                }
+                shape.fill(Color.accentColor.opacity(0.16))
+            }
             .contextMenu {
                 if !userText.isEmpty {
                     Button {
@@ -901,27 +907,23 @@ private struct TurnBubbleGroup: View {
             if let character {
                 CharacterAvatar(name: character.name, data: character.avatar, size: 24).padding(.top, 2)
             }
-            MarkdownMessageText(markdown: text, widgetsEnabled: false, isStreaming: false,
-                                generativeReply: nil, images: [], comparesImages: false,
-                                pendingCardID: nil, onCardStage: { _, _ in }, onCardPresented: { _ in })
+            Text(verbatim: text)
+                .textSelection(.enabled)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .padding(10)
-                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             Spacer()
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
-    private func agentBubble(for event: TurnEvent) -> some View {
+    private func agentBubble(for event: TurnEvent, details: ChatResponseDetails?, rows: [TurnProcessRow]) -> some View {
         guard case .agentMessage(let p) = event.payload else {
             return AnyView(EmptyView())
         }
         let isLive = event.id == liveAgentEventID
         // live 时用 @Published liveText（每个 token 刷新），避免 SwiftData @Query 合批延迟
         let displayText = isLive ? (liveText ?? p.text) : p.text
-        let details = isLive ? liveResponseDetails : ChatResponseDetails.rebuild(from: turnView.agentEvents)
         let generativeReply: GenerativeReply? = {
             if isLive { return liveGenerativeReply }
             for ev in turnView.agentEvents.reversed() {
@@ -940,13 +942,20 @@ private struct TurnBubbleGroup: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 // 进度卡
-                if let record = details?.executionRecord, record.steps.count >= 2 {
+                if rows.isEmpty, let record = details?.executionRecord, record.steps.count >= 2 {
                     TurnProgressCard(record: record, liveStatus: liveStatus)
                 }
                 // 活动时间线
                 if let details {
-                    MessageActivityTimeline(details: details, liveStatus: liveStatus,
-                                            showLivePreview: p.text.isEmpty && liveStatus != nil)
+                    if rows.isEmpty {
+                        MessageActivityTimeline(details: details, liveStatus: liveStatus,
+                                                showLivePreview: p.text.isEmpty && liveStatus != nil)
+                    } else if let liveStatus, isLive, displayText.isEmpty, !rows.hasSearchStatus {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text(AppLocalization.text(liveStatus)).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     ForEach(details.media) { result in
                         if let url = ImageAttachmentStore.availableMediaURL(result, conversationID: turnView.userEvent.conversationId, messageID: event.id) {
                             CreatedMediaView(kind: result.kind, url: url)
@@ -973,7 +982,7 @@ private struct TurnBubbleGroup: View {
                     }
                 }
                 // 正文
-                if displayText.isEmpty && p.status == .pending && details == nil {
+                if displayText.isEmpty && p.status == .pending && details == nil && !rows.hasSearchStatus {
                     ProgressView().controlSize(.small)
                 } else if displayText.isEmpty && p.status == .failed {
                     Text("请求未完成").fontWeight(.semibold)
@@ -989,7 +998,7 @@ private struct TurnBubbleGroup: View {
                     )
                 }
                 // 来源详情
-                if showSources, let details, details.usedWebSearch || !citedSources.isEmpty {
+                if showSources, let details, !citedSources.isEmpty || (details.usedWebSearch && !rows.includesSourceIndex) {
                     MessageWebSources(details: details, isComplete: p.status == .completed,
                                       citedSources: citedSources, visibleCount: visibleSourceCount)
                 }
@@ -999,18 +1008,18 @@ private struct TurnBubbleGroup: View {
                     Label(shortenedError(p.errorMessage), systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(.red)
                 case .interrupted:
-                    if let entity = findAgentEventEntity(event.id) {
+                    if details?.videoTask == nil, let entity = findAgentEventEntity(event.id) {
                         Button { onRetryInterrupted(entity) } label: {
                             Label(AppLocalization.text("任务中断，点击继续"), systemImage: "arrow.clockwise").font(.caption)
                         }.foregroundStyle(.orange).disabled(!canRewind)
                     }
                 case .cancelled:
-                    Text("已停止").font(.caption).foregroundStyle(.secondary)
+                    Text(AppLocalization.text("已停止")).font(.caption).foregroundStyle(.secondary)
                 default:
                     EmptyView()
                 }
                 // 操作按钮
-                if pendingCardID == nil && !isRevealingText {
+                if pendingCardID == nil && !isRevealingText && (!displayText.isEmpty || canRewind) {
                     HStack(spacing: 8) {
                         Button {
                             UIPasteboard.general.string = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1018,19 +1027,26 @@ private struct TurnBubbleGroup: View {
                             Label("复制", systemImage: "doc.on.doc").labelStyle(.iconOnly).font(.caption)
                                 .foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle())
                         }.buttonStyle(.plain).accessibilityLabel("复制消息")
-                        Button { onRewind(turnView) } label: {
-                            Label("回溯", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly).font(.caption)
-                                .foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(!canRewind).accessibilityLabel("回溯到这条消息")
+                        if !turnView.isOpening || canRewind {
+                            Button { onRewind(turnView) } label: {
+                                Label("回溯", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly).font(.caption)
+                                    .foregroundStyle(.secondary).frame(width: 24, height: 24).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(!canRewind).accessibilityLabel("回溯到这条消息")
+                        }
                     }
                 }
             }
             .padding(isConversationReply ? 4 : 12)
             .frame(maxWidth: isConversationReply ? .infinity : nil, alignment: .leading)
-            .background(isConversationReply ? Color.clear : Color.secondary.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 16))
+            .background {
+                if !isConversationReply {
+                    let fill = character?.background != nil
+                        ? Color(uiColor: .secondarySystemBackground) : Color.secondary.opacity(0.12)
+                    RoundedRectangle(cornerRadius: 16).fill(fill)
+                }
+            }
             .contextMenu {
-                if character != nil, canRewind {
+                if character != nil, !turnView.isOpening, canRewind {
                     if let entity = findAgentEventEntity(event.id) {
                         Button("改写", systemImage: "pencil") { onRewrite(entity) }
                     }
@@ -1043,9 +1059,9 @@ private struct TurnBubbleGroup: View {
     }
 
     private func findAgentEventEntity(_ id: UUID) -> TurnEventEntity? {
-        // TurnEventEntity lookup from TurnEvent id via persisted id match
-        // This is a lightweight lookup using the id stored in TurnEvent
-        nil // Will be properly wired after iOS persistent layer is complete
+        var descriptor = FetchDescriptor<TurnEventEntity>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try? modelContext.fetch(descriptor).first
     }
 
     private func shortenedError(_ message: String?) -> String {
@@ -1138,6 +1154,8 @@ private struct MessageDisclosure<Content: View>: View {
     let accent: Color
     let isActive: Bool
     let openByDefault: Bool
+    let compact: Bool
+    let onExpand: () -> Void
     let content: () -> Content
     @State private var expansionOverride: Bool?
     private var isExpanded: Bool { expansionOverride ?? openByDefault }
@@ -1149,6 +1167,8 @@ private struct MessageDisclosure<Content: View>: View {
         accent: Color = .primary,
         isActive: Bool = false,
         openByDefault: Bool = false,
+        compact: Bool = false,
+        onExpand: @escaping () -> Void = {},
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
@@ -1157,12 +1177,15 @@ private struct MessageDisclosure<Content: View>: View {
         self.accent = accent
         self.isActive = isActive
         self.openByDefault = openByDefault
+        self.compact = compact
+        self.onExpand = onExpand
         self.content = content
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
+                if !isExpanded { onExpand() }
                 expansionOverride = !isExpanded
             } label: {
                 HStack(spacing: 8) {
@@ -1183,9 +1206,10 @@ private struct MessageDisclosure<Content: View>: View {
                                 .lineLimit(2)
                         }
                     }
-                    Spacer(minLength: 8)
+                    if !compact { Spacer(minLength: 8) }
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .font(.caption.weight(.semibold))
+                        .foregroundStyle(compact ? accent : .primary)
                         .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1194,13 +1218,67 @@ private struct MessageDisclosure<Content: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(AppLocalization.text(title)))
-            .accessibilityValue(isExpanded ? Text("已展开") : Text("已收起"))
+            .accessibilityValue(Text(AppLocalization.text(isExpanded ? "已展开" : "已收起")))
             .accessibilityHint(Text(AppLocalization.text(subtitle ?? "")))
 
             if isExpanded {
                 content()
             }
         }
+    }
+}
+
+private extension Array where Element == TurnProcessRow {
+    var includesSourceIndex: Bool {
+        contains { row in
+            guard case .search(let group) = row else { return false }
+            return group.includesSourceIndex
+        }
+    }
+
+    var hasSearchStatus: Bool {
+        if case .search = last { return true }
+        return contains { row in
+            guard case .search(let group) = row else { return false }
+            return group.isRunning
+        }
+    }
+}
+
+private struct SearchProcessDisclosure: View {
+    let group: SearchProcess
+    let active: Bool
+    let onExpand: () -> Void
+
+    var body: some View {
+        MessageDisclosure(group.title, icon: "magnifyingglass", accent: .secondary, isActive: active,
+                          compact: true, onExpand: onExpand) {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(group.queries, id: \.self) { query in
+                    Label { Text(verbatim: query).textSelection(.enabled) } icon: { Image(systemName: "magnifyingglass") }
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(group.activities) { activity in
+                    if activity.kind == .findInPage || activity.kind == .imageSearch, !activity.text.isEmpty {
+                        Text(AppLocalization.text(activity.text)).textSelection(.enabled)
+                    }
+                    if let error = activity.errorCode {
+                        Text(AppLocalization.text(error)).foregroundStyle(.red)
+                    } else if activity.state != .completed && activity.state != .running {
+                        Text(AppLocalization.text(activity.displayState))
+                    }
+                    if activity.state != .completed, let page = activity.page {
+                        MessageWebSourceLink(source: page)
+                    }
+                }
+                ForEach(Array(group.pages.enumerated()), id: \.element.id) { index, source in
+                    MessageWebSourceLink(source: source, number: group.includesSourceIndex ? index + 1 : nil)
+                }
+            }
+            .padding(.leading, 22)
+            .padding(.bottom, 10)
+        }
+        .font(.footnote)
     }
 }
 
@@ -1216,10 +1294,10 @@ private struct MessageActivityTimeline: View {
     var body: some View {
         let activities = details.visibleActivities
         let visible = showLivePreview ? Array(activities.filter { !staged || revealedIDs.contains($0.id) }.suffix(3)) : activities
-        if !activities.isEmpty || details.usedWebSearch || liveStatus != nil {
+        if !activities.isEmpty {
             MessageDisclosure(
                 "执行过程",
-                subtitle: liveStatus ?? details.activitySummary ?? (details.usedWebSearch ? "搜索汇总" : nil),
+                subtitle: liveStatus ?? details.activitySummary,
                 icon: "list.bullet",
                 accent: .secondary,
                 isActive: liveStatus != nil,
@@ -1229,14 +1307,6 @@ private struct MessageActivityTimeline: View {
                     ForEach(visible) { activity in
                         MessageActivityRow(activity: activity)
                             .transition(.opacity.combined(with: .offset(y: 5)))
-                    }
-                    if activities.isEmpty {
-                        if details.usedWebSearch {
-                            Text("搜索汇总").font(.caption.weight(.medium))
-                            ForEach(details.searchQueries, id: \.self) { query in
-                                detailText(query)
-                            }
-                        }
                     }
                 }
                 .padding(.leading, 12)
@@ -1265,12 +1335,6 @@ private struct MessageActivityTimeline: View {
         }
     }
 
-    private func detailText(_ text: String) -> some View {
-        Text(verbatim: text)
-            .foregroundStyle(.secondary)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }
 
 private struct MessageActivityRow: View {

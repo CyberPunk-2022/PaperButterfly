@@ -17,6 +17,7 @@ enum class TurnEventKind {
     imageAnalysis,
     contextTrim,
     executionRecord,
+    agentCheckpoint,
 
     // 助手侧 — 产出
     agentMessage,
@@ -26,5 +27,7 @@ enum class TurnEventKind {
     /** 视觉分析缓存（每个附件 + 分析目的一条，重进时跳过重新分析） */
     visionCache,
     generativeReply,
-    galleryManifest
+    galleryManifest,
+    /** Unreadable optional v7 fields, retained only for local recovery. */
+    legacyMetadata
 }

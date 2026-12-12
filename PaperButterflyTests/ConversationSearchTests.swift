@@ -13,9 +13,19 @@ final class ConversationSearchTests: XCTestCase {
         do {
             let store = try PersistenceController.makeModelContainer(at: file)
             try ConversationSearchFixtures.seed(store)
+            let chat = try XCTUnwrap(store.mainContext.fetch(FetchDescriptor<ConversationEntity>()).first { $0.characterID == nil })
+            let rows = TurnEventStore(context: store.mainContext)
+            try rows.append(.userMessage, payload: UserMessagePayload(text: "检查进度"), to: chat.id)
+            try rows.append(.agentMessage, payload: AgentMessagePayload(text: "ANSWERONLY"), to: chat.id)
+            try rows.append(.agentMessage, payload: AgentMessagePayload(text: "PLANONLY", phase: .commentary), to: chat.id)
+            try store.mainContext.save()
         }
         let store = try PersistenceController.makeModelContainer(at: file)
         let searcher = await Task.detached { ConversationSearcher(modelContainer: store) }.value
+        let plan = try await searcher.search("PLANONLY", characters: false)
+        let answer = try await searcher.search("ANSWERONLY", characters: false)
+        XCTAssertTrue(plan.isEmpty)
+        XCTAssertEqual(answer.count, 1)
         let chart = try await searcher.search("甲店 · 总价 44", characters: false)
         XCTAssertEqual(chart.map(\.title), ["Card Search Fixture"])
         XCTAssertEqual(chart.first?.snippet?.match, "甲店 · 总价 44")
@@ -23,9 +33,10 @@ final class ConversationSearchTests: XCTestCase {
         XCTAssertEqual(option.first?.messageID, chart.first?.messageID)
         XCTAssertEqual(option.first?.matchCount, 1)
         let context = store.mainContext
-        let card = try XCTUnwrap(context.fetch(FetchDescriptor<MessageEntity>()).first { $0.id == chart.first?.messageID })
+        let card = try XCTUnwrap(context.fetch(FetchDescriptor<TurnEventEntity>()).first { $0.id == chart.first?.messageID })
+        var payload = try XCTUnwrap(card.decode(AgentMessagePayload.self))
         var stream = GenerativeReplyStream()
-        stream.append(card.text)
+        stream.append(payload.text)
         let programs = stream.snapshot(final: true).compactMap { part -> String? in
             if case let .openUI(program, closed) = part, closed { return program }
             return nil
@@ -33,10 +44,20 @@ final class ConversationSearchTests: XCTestCase {
         let surface = GenerativeReplyBlock.Surface(surfaceId: "history-search", messageID: card.id,
                                                    catalogVersion: GenerativeUICatalog.version,
                                                    program: try XCTUnwrap(programs.first))
-        card.generativeReply = GenerativeReply(blocks: [
+        let reply = GenerativeReply(blocks: [
             .markdown("CARDBODY"), .surface(surface, fallbackText: "甲店 · 总价 44"), .markdown("éclair")
         ])
-        card.text = card.generativeReply?.textSnapshot ?? ""
+        payload.text = reply.textSnapshot
+        card.payloadJSON = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        // The fixture also has a later user message. Insert the card directly after its answer.
+        let events = TurnEventStore(context: context)
+        for event in try events.events(for: card.conversationID) where event.seq > card.seq {
+            event.seq += 1
+        }
+        let cardEvent = try XCTUnwrap(TurnEventEntity.make(
+            conversationID: card.conversationID, seq: card.seq + 1, kind: .generativeReply, payload: reply
+        ))
+        context.insert(cardEvent)
         try context.save()
 
         let structured = try await searcher.search("lyonoption", characters: false)

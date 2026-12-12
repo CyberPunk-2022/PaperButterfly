@@ -80,6 +80,11 @@ data class ChatResponseDetails(
     /** 本轮执行进度记录。进程被杀后从此字段恢复执行位置。旧消息无此字段时为 null。 */
     val executionRecord: TurnExecutionRecord? = null
 ) {
+    // Keep the same source snapshot for completed, cancelled and interrupted answers.
+    val referenceSnapshot: ChatResponseDetails? get() =
+        if (usedWebSearch || imageComparison) ChatResponseDetails(usedWebSearch = usedWebSearch,
+            sources = sources, queries = queries, imageComparison = imageComparison) else null
+
     val hasSavedDetails: Boolean get() = webSearchEnabled || usedWebSearch || reasoning.isNotEmpty() || activities.isNotEmpty() ||
         webImages.isNotEmpty() || media.isNotEmpty() || videoTask != null || executionRecord != null
     val visibleActivities: List<ChatActivity>
@@ -255,7 +260,12 @@ data class ChatResponseDetails(
         val base = if (first != null && update.phase != SearchPhase.SUMMARY && activities.none { it.id == first.id }) {
             completeReasoning(first.step)
         } else this
-        val incoming = if (includeReasoning) update.activities else update.activities.filterNot { it.kind == ActivityKind.THINKING }
+        val visible = if (includeReasoning) update.activities else update.activities.filterNot { it.kind == ActivityKind.THINKING }
+        // A single-search summary can be attributed even after a report splits the turn.
+        val search = if (update.phase == SearchPhase.SUMMARY) visible.singleOrNull { it.isWeb } else null
+        val incoming = if (search?.kind == ActivityKind.SEARCH && search.state == ActivityState.COMPLETED) {
+            visible.map { if (it === search) it.copy(results = (it.results + update.sources).distinctBy { hit -> hit.url }) else it }
+        } else visible
         return base.copy(
             usedWebSearch = true,
             queries = (queries + update.queries).filter { it.isNotBlank() }.distinct(),
@@ -286,14 +296,20 @@ data class ChatResponseDetails(
                 continue
             }
             val previous = timeline[index]
+            val kind = if (activity.kind == ActivityKind.WEB) previous.kind else activity.kind
             timeline[index] = activity.copy(
                 id = previous.id,
-                kind = if (activity.kind == ActivityKind.WEB) previous.kind else activity.kind,
+                kind = kind,
                 state = if (activity.state == ActivityState.UNCONFIRMED && previous.state != ActivityState.RUNNING) previous.state else activity.state,
                 text = activity.text.ifEmpty { previous.text },
                 queries = activity.queries.ifEmpty { previous.queries },
                 page = activity.page?.takeIf { it.title != null } ?: previous.page ?: activity.page,
-                results = activity.results.ifEmpty { previous.results },
+                results = when {
+                    activity.results.isEmpty() -> previous.results
+                    kind == ActivityKind.SEARCH && previous.results.isNotEmpty() ->
+                        (previous.results + activity.results).distinctBy { it.url }
+                    else -> activity.results
+                },
                 errorCode = activity.errorCode ?: previous.errorCode,
                 step = activity.step ?: previous.step,
                 callOrder = activity.callOrder ?: previous.callOrder

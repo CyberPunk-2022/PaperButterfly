@@ -3,11 +3,9 @@ package com.xhyyxl.paperbutterfly
 import android.app.Application
 import com.xhyyxl.paperbutterfly.data.database.AppDatabase
 import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.data.repository.TurnEventRepository
-import com.xhyyxl.paperbutterfly.domain.ChatResponder
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
 import com.xhyyxl.paperbutterfly.domain.ImageUnderstandingPipeline
 import com.xhyyxl.paperbutterfly.domain.ApiConfigManager
@@ -36,13 +34,6 @@ class PaperButterflyApplication : Application() {
         ConversationRepository(database)
     }
 
-    /** 保留兼容性，新代码应使用 turnEventRepository */
-    @Suppress("DEPRECATION")
-    val messageRepository: MessageRepository by lazy {
-        MessageRepository(com.xhyyxl.paperbutterfly.data.dao.StubMessageDao())
-    }
-
-    /** 事件流仓储，替代 messageRepository */
     val turnEventRepository: TurnEventRepository by lazy {
         TurnEventRepository(database.turnEventDao())
     }
@@ -62,19 +53,14 @@ class PaperButterflyApplication : Application() {
         }
     }
 
-    val chatResponder: ChatResponder by lazy {
-        OpenAICompatibleProvider(
-            client = httpClient,
-            messageRepository = messageRepository
-        )
+    val modelProvider: OpenAICompatibleProvider by lazy {
+        OpenAICompatibleProvider(client = httpClient)
     }
-
-    val titleProvider: OpenAICompatibleProvider get() = chatResponder as OpenAICompatibleProvider
 
     val imageUnderstandingPipeline: ImageUnderstandingPipeline by lazy {
         ImageUnderstandingPipeline(
             client = httpClient,
-            messageRepository = messageRepository,
+            messageRepository = turnEventRepository,
             apiKeyStore = apiKeyStore
         )
     }

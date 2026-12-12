@@ -1,7 +1,6 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
 import android.content.Context
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.domain.ChatResponder
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.ChatWebImage
@@ -21,7 +20,7 @@ import kotlinx.serialization.json.Json
 internal class TurnTaskEnv(
     val appContext: Context,
     val conversationId: String,
-    val messageRepository: MessageRepository,
+    val events: TurnOutput,
     val apiKeyStore: ApiKeyStore,
     val chatResponder: ChatResponder,
     val imageUnderstandingPipeline: ImageUnderstandingPipeline,
@@ -34,7 +33,9 @@ internal class TurnTaskEnv(
 ) {
     fun updateLiveDetails(transform: (ChatResponseDetails) -> ChatResponseDetails) {
         val response = progress.response.value ?: return
-        progress.response.value = response.copy(details = transform(response.details))
+        val details = transform(response.details)
+        progress.response.value = response.copy(details = details)
+        if (details != response.details) events.details(details)
     }
 
     companion object {

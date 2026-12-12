@@ -30,7 +30,6 @@ import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
 import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
 import com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment
@@ -54,7 +53,7 @@ class CharacterEditorTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val repository = ConversationRepository(db)
-        val messages = MessageRepository(db.messageDao())
+        val messages = db.eventRepository()
         val role = CharacterProfileEntity(name = "馆长", setting = "守夜", greeting = "欢迎。", scene = "")
         val provider = ProviderProfileEntity(name = "测试", providerType = "openai_compatible", baseUrl = "https://example.invalid")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "测试", modelIdentifier = "fixture")
@@ -75,7 +74,7 @@ class CharacterEditorTest {
                 initializer {
                     ChatViewModel(context, role.id, repository, messages,
                         ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
-                        ApiKeyStore(null), (context.applicationContext as PaperButterflyApplication).titleProvider,
+                        ApiKeyStore(null), (context.applicationContext as PaperButterflyApplication).modelProvider,
                         directExecutor = { _, _ -> error("editing does not start a model turn") })
                 }
             }

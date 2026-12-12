@@ -1,8 +1,6 @@
 # 端内 Turn 执行引擎
 
-提案中，尚未实施。2026-12-10。iOS、Android。
-
-当前 `DirectTurnExecutor` 把路由、上下文组装、工具调用和创作编排挤在一个过程式函数里，进程中断时中间状态全部丢失，planner 兜底与模型工具调用靠手写变量对账。本文描述把执行路径改造为可持久化、可恢复的分层引擎，不改动 Provider 层的 tool loop。[手机端架构](MOBILE_AGENT_DESIGN.md) · [F_11 执行与素材](features/F_11_mobile-agent.md)
+原提案日期为 2026-12-10。2026-12-12 已在 iOS 和 Android 独立实现 AgentLoop 和工具调用恢复。下文保留早期设计和问题背景，当前执行契约、验证范围及尚未实现的部分见 [F_11](features/F_11_mobile-agent.md#turn-执行引擎) 与 [手机端架构](MOBILE_AGENT_DESIGN.md)。
 
 ## 现状与问题
 
@@ -39,9 +37,9 @@ if (fallbackCreation != null && !toolLoopStopped) {
 
 Swift 端有逐行对应的相同结构。
 
-### Provider 层 tool loop 是正确的
+### 模型调用与工具循环
 
-[OpenAICompatibleProvider.swift:214](../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Providers/OpenAICompatible/OpenAICompatibleProvider.swift) 实现了完整的 react 循环（采样 → tool call → 追加结果 → 再采样），`ToolLoopDetector` 按 DeerFlow v2.0.0 参考阈值处理重复（第 3 次警告、第 5 次终止）。这部分不动。
+最初由 OpenAICompatibleProvider 负责采样、派发工具及追加结果。2026-12-12 起，Provider 通过 ModelClient 提供单次调用，AgentLoop 和 AgentState 负责调度和恢复。ToolLoopDetector 继续对重复批次执行第三次警告、第五次终止的规则。
 
 ---
 
@@ -52,7 +50,9 @@ Swift 端有逐行对应的相同结构。
 ```
 TurnRouter               路由：识别意图，选择 TurnTask
   └── TurnTask           执行：每类意图一个独立类型
-        └── Provider     循环：react loop，不改动
+        └── AgentLoop    采样、分发、收尾，保存 AgentState
+              ├── ModelClient.sample    单次请求
+              └── ToolRegistry          执行工具
 ```
 
 同时引入两个结构化对象：
@@ -109,7 +109,7 @@ TurnExecutionRecord
 TurnPhase
   .prefetch          // 图片预搜阶段（imagesOnly 快速路径）
   .contextAssembly   // 上下文组装：图片理解、网页抓取
-  .modelRequest      // 已进入 Provider 的 react loop
+  .modelRequest      // 已进入 AgentLoop
   .creation          // Provider 结束后的兜底创作步骤
   .finished          // 正常完成
 
@@ -304,7 +304,7 @@ turn 开始前检查 record，从 phase 和 steps 决定恢复起点。
 ## 不在本提案范围内的改动
 
 - **ChatTurnPlanner 正则意图识别**：已废弃并删除（见"意图路由改造"节）。保留 `ImageSelection.resolve` 和 `ChatWebTurn`，这两者不是意图猜测。
-- **Provider 层 tool loop 和 ToolLoopDetector**：逻辑正确，不改动。
+- 原方案暂缓的 Provider 拆分已在 2026-12-12 落地，重复调用检测随 AgentState 保存。
 - **ChatTurnContext / TurnContextBuilder**：作为独立工作项，参考 [MOBILE_AGENT_DESIGN.md](MOBILE_AGENT_DESIGN.md#代码职责) 的"优先整理上下文"条目推进，与本提案步骤可并行。
 - **Multi-agent 树**：单 agent 单对话，不引入子 agent 分叉机制。
 

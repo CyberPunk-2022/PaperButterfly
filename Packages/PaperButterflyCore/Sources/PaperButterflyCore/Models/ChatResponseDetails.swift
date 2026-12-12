@@ -121,6 +121,18 @@ public struct ChatResponseDetails: Codable, Sendable, Equatable {
     public var media: [CreatedMedia] { createdMedia ?? [] }
     public var displayImagesSideBySide: Bool { imageComparison == true }
     public var activityTimeline: [ChatActivity] { activities ?? [] }
+
+    /// Save only reference metadata alongside the answer. Activities and assets have their own events.
+    public var referenceSnapshot: ChatResponseDetails? {
+        guard usedWebSearch || displayImagesSideBySide else { return nil }
+        var snapshot = ChatResponseDetails()
+        snapshot.usedWebSearch = usedWebSearch
+        snapshot.searchQueries = searchQueries
+        snapshot.sources = sources
+        snapshot.imageComparison = imageComparison
+        return snapshot
+    }
+
     public var visibleActivities: [ChatActivity] {
         var rows = activityTimeline.filter { $0.kind != .thinking }
         // Old clients opened create:image before reference lookup and copied its error onto both rows.
@@ -322,7 +334,14 @@ public struct ChatResponseDetails: Codable, Sendable, Equatable {
            !activityTimeline.contains(where: { $0.id == activity.id }) {
             completeReasoning(step: activity.step)
         }
-        let incoming = includeReasoning ? update.activities : update.activities.filter { $0.kind != .thinking }
+        var incoming = includeReasoning ? update.activities : update.activities.filter { $0.kind != .thinking }
+        // Keep summary-only hits with their originating search even if a later report
+        // splits the turn into sections. A multi-call summary has no such attribution.
+        if update.phase == .summary, incoming.filter(\.isWeb).count == 1,
+           let index = incoming.firstIndex(where: { $0.kind == .search && $0.state == .completed }) {
+            var seen = Set(incoming[index].results.map(\.url))
+            incoming[index].results += update.sources.filter { seen.insert($0.url).inserted }
+        }
         mergeActivities(incoming, reconcile: update.phase == .summary)
     }
 
@@ -355,7 +374,13 @@ public struct ChatResponseDetails: Codable, Sendable, Equatable {
             if activity.state == .unconfirmed, previous.state != .running { merged.state = previous.state }
             if activity.text.isEmpty { merged.text = previous.text }
             if activity.queries.isEmpty { merged.queries = previous.queries }
-            if activity.results.isEmpty { merged.results = previous.results }
+            if activity.results.isEmpty {
+                merged.results = previous.results
+            } else if merged.kind == .search, !previous.results.isEmpty {
+                // A final summary can contain a shorter list than the streamed result.
+                var seen = Set(previous.results.map(\.url))
+                merged.results = previous.results + activity.results.filter { seen.insert($0.url).inserted }
+            }
             if activity.page?.title == nil { merged.page = previous.page ?? activity.page }
             if activity.errorCode == nil { merged.errorCode = previous.errorCode }
             merged.step = activity.step ?? previous.step

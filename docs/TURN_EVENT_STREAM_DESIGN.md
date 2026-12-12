@@ -57,6 +57,7 @@ public enum TurnEventKind: String, Codable, Sendable {
     case imageAnalysis        // 图片分析
     case contextTrim          // 上下文裁剪通知
     case executionRecord      // TurnExecutionRecord 快照（phase 变化时覆写）
+    case agentCheckpoint      // 普通对话的工具循环恢复记录，每个回复最多一条
 
     // ── 助手侧 — 产出 ──────────────────────────────────
     case agentMessage         // 助手发出的文字
@@ -114,6 +115,10 @@ public enum TurnEventKind: String, Codable, Sendable {
 
 ### executionRecord
 直接复用现有 `TurnExecutionRecord` 结构。
+
+### agentCheckpoint
+
+2026-12-12 双端已实现。每条记录只归属当前回复，重试较早的问题时仍写在下一条用户消息之前。存储层保留版本化 AgentSnapshot，视图层只读取事件类型。中断保留，完成或主动停止时删除。该事件不构成可展示的消息或聊天记录搜索内容。[字段与恢复边界](features/F_11_mobile-agent.md#工具调用中断与恢复)
 
 ### galleryManifest
 直接复用现有 `GalleryManifest` 结构。
@@ -210,15 +215,7 @@ struct TurnView {
 }
 ```
 
-渲染时按 seq 顺序展示助手事件：
-- `agentThinking` → 折叠的思考气泡
-- `webSearch` / `pageFetch` / `imageSearch` → 执行过程时间线
-- `webImage` → 展示图片卡
-- `agentMessage { phase: commentary }` → 进度消息气泡（独立气泡，在正式回复前）
-- `createdMedia` → 生成图片/视频
-- `agentMessage { phase: finalAnswer }` → 正式回复（主气泡）
-
-**流式和重进完全一致**：两种场景都从 `TurnEventEntity` 读，按 seq 排序渲染，不存在两个来源。
+2026-12-12 端内实现按 seq 组织过程事件。预留的 finalAnswer 在过程之后展示，卡片、来源与媒体归属原答复。调用 ID 相同的状态更新原位。连续网页活动在展示时合并成一行，默认收起，点开后显示无边框明细。commentary 保持原位置并分隔搜索段落。合并只影响界面，底层事件仍可逐条读取。[折叠与来源编号验证](features/VALIDATION.md#搜索过程默认收起)内部推理不作为进展发布。实时界面可显示流式草稿，重开后读取已保存事件。[运行验证](features/VALIDATION.md#主动汇报与事件流)
 
 ### Turn 分组策略
 
@@ -251,9 +248,9 @@ func groupIntoTurns(_ events: [TurnEventEntity]) -> [TurnView] {
 
 ## 七、旧数据迁移
 
-**iOS（SwiftData）**：删除 `MessageEntity`，新建 `TurnEventEntity`。旧数据通过 SwiftData 轻量迁移处理：删除旧表，用户旧聊天记录丢失。**这是有意为之**——事件流重构是破坏性变更，不支持旧数据升级。在第一个包含此变更的版本发布说明中注明"历史记录已重置"。
+**iOS** 从事件流版开始只使用 SwiftData 的 `TurnEventEntity` 保存聊天记录。覆盖安装时允许清空旧消息历史，已保存的会话和模型、服务商配置保留。首个包含此变更的版本在发布说明中注明旧消息历史会重置。[旧库与新事件读回用例](../PaperButterflyTests/LegacyStoreMigrationTests.swift)
 
-**Android（Room v8）**：`DROP TABLE messages`，`CREATE TABLE turn_events`，同样不迁移旧数据。
+**Android** Room v7 → v8 在同一事务内将旧消息转成事件行，保留原有 ID、附件和媒体任务。删除旧消息表前核对主消息数、ID、所属会话、类型和时间。必要字段、写入或校验异常均回滚。仅附件或回复详情解析失败时，保留可用内容并用同轮的 `legacyMetadata` 事件保存损坏字段原文。该事件只留在本地，随原轮次删除。[升级验证](features/VALIDATION.md#android-历史升级与图片回溯) 低版本先沿用原迁移链升级至 v7。[转换实现](../android/app/src/main/java/com/xhyyxl/paperbutterfly/data/database/MessageMigration.kt)
 
 ---
 
@@ -267,7 +264,7 @@ func groupIntoTurns(_ events: [TurnEventEntity]) -> [TurnView] {
 
 ### 步骤二：持久化层
 - iOS：新增 `TurnEventEntity` SwiftData model，更新 `PersistenceController`，删除 `MessageEntity`
-- Android：Room v8 迁移，新增 `TurnEventEntity`，新增 `TurnEventDao`，删除 `MessageEntity` 和 `MessageDao`
+- Android：Room v8 迁移，新增 `TurnEventEntity`，新增 `TurnEventDao`，移除旧消息 DAO，保留 MessageEntity 内存投影及旧库转换
 - 两端编译通过
 
 ### 步骤三：写入层
@@ -291,6 +288,6 @@ func groupIntoTurns(_ events: [TurnEventEntity]) -> [TurnView] {
 
 ## 参考
 
-- [Codex protocol/src/items.rs](../../dev/projects/ai/agent/open-source/codex/codex-rs/protocol/src/items.rs) — `AgentMessageItem`、`AgentMessageDelivery`、`MessagePhase`
-- [Codex app-server-protocol/src/protocol/v2/item.rs](../../dev/projects/ai/agent/open-source/codex/codex-rs/app-server-protocol/src/protocol/v2/item.rs) — `ThreadItemPayload` 完整枚举
-- [Codex tools/handlers/send_message_to_user_async.rs](../../dev/projects/ai/agent/open-source/codex/codex-rs/core/src/tools/handlers/send_message_to_user_async.rs) — `emit_turn_item_started` / `emit_turn_item_completed` 立即写入
+- [Codex protocol/src/items.rs](https://github.com/openai/codex/blob/4e8df8d58161997ccf46374e5537efa0ec9a0e7d/codex-rs/protocol/src/items.rs) — `AgentMessageItem`、`AgentMessageDelivery`、`MessagePhase`
+- [Codex app-server-protocol/src/protocol/v2/item.rs](https://github.com/openai/codex/blob/4e8df8d58161997ccf46374e5537efa0ec9a0e7d/codex-rs/app-server-protocol/src/protocol/v2/item.rs) — `ThreadItemPayload` 完整枚举
+- [Codex tools/handlers/send_message_to_user_async.rs](https://github.com/openai/codex/blob/4e8df8d58161997ccf46374e5537efa0ec9a0e7d/codex-rs/core/src/tools/handlers/send_message_to_user_async.rs) — `emit_turn_item_started` / `emit_turn_item_completed` 立即写入

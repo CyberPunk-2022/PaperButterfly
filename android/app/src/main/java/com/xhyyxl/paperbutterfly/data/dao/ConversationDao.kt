@@ -39,6 +39,11 @@ interface ConversationDao {
         WHERE (:characters AND c.characterId IS NOT NULL OR NOT :characters AND c.characterId IS NULL)
             AND (:targetId IS NULL OR COALESCE(c.characterId, c.id) = :targetId)
             AND m.kindRawValue IN ('userMessage', 'agentMessage')
+            AND (:characters = 0 OR m.kindRawValue <> 'agentMessage' OR m.seq <> (
+                SELECT MIN(earliest.seq) FROM turn_events AS earliest
+                WHERE earliest.conversationId = m.conversationId
+                    AND earliest.kindRawValue IN ('userMessage', 'agentMessage')
+            ))
             AND CASE
                 WHEN c.characterId IS NULL AND m.kindRawValue = 'agentMessage'
                     AND (instr(m.payloadJson, :openUIFence) > 0 OR instr(m.payloadJson, :widgetFence) > 0) THEN 1

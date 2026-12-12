@@ -14,9 +14,10 @@ import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
 import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
+import com.xhyyxl.paperbutterfly.domain.AgentLoop
+import com.xhyyxl.paperbutterfly.domain.ModelClient
 import com.xhyyxl.paperbutterfly.domain.ChatRequest
 import com.xhyyxl.paperbutterfly.domain.ChatResponder
 import com.xhyyxl.paperbutterfly.domain.ActivityKind
@@ -48,6 +49,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import com.xhyyxl.paperbutterfly.ui.chat.compactMap
+import com.xhyyxl.paperbutterfly.domain.groupIntoTurns
+import com.xhyyxl.paperbutterfly.domain.TurnMessageStatus
+import com.xhyyxl.paperbutterfly.domain.TurnEventKind
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -63,6 +71,101 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class DirectTurnEntryTest {
+    @Test fun agentLoopResumesFromRoomAfterDisconnect() = verifyRecovery()
+    @Test fun agentLoopSurvivesScreenDisposal() = verifyRecovery(dispose = true)
+    @Test fun explicitStopRemovesCheckpoint() = verifyRecovery(stop = true)
+
+    private fun verifyRecovery(dispose: Boolean = false, stop: Boolean = false) = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = "loop-${UUID.randomUUID()}"
+        val receipts = mutableListOf<List<String>>()
+        val reachedFinalRequest = CompletableDeferred<Unit>()
+        val client = HttpClient(MockEngine { request ->
+            val body = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val messages = JSONObject(body).getJSONArray("messages")
+            receipts.add((0 until messages.length()).mapNotNull {
+                messages.getJSONObject(it).optString("tool_call_id").takeIf(String::isNotEmpty)
+            })
+            if (receipts.size == 3 && (dispose || stop)) {
+                reachedFinalRequest.complete(Unit)
+                awaitCancellation()
+            }
+            val result = when (receipts.size) {
+                1 -> """{"choices":[{"message":{"tool_calls":[{"id":"progress","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"核对预报\"}"}},{"id":"lookup","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"weather\"}"}}]},"finish_reason":"tool_calls"}]}"""
+                2 -> """{"choices":[{"message":{"content":"weather verified","server_tool_calls":[{"index":0,"calls":[{"index":0,"action":{"type":"search","queries":["weather"]},"sources":[{"url":"https://example.org/weather","title":"Forecast"}]}]}]},"finish_reason":"stop"}]}"""
+                3 -> """{"error":{"message":"interrupted"}}"""
+                else -> """{"choices":[{"message":{"content":"已恢复。"},"finish_reason":"stop"}]}"""
+            }
+            respond(result, status = if (receipts.size == 3) HttpStatusCode.ServiceUnavailable else HttpStatusCode.OK,
+                headers = headersOf("Content-Type", "application/json"))
+        })
+        val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com")
+        val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "deepseek-flash")
+        val keys = object : ApiKeyStore(null) {
+            override fun getApiKey(providerId: String) = "fixture-secret"
+        }
+        fun viewModel(db: AppDatabase): ChatViewModel {
+            val messages = db.eventRepository()
+            return ChatViewModel(context, id, ConversationRepository(db), messages,
+                ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()), keys,
+                OpenAICompatibleProvider(client), directExecutor = { state, progress ->
+                    DirectTurnExecutor(context, id, messages, keys, AgentLoop(ModelClient(OpenAICompatibleProvider(client)::sample)),
+                        ImageUnderstandingPipeline(client, messages, keys), state, progress)
+                })
+        }
+        var db = AppDatabase.open(context, "$id.db")
+        try {
+            db.providerProfileDao().insertProvider(provider)
+            db.modelProfileDao().insertModel(model)
+            ConversationRepository(db).insertConversation(ConversationEntity(id, "测试", model.id))
+            withTimeout(20_000) {
+                val first = viewModel(db)
+                first.uiState.first { it.model?.id == model.id }
+                withContext(Dispatchers.Main) {
+                    first.updateDraft("联网查一下杭州天气")
+                    first.send()
+                }
+                if (dispose || stop) reachedFinalRequest.await()
+                if (stop) withContext(Dispatchers.Main) { first.stop() }
+                if (!dispose) first.isSending.first { !it }
+                first.viewModelScope.coroutineContext.job.cancelAndJoin()
+                db.close()
+
+                db = AppDatabase.open(context, "$id.db")
+                val events = db.eventRepository()
+                val rows = events.events(id)
+                val turns = groupIntoTurns(rows.compactMap())
+                if (stop) {
+                    assertEquals(TurnMessageStatus.cancelled, turns.last().status)
+                    assertTrue(rows.none { it.kindRawValue == TurnEventKind.agentCheckpoint.name })
+                    return@withTimeout
+                }
+                assertEquals(TurnMessageStatus.interrupted, turns.last().status)
+                val saved = rows.single { it.kindRawValue == TurnEventKind.agentCheckpoint.name }
+                assertFalse(saved.payloadJson.contains("fixture-secret"))
+                val anchor = rows.single { it.id == turns.last().finalAnswer?.id }
+                val retry = viewModel(db)
+                retry.uiState.first { it.model?.id == model.id }
+                withContext(Dispatchers.Main) { retry.retryInterrupted(anchor, turns) }
+                retry.isSending.first { !it }
+                retry.viewModelScope.coroutineContext.job.cancelAndJoin()
+                val current = events.events(id)
+                val completed = groupIntoTurns(current.compactMap()).last()
+                assertEquals(TurnMessageStatus.completed, completed.status)
+                assertEquals(anchor.id, completed.finalAnswer?.id)
+                assertEquals("已恢复。", events.getMessagesByConversation(id).last().text)
+                assertEquals(1, completed.progressMessages.size)
+                assertFalse(current.any { it.kindRawValue == TurnEventKind.agentCheckpoint.name })
+                val ids = listOf("progress", "lookup")
+                assertEquals(listOf(emptyList(), emptyList(), ids, ids), receipts)
+            }
+        } finally {
+            db.close()
+            context.deleteDatabase("$id.db")
+            client.close()
+        }
+    }
+
     @Test fun characterOpeningPersistsAndSendOmitsOpenUIInBothGlobalStates() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "character-turn-${UUID.randomUUID()}"
@@ -74,7 +177,7 @@ class DirectTurnEntryTest {
         val client = HttpClient(Android)
         val preferences = OpenUIRuntime.preferences(context)
         val repository = ConversationRepository(db)
-        val messages = MessageRepository(db.messageDao())
+        val messages = db.eventRepository()
         val provider = ProviderProfileEntity(name = "test", providerType = "openai_compatible", baseUrl = "https://example.org")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "test", modelIdentifier = "test")
         val newModel = ModelProfileEntity(providerId = provider.id, displayName = "Updated", modelIdentifier = "updated")
@@ -89,7 +192,7 @@ class DirectTurnEntryTest {
         val keys = ApiKeyStore(null)
         val vm = ChatViewModel(context, character.id, repository, messages,
             ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
-            keys, OpenAICompatibleProvider(client, null), directExecutor = { state, progress ->
+            keys, OpenAICompatibleProvider(client), directExecutor = { state, progress ->
                 DirectTurnExecutor(context, character.id, messages, keys, ChatResponder { request ->
                     sent.add(request)
                     returnedCard
@@ -103,7 +206,7 @@ class DirectTurnEntryTest {
             assertEquals(character.id, repository.openCharacterConversation(character.id, model.id, setOf(model.id)))
             val opening = messages.getMessagesByConversation(character.id).single()
             assertEquals(character.greeting, opening.text)
-            messages.updateMessage(opening.copy(text = character.legacyOpeningMessage))
+            messages.updateFixture(opening.copy(text = character.legacyOpeningMessage))
             assertEquals(character.id, repository.openCharacterConversation(character.id, newModel.id, setOf(model.id, newModel.id)))
             assertTrue(repository.getRegularConversationsFlow().first().isEmpty())
             assertEquals(character.greeting, messages.getMessagesByConversation(character.id).single().text)
@@ -151,7 +254,8 @@ class DirectTurnEntryTest {
                 assertEquals(newModel.id, request.model?.id)
                 assertTrue(request.history.first().text.contains(edited.scene))
                 assertTrue(request.history.first().text.contains(edited.setting))
-                assertTrue(request.history.first().text.contains(character.greeting))
+                assertTrue(request.history.first().text.contains(edited.greeting))
+                assertFalse(request.history.first().text.contains(character.greeting))
                 assertTrue(request.history.first().text.contains("AI 行为准则\n不代替访客说话。\n保持简短。"))
                 assertTrue(request.history.first().text.contains("等访客决定后再开启档案室。"))
                 assertFalse(request.history.first().text.contains(character.scene))
@@ -173,16 +277,16 @@ class DirectTurnEntryTest {
             assertEquals("不代替访客说话。\n保持简短。", saved.behaviorGuidelines)
             assertEquals("等访客决定后再开启档案室。", saved.storyOutline)
             assertEquals("新馆长", reopened.conversationDao().getConversationById(character.id)?.title)
-            val history = reopened.messageDao().getMessagesByConversation(character.id)
+            val history = reopened.eventRepository().getMessagesByConversation(character.id)
             assertEquals(7, history.size)
-            assertEquals(character.greeting, history.first().text)
+            assertEquals(saved.greeting, history.first().text)
         } finally {
             reopened.close()
             base.deleteDatabase(databaseName)
         }
     }
 
-    @Test fun failedReferenceSearchIsTheOnlyRecordedStageForToolAndFallbackCreation() = runBlocking {
+    @Test fun referenceSearchRunsOnlyWhenTheModelUsesTheCreationTool() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "creation-timeline-${UUID.randomUUID()}"
         val context = object : ContextWrapper(base) {
@@ -192,7 +296,7 @@ class DirectTurnEntryTest {
         val client = HttpClient(Android)
         val provider = ProviderProfileEntity(name = "test", providerType = "openai_compatible", baseUrl = "https://example.org")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "test", modelIdentifier = "test")
-        val messages = MessageRepository(db.messageDao())
+        val messages = db.eventRepository()
         val conversations = ConversationRepository(db)
         val prefs = MediaPreferences(context)
         val settings = MediaModelSettings("https://images.example.org", "fixture")
@@ -226,7 +330,7 @@ class DirectTurnEntryTest {
         }
         val vm = ChatViewModel(context, name, conversations, messages,
             ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
-            keyStore, OpenAICompatibleProvider(client, null), directExecutor = { state, progress ->
+            keyStore, OpenAICompatibleProvider(client), directExecutor = { state, progress ->
                 DirectTurnExecutor(context, name, messages, keyStore, responder, ImageUnderstandingPipeline(client, messages, keyStore),
                     state, progress, searchImages = { _, _ ->
                         val live = checkNotNull(progress.response.value).details.activities
@@ -248,15 +352,21 @@ class DirectTurnEntryTest {
                         vm.send()
                     }
                     vm.isSending.first { !it }
-                    assertEquals(List(2) { listOf(ActivityKind.IMAGE_SEARCH to ActivityState.RUNNING) }, liveSearches)
                     val saved = messages.getMessagesByConversation(name).last()
-                    assertEquals(if (tool) MessageEntity.STATUS_COMPLETED else MessageEntity.STATUS_FAILED, saved.status)
+                    assertEquals(MessageEntity.STATUS_COMPLETED, saved.status)
+                    if (!tool) {
+                        assertTrue(liveSearches.isEmpty())
+                        assertEquals("准备创作。", saved.text)
+                        assertTrue(saved.responseDetailsJson.asChatResponseDetails()?.activities.isNullOrEmpty())
+                        continue
+                    }
+                    assertEquals(List(2) { listOf(ActivityKind.IMAGE_SEARCH to ActivityState.RUNNING) }, liveSearches)
                     val details = checkNotNull(saved.responseDetailsJson.asChatResponseDetails())
                     val activity = details.activities.single()
                     assertEquals(ActivityKind.IMAGE_SEARCH, activity.kind)
                     assertEquals(ActivityState.FAILED, activity.state)
                     assertEquals("参考图搜索没有返回图片。", activity.errorCode)
-                    assertEquals(activity.errorCode, if (tool) saved.text else saved.errorMessage)
+                    assertEquals(activity.errorCode, saved.text)
                 }
                 stopToolLoop = true
                 liveSearches.clear()
@@ -303,7 +413,7 @@ class DirectTurnEntryTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val id = "vision-search-${UUID.randomUUID()}"
         val database = AppDatabase.open(context, "$id.db")
-        val messages = MessageRepository(database.messageDao())
+        val messages = database.eventRepository()
         val conversations = ConversationRepository(database)
         val provider = ProviderProfileEntity(name = "Vision", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com")
         val model = ModelProfileEntity(
@@ -364,9 +474,9 @@ class DirectTurnEntryTest {
         val client = HttpClient(engine)
         val vm = ChatViewModel(context, id, conversations, messages,
             ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
-            keyStore, OpenAICompatibleProvider(client, null), directExecutor = { state, progress ->
+            keyStore, OpenAICompatibleProvider(client), directExecutor = { state, progress ->
                 DirectTurnExecutor(
-                    context, id, messages, keyStore, OpenAICompatibleProvider(client, messages),
+                    context, id, messages, keyStore, AgentLoop(ModelClient(OpenAICompatibleProvider(client)::sample)),
                     ImageUnderstandingPipeline(client, messages, keyStore, ImageAnalysisTool(client, File::readBytes)),
                     state, progress,
                     searchImages = { _, _ -> responses.indices.map { ChatWebImage(url = "https://images.example.test/$it") } },
@@ -401,7 +511,7 @@ class DirectTurnEntryTest {
                     assertEquals("Scenario $index", scenario.selected, details.webImages.map { it.url.substringAfterLast('/').toInt() })
                     assertEquals(scenario.captions, details.webImages.map { it.caption })
                     assertEquals(if (scenario.inspect) scenario.vision.size else 0, visionPrompts.count { it.contains(inspectionQuestion) })
-                    assertEquals(if (scenario.inspect) 1 else 0, mainPrompts.size)
+                    assertEquals(1, mainPrompts.size)
                     if (scenario.inspect) {
                         assertTrue(mainPrompts.single().contains(caption))
                         assertTrue(details.imageComparison)
@@ -426,12 +536,12 @@ class DirectTurnEntryTest {
         val calls = mutableListOf<String>()
         val provider = ProviderProfileEntity(name = "test", providerType = "openai_compatible", baseUrl = "https://example.org")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "test", modelIdentifier = "test")
-        val messages = MessageRepository(db.messageDao())
+        val messages = db.eventRepository()
         val conversations = ConversationRepository(db)
         val keyStore = ApiKeyStore(null)
         val responder = ChatResponder {
             val assistant = messages.getMessagesByConversation(conversationId).last()
-            assertEquals(MessageEntity.STATUS_STREAMING, assistant.status)
+            assertEquals(MessageEntity.STATUS_PENDING, assistant.status)
             assertEquals("direct", assistant.executionMode)
             calls.add(checkNotNull(assistant.clientRequestId))
             enteredModel.complete(Unit)
@@ -445,7 +555,7 @@ class DirectTurnEntryTest {
             val vm = ChatViewModel(
                 context, conversationId, conversations, messages,
                 ModelRepository(db.modelProfileDao()), ProviderRepository(db.providerProfileDao()),
-                keyStore, OpenAICompatibleProvider(client, null),
+                keyStore, OpenAICompatibleProvider(client),
                 directExecutor = { state, progress ->
                     DirectTurnExecutor(context, conversationId, messages, keyStore, responder,
                         ImageUnderstandingPipeline(client, messages, keyStore), state, progress)

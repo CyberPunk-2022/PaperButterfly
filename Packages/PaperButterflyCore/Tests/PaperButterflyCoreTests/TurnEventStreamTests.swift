@@ -35,6 +35,117 @@ final class TurnEventStreamTests: XCTestCase {
         XCTAssertTrue(p.text.contains("李安"))
     }
 
+    func testReservedAnswerDoesNotReorderReportsAndToolUpdates() throws {
+        let user = makeUser("查证")
+        let answer = makeAgent("", phase: .finalAnswer, status: .pending)
+        let first = makeAgent("核对报价", phase: .commentary, status: .completed)
+        var search = ChatActivity.search(id: "a", query: "price")
+        let start = makeTurnEvent(kind: .webSearch, payload: .webSearch(search))
+        let second = makeAgent("口径不同", phase: .commentary, status: .completed)
+        search.state = .completed
+        let end = makeTurnEvent(kind: .webSearch, payload: .webSearch(search))
+        let read = makeTurnEvent(kind: .pageFetch, payload: .pageFetch(.init(id: "b", kind: .readPage, state: .running)))
+        let turn = try XCTUnwrap(groupIntoTurns([user, answer, first, start, second, end, read]).first)
+        XCTAssertEqual(turn.processEvents.map(\.id), [first.id, start.id, second.id, read.id])
+        XCTAssertEqual(turn.processEvents[1].visibleActivity?.state, .completed)
+        XCTAssertEqual(turn.finalAnswer?.id, answer.id)
+    }
+
+    func testSearchRowsKeepAnchorAndSplitAtReports() throws {
+        let user = makeUser("查证")
+        var search = ChatActivity.search(id: "first", query: "book fair")
+        let first = makeTurnEvent(kind: .webSearch, payload: .webSearch(search))
+        let pending = TurnView(userEvent: user, agentEvents: [first]).processRows(details: nil)
+        guard case .search(let running) = pending.first else { return XCTFail("missing search") }
+        XCTAssertTrue(running.isRunning)
+        XCTAssertTrue(running.pages.isEmpty)
+        search.state = .completed
+        search.results = [try XCTUnwrap(ChatWebSource(url: "https://example.org/one#date", title: "one"))]
+        let end = makeTurnEvent(kind: .webSearch, payload: .webSearch(search))
+        let read = ChatActivity(id: "read", kind: .fetchPage, state: .completed,
+                                page: ChatWebSource(url: "https://example.org/one", title: "Official"))
+        let page = makeTurnEvent(kind: .pageFetch, payload: .pageFetch(read))
+        let report = makeAgent("核对地址", phase: .commentary, status: .completed)
+        let failed = ChatActivity(id: "failed", kind: .fetchPage, state: .failed,
+                                  page: ChatWebSource(url: "https://example.org/two", title: "two"))
+        let turn = TurnView(userEvent: user, agentEvents: [first, end, page, report,
+            makeTurnEvent(kind: .pageFetch, payload: .pageFetch(failed))])
+        let rows = turn.processRows(details: .rebuild(from: turn.agentEvents))
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.first?.id, pending.first?.id)
+        guard case .search(let group) = rows.first, case .commentary = rows[1],
+              case .search(let last) = rows.last else { return XCTFail("report order") }
+        XCTAssertEqual(group.pages.compactMap(\.title), ["Official"])
+        XCTAssertEqual(group.queries, ["book fair"])
+        XCTAssertFalse(group.isRunning)
+        XCTAssertTrue(last.pages.isEmpty)
+    }
+
+    func testSearchSnapshotDoesNotEraseEarlierActivity() throws {
+        let link = try XCTUnwrap(ChatWebSource(url: "https://example.org/b", title: "B"))
+        var snapshot = ChatResponseDetails()
+        snapshot.record(.init(phase: .summary, queries: ["query"], sources: [link], activities: []))
+        let read = ChatActivity(id: "a", kind: .readPage, state: .completed,
+                                page: ChatWebSource(url: "https://example.org/a", title: "A"))
+        var answer = AgentMessagePayload(text: "ok")
+        answer.references = snapshot.referenceSnapshot
+        let turn = TurnView(userEvent: makeUser("查证"), agentEvents: [
+            makeTurnEvent(kind: .pageFetch, payload: .pageFetch(read)),
+            makeTurnEvent(kind: .agentMessage, payload: .agentMessage(answer))])
+        let details = ChatResponseDetails.rebuild(from: turn.agentEvents)
+        guard case .search(let group) = turn.processRows(details: details).first else { return XCTFail("missing search") }
+        XCTAssertEqual(group.pages.compactMap(\.title), ["A", "B"])
+        XCTAssertEqual(group.queries, ["query"])
+    }
+
+    func testSearchSnapshotAndShorterUpdatesStayWithOriginalGroup() throws {
+        let urls = (1...3).compactMap { ChatWebSource(url: "https://example.org/\($0)", title: nil) }
+        var details = ChatResponseDetails()
+        var first = ChatActivity(id: "a", kind: .search, state: .completed, results: Array(urls.prefix(2)))
+        details.recordResearchActivity(first)
+        first.results = [urls[0]]
+        details.record(.init(phase: .summary, queries: [], sources: [urls[0], urls[2]], activities: [first]))
+        let saved = try XCTUnwrap(details.visibleActivities.first)
+        let events = [
+            makeTurnEvent(kind: .webSearch, payload: .webSearch(saved)),
+            makeAgent("核对利率", phase: .commentary, status: .completed),
+            makeTurnEvent(kind: .webSearch, payload: .webSearch(.search(id: "b", query: "rates")))
+        ]
+        let rows = TurnView(userEvent: makeUser("查证"), agentEvents: events).processRows(details: .rebuild(from: events))
+        guard case .search(let group) = rows.first, case .search(let next) = rows.last else { return XCTFail("missing groups") }
+        XCTAssertEqual(Set(group.pages.map(\.url)), Set(urls.map(\.url)))
+        XCTAssertTrue(next.pages.isEmpty)
+    }
+
+    func testSearchSnapshotKeepsConfirmedPagesDuringNextRead() throws {
+        let hit = try XCTUnwrap(ChatWebSource(url: "https://example.org/a", title: "A"))
+        let pending = try XCTUnwrap(ChatWebSource(url: "https://example.org/b", title: "B"))
+        let search = ChatActivity(id: "a", kind: .search, state: .completed, queries: ["gold"])
+        var details = ChatResponseDetails()
+        details.recordResearchActivity(search)
+        details.record(.init(phase: .summary, queries: ["gold"], sources: [hit], activities: []))
+        let turn = TurnView(userEvent: makeUser("查证"))
+        for state: ChatActivity.State in [.running, .stopped, .failed, .unconfirmed, .completed] {
+            let read = ChatActivity(id: "b", kind: .readPage, state: state, page: pending)
+            details.record(.init(phase: .summary, queries: [], sources: [pending], activities: [read]))
+            guard case .search(let group) = turn.processRows(details: details).first else { return XCTFail("missing search") }
+            XCTAssertEqual(group.pages, state == .completed ? [hit, pending] : [hit], "\(state)")
+        }
+    }
+
+    func testImageSearchDoesNotBecomeAnotherWebSummary() throws {
+        let hit = try XCTUnwrap(ChatWebSource(url: "https://example.org/image", title: "图"))
+        let image = ChatActivity(id: "image", kind: .imageSearch, state: .completed, queries: ["图"], results: [hit])
+        var details = ChatResponseDetails()
+        details.record(.init(phase: .summary, queries: ["图"], sources: [hit], activities: [image]))
+        let turn = TurnView(userEvent: makeUser("图片"))
+        let rows = turn.processRows(details: details)
+        XCTAssertEqual(rows.count, 1)
+        guard case .search(let group) = rows.first else { return XCTFail("missing image search") }
+        XCTAssertTrue(group.isImageSearch)
+        XCTAssertFalse(group.includesSourceIndex)
+    }
+
     func testProgressMessagesAppearsBeforeFinalAnswer() {
         let events = [
             makeUser("搜几张剧照再生图"),

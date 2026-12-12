@@ -9,6 +9,49 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         super.tearDown()
     }
 
+    func testToolSamplingDoesNotSendLowestReasoningParameters() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let payload = try Self.requestJSON(request)
+            XCTAssertNotNil(payload["tools"])
+            for field in ["thinking", "reasoning_effort", "output_config", "enable_thinking"] {
+                XCTAssertNil(payload[field])
+            }
+            return try Self.response(to: request)
+        }
+        let events = try await streamEvents(baseURL: "https://api.openai.com/v1", modelIdentifier: "gpt-5-mini",
+            webResearch: WebResearchOptions(question: "Test", bochaAPIKey: "fixture"), reasoningPreference: .lowestSupported)
+        XCTAssertEqual(text(from: events), "ok")
+    }
+
+    func testOneSampleReturnsToolCallAndUsageWithoutDispatching() async throws {
+        let requests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            requests.withLock { $0 += 1 }
+            return try Self.response(to: request, body: #"""
+            data: {"choices":[{"delta":{"content":"draft","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"web_search","arguments":"{\"query\":"}}]}}]}
+
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"price\"}"}}]},"finish_reason":"tool_calls"}]}
+
+            data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":20}}
+
+            data: [DONE]
+
+            """#)
+        }
+        let config = ProviderConfiguration(name: "Test", providerType: .openAICompatible,
+                                           baseURL: URL(string: "https://example.test")!)
+        let client = OpenAICompatibleProvider(configuration: config, credentialProvider: StubCredentialProvider(),
+                                              session: makeSession())
+        let model = ModelConfiguration(providerConfigurationID: config.id, displayName: "Test", modelIdentifier: "test")
+        let input = ChatRequest(model: model, messages: [ChatMessage(role: .user, content: [.text("price")])])
+        let result = try await client.sample(ModelStep(request: input, tools: [.function("web_search", "search", [:])])) { _ in }
+        XCTAssertEqual(requests.withLock { $0 }, 1)
+        XCTAssertEqual(result.calls, [AgentToolCall(id: "a", name: "web_search", arguments: #"{"query":"price"}"#)])
+        XCTAssertEqual(result.text, "draft")
+        XCTAssertEqual(result.finishReason, "tool_calls")
+        XCTAssertEqual(result.usage, TokenUsage(inputTokens: 100, outputTokens: 20))
+    }
+
     func testLanguageSelectionChangesTheSystemTextOnTheWire() async throws {
         for language in AppLanguage.allCases {
             MockURLProtocol.requestHandler = { request in
@@ -826,7 +869,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             let payload = try Self.requestJSON(request)
             XCTAssertEqual(payload["stream"] as? Bool, true)
             let tools = try XCTUnwrap(payload["tools"] as? [[String: Any]])
-            XCTAssertEqual(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }, ["web_fetch", "find_in_page"])
+            XCTAssertEqual(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }, ["web_fetch", "find_in_page", "report_progress"])
             let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
             if turn > 1 {
                 let last = try XCTUnwrap(messages.last)
@@ -864,6 +907,93 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         }
         XCTAssertEqual(details.visibleActivities.map(\.state), [.completed, .completed])
         XCTAssertEqual(details.visibleActivities.map(\.kind), [.findInPage, .findInPage])
+    }
+
+    private static let twoNativeSearches = #"{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"first\"}"}},{"id":"b","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"second\"}"}}]},"finish_reason":"tool_calls"}]}"#
+
+    func testNativeRejectionWithoutBochaEndsBatchButTemporaryFailureIsRetryable() async throws {
+        for status in [400, 503] {
+            let count = Mutex(0)
+            MockURLProtocol.requestHandler = { request in
+                let payload = try Self.requestJSON(request)
+                let index = count.withLock { $0 += 1; return $0 }
+                switch index {
+                case 1:
+                    return try Self.response(to: request, contentType: "application/json", body: Self.twoNativeSearches)
+                case 2:
+                    XCTAssertEqual((payload["tools"] as? [[String: String]])?.first?["type"], "deepseek_web_search")
+                    return try Self.response(to: request, status: status, contentType: "application/json",
+                        body: #"{"error":{"message":"deepseek_web_search is not available"}}"#)
+                default:
+                    XCTAssertNil(payload["tools"])
+                    return try Self.response(to: request)
+                }
+            }
+            do {
+                let events = try await streamEvents(baseURL: "https://api.deepseek.com", modelIdentifier: "deepseek-flash",
+                                                    webSearchEnabled: true, coordinateNativeSearch: true)
+                XCTAssertEqual(status, 400)
+                XCTAssertEqual(text(from: events), "ok")
+            } catch ProviderError.server(503, _) {
+                XCTAssertEqual(status, 503)
+            }
+            XCTAssertEqual(count.withLock { $0 }, status == 400 ? 3 : 2)
+        }
+    }
+
+    func testNativeRejectionSwitchesPendingBatchAndResumesWithBocha() async throws {
+        let requests = Mutex<[String]>([])
+        MockURLProtocol.requestHandler = { request in
+            let payload = try Self.requestJSON(request)
+            if request.url?.host == "api.bocha.cn" {
+                let query = try XCTUnwrap(payload["query"] as? String)
+                requests.withLock { $0.append(query) }
+                return try Self.response(to: request, contentType: "application/json",
+                    body: #"{"code":200,"data":{"webPages":{"value":[{"url":"https://example.org/news","name":"news","snippet":"facts"}]}}}"#)
+            }
+            let tools = try XCTUnwrap(payload["tools"] as? [[String: Any]])
+            if tools.first?["type"] as? String == "deepseek_web_search" {
+                requests.withLock { $0.append("native") }
+                return try Self.response(to: request, status: 400, contentType: "application/json",
+                    body: #"{"error":{"message":"deepseek_web_search is not available for this account"}}"#)
+            }
+            let names = tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }
+            if names.contains("use_native_web_search") {
+                requests.withLock { $0.append("start") }
+                return try Self.response(to: request, contentType: "application/json", body: Self.twoNativeSearches)
+            }
+            XCTAssertTrue(names.contains("web_search"))
+            let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+            XCTAssertEqual(messages.compactMap { $0["tool_call_id"] as? String }, ["a", "b"])
+            requests.withLock { $0.append("done") }
+            return try Self.response(to: request)
+        }
+        let config = ProviderConfiguration(name: "Test", providerType: .openAICompatible,
+                                           baseURL: URL(string: "https://api.deepseek.com")!)
+        let model = ModelConfiguration(providerConfigurationID: config.id, displayName: "Test", modelIdentifier: "deepseek-flash")
+        let provider = OpenAICompatibleProvider(configuration: config, credentialProvider: StubCredentialProvider(), session: makeSession())
+        let loop = AgentLoop(client: provider, searchSession: makeSession())
+        let saved = Mutex<String?>(nil)
+        enum Pause: Error { case restart }
+        for restart in [false, true] {
+            var request = ChatRequest(model: model, messages: [ChatMessage(role: .user, content: [.text("news")])],
+                webSearchEnabled: true, coordinateNativeSearch: true,
+                webResearch: WebResearchOptions(question: "news", bochaAPIKey: "fixture", searchFirst: true))
+            request.agentCheckpoint = try AgentCheckpoint(answerID: model.id, model: model, provider: config,
+                saved: saved.withLock { $0 }, mediaCount: 0) { snapshot in
+                let encoded = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+                saved.withLock { $0 = encoded }
+                if !restart && snapshot.state.nativeDisabled { throw Pause.restart }
+            }
+            do {
+                let reply = try await loop.run(request) { _ in }
+                XCTAssertTrue(restart)
+                XCTAssertEqual(reply.text, "ok")
+            } catch Pause.restart { XCTAssertFalse(restart) }
+        }
+        let snapshot = try JSONDecoder().decode(AgentSnapshot.self, from: Data(XCTUnwrap(saved.withLock { $0 }).utf8))
+        XCTAssertEqual(snapshot.state.remaining, 1)
+        XCTAssertEqual(requests.withLock { $0 }, ["start", "native", "first", "second", "done"])
     }
 
     func testExplicitSearchPassesBochaEvidenceToModelsThatRejectTools() async throws {
@@ -1178,14 +1308,14 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         XCTAssertEqual(details.sources.first?.title, "新条款")
     }
 
-    func testCreationToolRunsForAnAcceptedProposalAndReturnsAnObservation() async throws {
+    func testCreationToolRespectsExecutionPermissionAndReturnsAnObservation() async throws {
         let proposal = "要我把刚才描述的港口画一张图吗？"
         for question in ["好，就按这个来", "好的，先讲背景"] {
             let shouldCreate = question == "好，就按这个来"
             let requests = Mutex(0)
             let executions = Mutex(0)
             let creation = ChatCreationTools(imageConfigured: true, videoConfigured: false,
-                                            allowExecution: true /* 意图路由改为模型驱动后始终开放 */) { tool, prompt in
+                                            allowExecution: shouldCreate) { tool, prompt in
                 executions.withLock { $0 += 1 }
                 XCTAssertEqual(tool, .generateImage)
                 XCTAssertEqual(prompt, "Foggy harbor")
@@ -1195,7 +1325,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
                 let count = requests.withLock { $0 += 1; return $0 }
                 let json = try Self.requestJSON(request)
                 let tools = try XCTUnwrap(json["tools"] as? [[String: Any]])
-                XCTAssertEqual(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }, ["generate_image"])
+                XCTAssertEqual(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String }, ["generate_image", "report_progress"])
                 if count == 1 {
                     return try Self.response(to: request, body: #"""
                     data: {"choices":[{"message":{"tool_calls":[{"id":"create-1","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"Foggy harbor\"}"}}]}}]}
@@ -1259,8 +1389,151 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         let events = try await streamEvents(creationTools: creation)
         XCTAssertEqual(events.filter { $0 == .toolLoopStopped }.count, 1)
         XCTAssertTrue(events.contains(.completed(usage: nil)))
-        XCTAssertEqual(prompts.withLock { $0 }, ["第一版"] + Array(repeating: "修订版", count: 4))
+        XCTAssertEqual(prompts.withLock { $0 }, ["第一版", "修订版"])
         XCTAssertEqual(requests.withLock { $0 }, 7)
+    }
+
+    func testProgressOnlyLoopStopsWithoutRepeatingOrSpendingActions() async throws {
+        let requests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            let count = requests.withLock { $0 += 1; return $0 }
+            let body = try Self.requestJSON(request)
+            if count >= 4 {
+                XCTAssertNil(body["tools"])
+                return try Self.response(to: request)
+            }
+            return try Self.response(to: request, contentType: "application/json", body: #"""
+            {"choices":[{"message":{"tool_calls":[{"id":"p","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"Check\"}"}}]}}]}
+            """#)
+        }
+        let events = try await streamEvents(baseURL: "https://api.deepseek.com", modelIdentifier: "deepseek-flash",
+                                            webSearchEnabled: true, coordinateNativeSearch: true)
+        XCTAssertEqual(events.filter { $0 == .progressReport("Check") }.count, 1)
+        XCTAssertEqual(events.filter { $0 == .toolLoopStopped }.count, 1)
+        XCTAssertEqual(requests.withLock { $0 }, 4)
+    }
+
+    func testBrokenDeepSeekCallsAreNeverDisplayedOrReplayedInFinalRequest() async throws {
+        let requests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            let count = requests.withLock { $0 += 1; return $0 }
+            switch count {
+            case 1:
+                return try Self.response(to: request, contentType: "application/json", body: #"""
+                {"choices":[{"message":{"reasoning_content":"private","tool_calls":[{"id":"p","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"Checking\"}"}},{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"price\"}"}}]}}]}
+                """#)
+            case 2:
+                return try Self.response(to: request, contentType: "application/json", body: #"""
+                {"choices":[{"message":{"content":"verified result","annotations":[{"type":"url_citation","url":"https://example.org/verified"}]}}]}
+                """#)
+            case 3:
+                return try Self.response(to: request, body: #"""
+                data: {"choices":[{"delta":{"content":"<"}}]}
+                data: {"choices":[{"delta":{"content":"｜｜DSML｜｜calls>"}}]}
+                """#)
+            default:
+                let body = try Self.requestJSON(request)
+                XCTAssertNil(body["tools"])
+                let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
+                XCTAssertTrue(messages.allSatisfy { $0["tool_calls"] == nil && $0["role"] as? String != "tool" })
+                let data = try JSONSerialization.data(withJSONObject: messages)
+                let sent = String(decoding: data, as: UTF8.self)
+                XCTAssertTrue(sent.contains("verified result"))
+                for value in ["Checking", "private", "DSML"] { XCTAssertFalse(sent.contains(value)) }
+                return try Self.response(to: request)
+            }
+        }
+        let events = try await streamEvents(baseURL: "https://api.deepseek.com", modelIdentifier: "deepseek-flash",
+                                            webSearchEnabled: true, coordinateNativeSearch: true)
+        XCTAssertEqual(requests.withLock { $0 }, 4)
+        XCTAssertTrue(events.contains(.discardDraft))
+        XCTAssertFalse(events.contains { if case .textDelta(let text) = $0 { return text.contains("DSML") || text == "<" }; return false })
+    }
+
+    func testNestedSearchKeepsEarlierPagesWhenStepNumbersRestart() async throws {
+        let requests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            let index = requests.withLock { $0 += 1; return $0 }
+            switch index {
+            case 1:
+                return try Self.response(to: request, contentType: "application/json", body: #"""
+                {"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"gold\"}"}},{"id":"b","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"rates\"}"}}]}}]}
+                """#)
+            case 2, 3:
+                let query = index == 2 ? "gold" : "rates"
+                let urls = (index == 2 ? 1...35 : 35...85).map { #"{"url":"https://example.org/\#($0)"}"# }.joined(separator: ",")
+                var body = #"""
+                data: {"choices":[{"delta":{},"server_tool_event":{"type":"call_started","step":0,"call":{"index":0,"action":{"type":"search","queries":["\#(query)"]}}}}]}
+                data: {"choices":[{"delta":{},"server_tool_event":{"type":"call_completed","step":0,"call":{"index":0,"sources":[\#(urls)]}}}]}
+                """#
+                if index == 2 {
+                    for page in 1...7 {
+                        body += "\n" + #"data: {"choices":[{"delta":{},"server_tool_event":{"type":"call_completed","step":1,"call":{"index":\#(page),"action":{"type":"open_page"},"page":{"url":"https://example.org/\#(page)"}}}}]}"#
+                    }
+                }
+                body += "\n" + #"data: {"choices":[{"delta":{"server_tool_calls":[{"index":0,"calls":[{"index":0,"action":{"type":"search","queries":["\#(query)"]},"sources":[\#(urls)]}]}]}}]}"# + "\n"
+                return try Self.response(to: request, body: body)
+            default:
+                let payload = try Self.requestJSON(request)
+                let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+                XCTAssertEqual(messages.compactMap { $0["tool_call_id"] as? String }, ["a", "b"])
+                return try Self.response(to: request)
+            }
+        }
+        let events = try await streamEvents(baseURL: "https://api.deepseek.com", modelIdentifier: "deepseek-flash",
+                                            webSearchEnabled: true, coordinateNativeSearch: true)
+        var details = ChatResponseDetails()
+        let user = TurnEvent(conversationId: UUID(), seq: 1, kind: .userMessage, payload: .userMessage(.init(text: "gold")))
+        var counts: [Int] = []
+        for case .webSearch(let update) in events {
+            details.record(update, includeReasoning: false)
+            guard case .search(let group) = TurnView(userEvent: user).processRows(details: details).first else {
+                return XCTFail("missing search")
+            }
+            if counts.last != group.pages.count { counts.append(group.pages.count) }
+        }
+        XCTAssertEqual(counts, [0, 35, 85])
+        XCTAssertEqual(details.visibleActivities.filter { $0.kind == .search }.map(\.queries), [["gold"], ["rates"]])
+        XCTAssertEqual(details.visibleActivities.count, 9)
+    }
+
+    func testMainChatCanReportBeforeNativeLookupWithoutCreationTools() async throws {
+        for language in AppLanguage.allCases {
+            let requests = Mutex(0)
+            MockURLProtocol.requestHandler = { request in
+                let count = requests.withLock { $0 += 1; return $0 }
+                let payload = try Self.requestJSON(request)
+                let tools = try XCTUnwrap(payload["tools"] as? [[String: Any]])
+                let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+                if count == 2 {
+                    XCTAssertEqual(tools.map { $0["type"] as? String }, ["deepseek_web_search"])
+                    return try Self.response(to: request, contentType: "application/json", body: #"""
+                    {"choices":[{"message":{"content":"verified","annotations":[{"type":"url_citation","url":"https://example.org/data"}]}}]}
+                    """#)
+                }
+                let functions = tools.compactMap { $0["function"] as? [String: Any] }
+                XCTAssertEqual(functions.compactMap { $0["name"] as? String }, ["use_native_web_search", "report_progress"])
+                let system = try XCTUnwrap(messages.first?["content"] as? String)
+                XCTAssertTrue(system.contains(language == .english ? "For multi-step research" : "需要多步查证"))
+                let description = try XCTUnwrap(functions.last?["description"] as? String)
+                XCTAssertTrue(description.contains(language == .english ? "Report a plan" : "向用户汇报计划"))
+                if count == 1 {
+                    return try Self.response(to: request, body: #"""
+                    data: {"choices":[{"delta":{"content":"draft"}}]}
+                    data: {"choices":[{"message":{"tool_calls":[{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"price\"}"}},{"id":"r","type":"function","function":{"name":"report_progress","arguments":"{\"message\":\"Checking\"}"}},{"id":"s2","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"price\"}"}}]}}]}
+                    """#)
+                }
+                XCTAssertEqual(messages.compactMap { $0["tool_call_id"] as? String }, ["s","r","s2"])
+                return try Self.response(to: request)
+            }
+            let events = try await AppLocalization.$turnLanguage.withValue(language) {
+                try await streamEvents(baseURL: "https://api.deepseek.com", modelIdentifier: "deepseek-flash",
+                                       webSearchEnabled: true, coordinateNativeSearch: true)
+            }
+            XCTAssertEqual(requests.withLock { $0 }, 3)
+            XCTAssertTrue(events.contains(.discardDraft))
+            XCTAssertEqual(events.filter { $0 == .progressReport("Checking") }.count, 1)
+        }
     }
 
     func testNativeSearchReturnsEvidenceBeforeExecutingCreation() async throws {
@@ -1274,7 +1547,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             switch count {
             case 1:
                 XCTAssertEqual(tools.compactMap { ($0["function"] as? [String: Any])?["name"] as? String },
-                               ["generate_image", "use_native_web_search"])
+                               ["generate_image", "use_native_web_search", "report_progress"])
                 return try Self.response(to: request, body: #"""
                 data: {"choices":[{"message":{"tool_calls":[{"id":"s","type":"function","function":{"name":"use_native_web_search","arguments":"{\"query\":\"Official colors\"}"}},{"id":"premature","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"unknown palette\"}"}}]}}]}
                 """#)
@@ -1321,6 +1594,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         providerType: ProviderType = .openAICompatible,
         requiredMessageIDs: Set<UUID> = [],
         webSearchEnabled: Bool = false,
+        coordinateNativeSearch: Bool = false,
         turnContext: ChatTurnContext? = nil,
         webResearch: WebResearchOptions? = nil,
         creationTools: ChatCreationTools? = nil,
@@ -1335,8 +1609,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
                 baseURL: try XCTUnwrap(URL(string: baseURL))
             ),
             credentialProvider: StubCredentialProvider(),
-            session: makeSession(),
-            searchSession: makeSession()
+            session: makeSession()
         )
         let request = ChatRequest(
             model: ModelConfiguration(
@@ -1348,6 +1621,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             messages: messages,
             requiredMessageIDs: requiredMessageIDs,
             webSearchEnabled: webSearchEnabled,
+            coordinateNativeSearch: coordinateNativeSearch,
             turnContext: turnContext,
             webResearch: webResearch,
             creationTools: creationTools,
@@ -1355,7 +1629,8 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         )
 
         var events: [ChatStreamEvent] = []
-        for try await event in provider.stream(request: request) {
+        let agent = AgentLoop(client: provider, searchSession: makeSession())
+        for try await event in agent.stream(request: request) {
             events.append(event)
         }
         return events

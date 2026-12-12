@@ -147,6 +147,9 @@ import com.xhyyxl.paperbutterfly.domain.TurnView
 import com.xhyyxl.paperbutterfly.domain.TurnEventPayload
 import com.xhyyxl.paperbutterfly.domain.TurnMessageStatus
 import com.xhyyxl.paperbutterfly.domain.AgentMessagePayload
+import com.xhyyxl.paperbutterfly.domain.TurnProcessRow
+import com.xhyyxl.paperbutterfly.domain.SearchProcess
+import com.xhyyxl.paperbutterfly.domain.processRows
 import com.xhyyxl.paperbutterfly.domain.rebuildChatResponseDetails
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.domain.ActivityKind
@@ -258,7 +261,7 @@ fun ChatScreen(
     val currentAssistant: AgentMessageInfo? = lastFinalAnswer?.let { fa ->
         val p = lastAgentPayload ?: return@let null
         if (fa.id.toString() == lastSentAssistantId && fa.id.toString() != replyOnEntry &&
-            (p.status == TurnMessageStatus.streaming || p.status == TurnMessageStatus.completed))
+            (p.status == TurnMessageStatus.pending || p.status == TurnMessageStatus.streaming || p.status == TurnMessageStatus.completed))
             AgentMessageInfo(id = fa.id.toString(), text = p.text, status = p.status,
                              details = rebuildChatResponseDetails(lastTurn?.agentEvents.orEmpty()))
         else null
@@ -360,7 +363,7 @@ fun ChatScreen(
         if (index >= 0) {
             beforeSearchPosition(target)
             snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > index }
-            if (listState.layoutInfo.visibleItemsInfo.none { it.key == target }) {
+            if (listState.layoutInfo.visibleItemsInfo.none { it.key == turns[index].userEvent.id }) {
                 listState.scrollToItem(index)
             }
         } else {
@@ -384,13 +387,13 @@ fun ChatScreen(
     }
     LaunchedEffect(currentAssistant?.id, pendingCard) {
         if (pendingSearchTarget == null && pendingCard != null && currentAssistant != null && followsLatest &&
-            !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.none { it.key == currentAssistant.id }) {
+            !listState.isScrollInProgress && listState.layoutInfo.visibleItemsInfo.none { it.key == turns.lastOrNull()?.userEvent?.id }) {
             listState.scrollToItem(turns.lastIndex)
         }
     }
     LaunchedEffect(lastFinalAnswer?.id, turns.size, uiState.isConfigurationMissing, pendingCard, pendingSearchTarget) {
-        if (pendingSearchTarget == null && lastFinalAnswer != null && !uiState.isConfigurationMissing && pendingCard == null) {
-            snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == turns.lastIndex }?.size }
+        if (pendingSearchTarget == null && lastTurn != null && !uiState.isConfigurationMissing && pendingCard == null) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == turns.lastOrNull()?.userEvent?.id }?.size }
                 .collect {
                     if (followsLatest && !listState.isScrollInProgress) listState.scrollToItem(turns.size)
                 }
@@ -398,7 +401,8 @@ fun ChatScreen(
     }
 
     // ─── 视频自动轮询 ───
-    LaunchedEffect(conversationId) {
+    LaunchedEffect(conversationId, loadedTurns != null) {
+        if (loadedTurns == null) return@LaunchedEffect
         viewModel.classifyInterruptedTurns(turns)
         viewModel.resumePendingVideoTasks(turns)
     }
@@ -574,6 +578,7 @@ fun ChatScreen(
                                 revealedSources = revealedSources,
                                 animateSourcePreview = animateSourcePreview,
                                 followsLatest = followsLatest,
+                                onSearchExpand = { followsLatest = false },
                                 dragged = dragged,
                                 presentedCards = presentedCards,
                                 onCardPresented = { card ->
@@ -588,12 +593,12 @@ fun ChatScreen(
                                         presentedCards = presentedCards + card
                                     }
                                 },
-                                canRewind = !composerBusy,
+                                canRewind = !composerBusy && (!turnView.isOpening || turns.size > 1),
                                 onCardSend = if (composerBusy || !allowsCardMarkup) null else viewModel::sendCardMessage,
                                 onRewind = { viewModel.rewindToTurn(turnView, turns) },
                                 onRewrite = { agentEventId -> replyToRewrite = agentEventId },
-                                onResumeVideo = { entity -> viewModel.resumeVideo(entity, turns) },
-                                onRetryInterrupted = { entity -> viewModel.retryInterrupted(entity, turns) }
+                                onResumeVideo = { entity -> viewModel.resumeVideoById(entity, turns) },
+                                onRetryInterrupted = { entity -> viewModel.retryById(entity, turns) }
                             )
                         }
                         if (turns.isNotEmpty()) {
@@ -825,6 +830,7 @@ private fun TurnBubbleGroup(
     revealedSources: Int,
     animateSourcePreview: Boolean,
     followsLatest: Boolean,
+    onSearchExpand: () -> Unit,
     dragged: Boolean,
     presentedCards: Set<Pair<Int, String>>,
     onCardPresented: (Pair<Int, String>) -> Unit,
@@ -832,16 +838,15 @@ private fun TurnBubbleGroup(
     onCardSend: ((String) -> Unit)?,
     onRewind: () -> Unit,
     onRewrite: (String) -> Unit,
-    onResumeVideo: (com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) -> Unit,
-    onRetryInterrupted: (com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) -> Unit
+    onResumeVideo: (String) -> Unit,
+    onRetryInterrupted: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val application = context.applicationContext as com.xhyyxl.paperbutterfly.PaperButterflyApplication
 
     // ── 用户气泡（开场白占位符 seq=-1 时不渲染）──────────────────────
     val userPayload = (turnView.userEvent.payload as? TurnEventPayload.UserMessage)?.payload
-    if (userPayload != null && turnView.userEvent.seq >= 0L) {
-        val userMsg = turnView.userEvent.toMessageEntity()
+    if (userPayload != null && !turnView.isOpening) {
+        val userMsg = turnView.userMessage()
         if (userMsg != null) {
             MessageBubble(
                 message = userMsg,
@@ -866,30 +871,23 @@ private fun TurnBubbleGroup(
         }
     }
 
-    // ── 进度消息（report_progress commentary）────────────────────────
-    for (event in turnView.progressMessages) {
-        val p = (event.payload as? TurnEventPayload.AgentMessage)?.payload ?: continue
-        val progressMsg = event.toMessageEntity() ?: continue
-        MessageBubble(
-            message = progressMsg,
-            character = character,
-            allowsCardMarkup = false,
-            liveDetails = null,
-            liveStatus = null,
-            preparedBlocks = null,
-            batchLiveProse = false,
-            pendingCard = null,
-            isRevealingText = false,
-            visibleSourceCount = null,
-            followPendingCard = false,
-            onCardPresented = {},
-            canRewind = false,
-            onCardSend = null,
-            onRewind = {},
-            onRewrite = {},
-            onResumeVideo = {},
-            onRetryInterrupted = {}
-        )
+    val details = liveDetails ?: remember(turnView.agentEvents) {
+        rebuildChatResponseDetails(turnView.agentEvents).takeIf { it.hasSavedDetails }
+    }
+    val rows = remember(turnView.agentEvents, details) { turnView.processRows(details) }
+    for (row in rows) key(row.key) {
+        when (row) {
+            is TurnProcessRow.Commentary -> {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(row.text, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            is TurnProcessRow.Search -> Column(Modifier.padding(horizontal = 4.dp)) {
+                SearchProcessDisclosure(row.group, row.group.isRunning || (row == rows.last() && liveStatus != null), onSearchExpand)
+            }
+            is TurnProcessRow.Activity -> Column(Modifier.padding(4.dp)) { MessageActivityRow(row.activity) }
+        }
     }
 
     // ── 助手正式回复 ──────────────────────────────────────────────────
@@ -897,20 +895,14 @@ private fun TurnBubbleGroup(
     if (finalAnswer != null) {
         val agentMsg = finalAnswer.toMessageEntity() ?: return
         val isCurrentTurn = finalAnswer.id.toString() == currentAssistantId
-
-        // 注入 liveDetails 到 responseDetailsJson
-        val enrichedMsg = if (isCurrentTurn && liveDetails != null) {
-            val detailsJson = kotlinx.serialization.json.Json.encodeToString(
-                ChatResponseDetails.serializer(), liveDetails)
-            agentMsg.copy(responseDetailsJson = detailsJson)
-        } else agentMsg
-
         MessageBubble(
-            message = enrichedMsg,
+            message = agentMsg,
+            isOpening = turnView.isOpening,
             character = character,
             allowsCardMarkup = allowsCardMarkup,
-            liveDetails = if (isCurrentTurn) liveDetails else null,
-            liveStatus = if (isCurrentTurn) liveStatus else null,
+            liveDetails = details,
+            liveStatus = liveStatus,
+            processRows = rows,
             preparedBlocks = if (isCurrentTurn) activeDisplayBlocks else null,
             batchLiveProse = isCurrentTurn && !presentationSkipped &&
                 allowsCardMarkup && com.xhyyxl.paperbutterfly.openui.OpenUIRuntime.enabled(context) &&
@@ -924,22 +916,8 @@ private fun TurnBubbleGroup(
             onCardSend = if (canRewind && allowsCardMarkup) onCardSend else null,
             onRewind = onRewind,
             onRewrite = { onRewrite(finalAnswer.id.toString()) },
-            onResumeVideo = {
-                val events = application.database.turnEventDao()
-                val entity = kotlinx.coroutines.runBlocking {
-                    events.events(turnView.userEvent.conversationId.toString())
-                        .firstOrNull { it.id == finalAnswer.id.toString() }
-                }
-                entity?.let { onResumeVideo(it) }
-            },
-            onRetryInterrupted = {
-                val events = application.database.turnEventDao()
-                val entity = kotlinx.coroutines.runBlocking {
-                    events.events(turnView.userEvent.conversationId.toString())
-                        .firstOrNull { it.id == finalAnswer.id.toString() }
-                }
-                entity?.let { onRetryInterrupted(it) }
-            }
+            onResumeVideo = { onResumeVideo(finalAnswer.id) },
+            onRetryInterrupted = { onRetryInterrupted(finalAnswer.id) }
         )
     }
 }
@@ -1002,6 +980,8 @@ private fun MessageBubble(
     onRewind: () -> Unit,
     onRewrite: () -> Unit,
     onResumeVideo: () -> Unit,
+    isOpening: Boolean = false,
+    processRows: List<TurnProcessRow> = emptyList(),
     onRetryInterrupted: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1011,6 +991,9 @@ private fun MessageBubble(
     val attachments = remember(message.imageAttachmentsJson) { message.imageAttachments }
     val storedDetails = remember(message.responseDetailsJson) { message.responseDetailsJson.asChatResponseDetails() }
     val details = liveDetails ?: storedDetails
+    val hasSearchStatus = processRows.lastOrNull() is TurnProcessRow.Search ||
+        processRows.any { it is TurnProcessRow.Search && it.group.isRunning }
+    val includesSourceIndex = processRows.any { it is TurnProcessRow.Search && it.group.includesSourceIndex }
     val showSources = isAssistant && pendingCard == null && !isRevealingText && liveStatus == null
     val citedSources = remember(showSources, details, message.text, message.status) {
         if (showSources && message.status == MessageEntity.STATUS_COMPLETED) details?.citedSources(message.text).orEmpty()
@@ -1020,6 +1003,9 @@ private fun MessageBubble(
         !isRevealingText && preparedBlocks?.none { it is MarkdownBlock.OpenUI } == true
     var displayedLead by remember(message.id) { mutableStateOf("") }
     val latestLead by rememberUpdatedState(message.text)
+    LaunchedEffect(message.text.isEmpty()) {
+        if (message.text.isEmpty()) displayedLead = ""
+    }
     LaunchedEffect(pacesLead, message.status) {
         while (pacesLead) {
             delay(REPLY_TEXT_INTERVAL_MS)
@@ -1027,7 +1013,7 @@ private fun MessageBubble(
         }
         if (message.status == MessageEntity.STATUS_PENDING) displayedLead = ""
     }
-    val canRewrite = character != null && canRewind && message.canRewriteCharacterReply
+    val canRewrite = character != null && !isOpening && canRewind && message.canRewriteCharacterReply
     var showReplyActions by remember { mutableStateOf(false) }
     var selectingText by remember { mutableStateOf(false) }
     var confirmingRewind by remember { mutableStateOf(false) }
@@ -1066,10 +1052,10 @@ private fun MessageBubble(
             } else if (isConversationReply) Modifier.fillMaxWidth() else Modifier,
             shape = RoundedCornerShape(16.dp),
             color = if (character?.background != null) {
-                (if (isUser) colors.secondaryContainer else colors.surfaceContainerHigh).copy(alpha = 0.94f)
+                if (isUser) colors.primaryContainer else colors.surfaceContainer
             } else if (isUser) colors.primary.copy(alpha = 0.16f)
             else if (isConversationReply) Color.Transparent else colors.outline.copy(alpha = 0.12f),
-            contentColor = colors.onSurface
+            contentColor = if (isUser && character?.background != null) colors.onPrimaryContainer else colors.onSurface
         ) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1082,11 +1068,15 @@ private fun MessageBubble(
                 if (details != null) {
                     // 长任务进度卡：有 ≥2 步骤时显示
                     val record = details.executionRecord
-                    if (record != null && record.steps.size >= 2) {
+                    if (processRows.isEmpty() && record != null && record.steps.size >= 2) {
                         TurnProgressCard(record = record, liveStatus = liveStatus)
                     }
-                    MessageActivityTimeline(details, liveStatus,
-                        showLivePreview = message.text.isEmpty() && liveStatus != null)
+                    if (processRows.isEmpty()) {
+                        MessageActivityTimeline(details, liveStatus,
+                            showLivePreview = message.text.isEmpty() && liveStatus != null)
+                    } else if (liveStatus != null && message.text.isEmpty() && !hasSearchStatus) {
+                        MessageActivityTimeline(ChatResponseDetails(), liveStatus, showLivePreview = false)
+                    }
                     details.media.forEach { result ->
                         key(result.id) { CreatedMediaCard(result, message.conversationId, message.id) }
                     }
@@ -1128,13 +1118,13 @@ private fun MessageBubble(
                             appText("创作未完成")
                         } else appText("请求未完成"), fontWeight = FontWeight.SemiBold)
                     }
-                    details == null &&
+                    details == null && !hasSearchStatus &&
                         (message.status == MessageEntity.STATUS_PENDING || message.status == MessageEntity.STATUS_STREAMING) -> {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     }
                 }
 
-                if (showSources && details != null && (details.usedWebSearch || citedSources.isNotEmpty())) {
+                if (showSources && details != null && (citedSources.isNotEmpty() || (details.usedWebSearch && !includesSourceIndex))) {
                     MessageWebSources(details, message.status == MessageEntity.STATUS_COMPLETED, citedSources, visibleSourceCount)
                 }
 
@@ -1153,7 +1143,7 @@ private fun MessageBubble(
                     MessageEntity.STATUS_CANCELLED -> {
                         Text(appText("已停止"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
-                    MessageEntity.STATUS_INTERRUPTED -> {
+                    MessageEntity.STATUS_INTERRUPTED -> if (details?.videoTask == null) {
                         // 中断恢复按钮
                         TextButton(
                             onClick = onRetryInterrupted,
@@ -1167,10 +1157,12 @@ private fun MessageBubble(
                     }
                 }
 
-                if (!isUser && pendingCard == null && !isRevealingText) {
+                if (!isUser && pendingCard == null && !isRevealingText && (message.text.isNotBlank() || canRewind)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         copyTextFor(message, allowsCardMarkup)?.let { CopyButton(text = it) }
-                        RewindButton(message = message, enabled = canRewind, onConfirm = onRewind)
+                        if (!isOpening || canRewind) {
+                            RewindButton(message, enabled = canRewind, isOpening = isOpening, onConfirm = onRewind)
+                        }
                     }
                 }
                 DropdownMenu(expanded = (isUser || canRewrite) && showReplyActions, onDismissRequest = { showReplyActions = false }) {
@@ -1269,6 +1261,38 @@ private fun CharacterReplyDialog(initialText: String, onDismiss: () -> Unit, onS
 }
 
 @Composable
+private fun SearchProcessDisclosure(group: SearchProcess, active: Boolean, onExpand: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    ActivityDisclosure(
+        title = group.title, icon = Icons.Default.Search, emphasis = colors.onSurfaceVariant,
+        isActive = active, compact = true, onExpand = onExpand
+    ) {
+        Column(Modifier.padding(start = 22.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (query in group.queries) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    ActivityText(query)
+                }
+            }
+            for (activity in group.activities) {
+                if ((activity.kind == ActivityKind.FIND_IN_PAGE || activity.kind == ActivityKind.IMAGE_SEARCH) && activity.text.isNotEmpty()) {
+                    ActivityText(appText(activity.text))
+                }
+                if (activity.errorCode != null) {
+                    Text(appText(activity.errorCode), style = MaterialTheme.typography.bodySmall, color = colors.error)
+                } else if (activity.state != ActivityState.COMPLETED && activity.state != ActivityState.RUNNING) {
+                    ActivityText(appText(activity.displayState))
+                }
+                if (activity.state != ActivityState.COMPLETED) activity.page?.let { WebSourceLink(it) }
+            }
+            group.pages.forEachIndexed { index, source ->
+                WebSourceLink(source, number = if (group.includesSourceIndex) index + 1 else null)
+            }
+        }
+    }
+}
+
+@Composable
 private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: String?, showLivePreview: Boolean) {
     val colors = MaterialTheme.colorScheme
     val activities = details.visibleActivities
@@ -1282,11 +1306,11 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
             revealedIds = revealedIds + activity.id
         }
     }
-    if (activities.isNotEmpty() || details.usedWebSearch) {
+    if (activities.isNotEmpty()) {
         val timelineColor = colors.onSurfaceVariant.copy(alpha = 0.22f)
         ActivityDisclosure(
             title = appText("执行过程"),
-            subtitle = liveStatus?.let { appText(it) } ?: details.activitySummary ?: appText("搜索汇总").takeIf { details.usedWebSearch },
+            subtitle = liveStatus?.let { appText(it) } ?: details.activitySummary,
             icon = Icons.AutoMirrored.Filled.List,
             emphasis = colors.onSurfaceVariant,
             isActive = liveStatus != null,
@@ -1310,10 +1334,6 @@ private fun MessageActivityTimeline(details: ChatResponseDetails, liveStatus: St
                             }
                         } else MessageActivityRow(activity)
                     }
-                }
-                if (activities.isEmpty() && details.usedWebSearch) {
-                    Text(appText("搜索汇总"), style = MaterialTheme.typography.labelMedium)
-                    for (query in details.queries) ActivityText(query)
                 }
             }
         }
@@ -1394,6 +1414,8 @@ private fun ActivityDisclosure(
     emphasis: Color = MaterialTheme.colorScheme.onSurface,
     isActive: Boolean = false,
     openByDefault: Boolean = false,
+    compact: Boolean = false,
+    onExpand: () -> Unit = {},
     content: @Composable () -> Unit
 ) {
     var expansionOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
@@ -1403,7 +1425,10 @@ private fun ActivityDisclosure(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
-                .clickable(role = Role.Button) { expansionOverride = !expanded }
+                .clickable(role = Role.Button) {
+                    if (!expanded) onExpand()
+                    expansionOverride = !expanded
+                }
                 .semantics { stateDescription = if (expanded) appText("已展开") else appText("已收起") }
                 .padding(vertical = 2.dp)
                 .heightIn(min = 44.dp)
@@ -1414,7 +1439,7 @@ private fun ActivityDisclosure(
                 Icon(icon, contentDescription = null, tint = emphasis, modifier = Modifier.size(16.dp))
             }
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = !compact),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(title, style = MaterialTheme.typography.bodySmall, color = emphasis)
@@ -1794,7 +1819,7 @@ private fun ChatPopupMenu(
 }
 
 @Composable
-private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: () -> Unit) {
+private fun RewindButton(message: MessageEntity, enabled: Boolean, isOpening: Boolean, onConfirm: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var isConfirmationOpen by remember { mutableStateOf(false) }
     Box {
@@ -1810,16 +1835,24 @@ private fun RewindButton(message: MessageEntity, enabled: Boolean, onConfirm: ()
                 modifier = Modifier.size(14.dp)
             )
         }
-        RewindConfirmation(message, isConfirmationOpen && enabled, { isConfirmationOpen = false }, onConfirm)
+        RewindConfirmation(message, isConfirmationOpen && enabled, { isConfirmationOpen = false }, onConfirm, isOpening)
     }
 }
 
 @Composable
-private fun RewindConfirmation(message: MessageEntity, expanded: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+private fun RewindConfirmation(
+    message: MessageEntity,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    isOpening: Boolean = false
+) {
     val colors = MaterialTheme.colorScheme
     ChatPopupMenu(expanded, onDismiss, Modifier.width(240.dp)) {
             Text(
-                text = getRewindDescription(message),
+                text = if (isOpening) {
+                    appText("将保留开场白，删除之后的所有消息，并将第一条用户消息的文字和图片放回输入框。")
+                } else getRewindDescription(message),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.padding(horizontal = 26.dp, vertical = 12.dp)
             )

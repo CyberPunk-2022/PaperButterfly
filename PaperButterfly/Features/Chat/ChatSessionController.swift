@@ -11,7 +11,25 @@ final class ChatSessionController: ObservableObject {
     @Published private(set) var isSending = false
     @Published var statusText: String?
     @Published var presentedError: String?
-    @Published var liveResponseDetails: ChatResponseDetails?
+    @Published var liveResponseDetails: ChatResponseDetails? {
+        didSet {
+            guard let answer = liveAgentEventRef, let details = liveResponseDetails else { return }
+            let previous = oldValue?.visibleActivities ?? []
+            let activities = details.visibleActivities
+            guard previous != activities || oldValue?.executionRecord != details.executionRecord else { return }
+            do {
+                for activity in activities where !previous.contains(activity) {
+                    try eventStore.write(activityKind(for: activity.kind), payload: activity, for: answer) {
+                        $0.decode(ChatActivity.self)?.id == activity.id
+                    }
+                }
+                if let record = details.executionRecord, record != oldValue?.executionRecord {
+                    try eventStore.write(.executionRecord, payload: record, for: answer) { _ in true }
+                }
+                persistChanges()
+            } catch { presentedError = error.localizedDescription }
+        }
+    }
     @Published private(set) var liveGenerativeReply: GenerativeReply?
     /// 当前流式助手事件的 conversationID（供 UI 识别 live turn）
     private(set) var liveAgentConversationID: UUID?
@@ -64,7 +82,7 @@ final class ChatSessionController: ObservableObject {
         let pendingAttachments = cardMessage == nil ? imageAttachments : []
         let normalizedDraft = (cardMessage ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!normalizedDraft.isEmpty || !pendingAttachments.isEmpty), !isSending else { return }
-        guard reserveCharacterTurn() else { return }
+        guard reserveTurn() else { return }
 
         let selectedModel = model
         let selectedProvider = provider
@@ -135,7 +153,7 @@ final class ChatSessionController: ObservableObject {
             failBeforeStarting(error: CocoaError(.fileReadUnknown))
             return
         }
-        let attachmentEvents = (try? eventStore.events(.userAttachment, in: conversation.id))?.compactMap { $0.toTurnEvent() } ?? []
+        let attachmentEvents = (try? eventStore.events(.userAttachment, in: conversation.id))?.filter { $0.seq > userEvent.seq }.compactMap { $0.toTurnEvent() } ?? []
 
         let turn = PersistedChatTurn(
             user: userTurnEvent,
@@ -165,22 +183,19 @@ final class ChatSessionController: ObservableObject {
         guard !isSending else { return }
         guard case .agentMessage(let p) = agentEventRef.toTurnEvent()?.payload,
               p.status == .interrupted else { return }
-        guard reserveCharacterTurn() else { return }
         guard let selectedModel = availableModels.first(where: { $0.id == conversation.modelProfileID }),
-              let selectedProvider = availableProviders.first(where: { $0.id == selectedModel.providerID }) else { return }
-
-        // 找到归属的 TurnView
-        guard let turnView = turns.last(where: { $0.agentEvents.contains { $0.id == agentEventRef.id } }) else { return }
-        let userTurnEvent = turnView.userEvent
-
-        // 重置 executionRecord phase
-        if let record = turnView.executionRecord {
-            let reset = TurnExecutionRecord(phase: .contextAssembly, steps: record.steps, interrupted: false, ledger: record.ledger)
-            try? eventStore.replaceLatest(.executionRecord, payload: reset, in: conversation.id)
+              let selectedProvider = availableProviders.first(where: { $0.id == selectedModel.providerID }),
+              let index = turns.firstIndex(where: { $0.finalAnswer?.id == agentEventRef.id }) else { return }
+        let turnView = turns[index]
+        if turnView.videoTask != nil {
+            resumeVideo(agentEventRef: agentEventRef, in: turns)
+            return
         }
+        guard reserveTurn() else { return }
+
         // 重置助手事件状态
         let newPayload = AgentMessagePayload(
-            text: p.text, phase: .finalAnswer, status: .streaming, modelIdentifier: p.modelIdentifier
+            text: "", phase: .finalAnswer, status: .streaming, modelIdentifier: p.modelIdentifier
         )
         if let data = try? JSONEncoder().encode(newPayload),
            let json = String(data: data, encoding: .utf8) {
@@ -193,7 +208,7 @@ final class ChatSessionController: ObservableObject {
             user: turnView.userEvent,
             attachments: attachmentEvents,
             agentEventRef: agentEventRef,
-            history: Array(turns.dropLast()),
+            history: Array(turns.prefix(index)),
             model: selectedModel,
             provider: selectedProvider,
             shouldGenerateInitialTitle: false,
@@ -205,7 +220,7 @@ final class ChatSessionController: ObservableObject {
         liveAgentEventRef = agentEventRef
         liveAgentConversationID = conversation.id
         liveResponseDetails = ChatResponseDetails.rebuild(from: turnView.agentEvents)
-        liveText = p.text
+        liveText = ""
         observe(container.turnExecutor.start(turn, in: self), agentEventRef: agentEventRef)
     }
 
@@ -226,11 +241,11 @@ final class ChatSessionController: ObservableObject {
     // MARK: - 视频自动轮询
 
     func resumePendingVideoTasks(in turns: [TurnView]) {
-        guard !isSending else { return }
-        guard let turnView = turns.first(where: { $0.videoTask != nil }),
+        guard !isSending, !container.activeChatTurns.contains(conversation.id) else { return }
+        guard let turnView = turns.first(where: { $0.videoTask != nil && [.pending, .streaming, .interrupted].contains($0.status) }),
               let status = (turnView.finalAnswer?.payload).flatMap({ if case .agentMessage(let p) = $0 { return p.status } else { return nil } }),
-              (status == .streaming || status == .interrupted) else { return }
-        guard let agentEventRef = turnView.agentEvents.last(where: { $0.kind == .agentMessage })
+              (status == .pending || status == .streaming || status == .interrupted) else { return }
+        guard let agentEventRef = turnView.finalAnswer
                 .flatMap({ entity -> TurnEventEntity? in
                     guard let events = try? eventStore.events(for: conversation.id),
                           let match = events.first(where: { $0.id == entity.id }) else { return nil }
@@ -241,9 +256,9 @@ final class ChatSessionController: ObservableObject {
 
     func resumeVideo(agentEventRef: TurnEventEntity, in turns: [TurnView]) {
         guard !isSending else { return }
-        guard let turnView = turns.first(where: { view in view.agentEvents.contains { $0.id == agentEventRef.id } }),
+        guard let turnView = turns.first(where: { $0.finalAnswer?.id == agentEventRef.id }),
               let task = turnView.videoTask else { return }
-        guard reserveCharacterTurn() else { return }
+        guard reserveTurn() else { return }
         isSending = true
         let handle = DirectTurnExecutor.localTask { [self] in
             liveAgentEventRef = agentEventRef
@@ -261,34 +276,44 @@ final class ChatSessionController: ObservableObject {
     }
 
     func classifyInterruptedTurns(in turns: [TurnView]) {
-        guard !isSending else { return }
-        for turn in turns {
-            guard let status = (turn.finalAnswer?.payload).flatMap({ if case .agentMessage(let p) = $0 { return p.status } else { return nil } }),
-                  status == .streaming else { continue }
-            let newStatus: TurnMessageStatus = turn.executionRecord?.phase == .finished ? .completed : .interrupted
-            if let agentEvent = turn.agentEvents.last(where: { $0.kind == .agentMessage }),
-               let events = try? eventStore.events(for: conversation.id),
-               let entity = events.first(where: { $0.id == agentEvent.id }),
-               case .agentMessage(var p) = entity.toTurnEvent()?.payload {
-                p = AgentMessagePayload(text: p.text, phase: p.phase, status: newStatus,
-                                        errorMessage: p.errorMessage, modelIdentifier: p.modelIdentifier)
-                if let data = try? JSONEncoder().encode(p), let json = String(data: data, encoding: .utf8) {
-                    entity.payloadJSON = json
+        guard !isSending, !container.activeChatTurns.contains(conversation.id) else { return }
+        let unfinished = turns.filter { $0.status == .pending || $0.status == .streaming }
+        guard !unfinished.isEmpty else { return }
+        do {
+            let rows = try eventStore.events(for: conversation.id)
+            let byID = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+            for turn in unfinished {
+                guard let id = turn.finalAnswer?.id, let entity = byID[id],
+                      let payload = entity.decode(AgentMessagePayload.self),
+                      payload.isFinalAnswer, payload.status == turn.status else { continue }
+                let complete = turn.executionRecord?.phase == .finished &&
+                    !payload.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                updateAgentEventStatus(entity, status: complete ? .completed : .interrupted)
+                for item in turn.processEvents {
+                    guard var activity = item.visibleActivity, activity.state == .running,
+                          let row = byID[item.id] else { continue }
+                    activity.state = complete ? .completed : .stopped
+                    row.payloadJSON = String(decoding: try JSONEncoder().encode(activity), as: UTF8.self)
                 }
             }
-        }
+        } catch { presentedError = error.localizedDescription }
         persistChanges()
     }
 
     // MARK: - observe
 
     private func observe(_ handle: TurnHandle, agentEventRef: TurnEventEntity) {
+        container.activeChatTurns.insert(conversation.id)
         activeTurn = handle
         Task {
             do {
                 try await handle.completion.value
-                updateAgentEventStatus(agentEventRef,
-                                       status: handle.completion.isCancelled ? .cancelled : .completed)
+                if handle.completion.isCancelled {
+                    updateAgentEventStatus(agentEventRef, status: .cancelled)
+                } else if let payload = agentEventRef.decode(AgentMessagePayload.self),
+                          payload.status == .pending || payload.status == .streaming {
+                    updateAgentEventStatus(agentEventRef, status: .completed)
+                }
             } catch {
                 let isCancelled = error is CancellationError || handle.completion.isCancelled
                 let status: TurnMessageStatus = isCancelled ? .cancelled : .interrupted
@@ -307,7 +332,8 @@ final class ChatSessionController: ObservableObject {
             statusText = nil
             isSending = false
             activeTurn = nil
-            releaseCharacterTurn()
+            container.activeChatTurns.remove(conversation.id)
+            releaseTurn()
         }
     }
 
@@ -321,14 +347,14 @@ final class ChatSessionController: ObservableObject {
 
     /// 在 stream 循环里处理每个事件，把活动/图片/媒体写入事件流
     func handle(event: ChatStreamEvent, agentEventRef: TurnEventEntity) {
+        guard !Task.isCancelled, liveAgentEventRef?.id == agentEventRef.id,
+              activeTurn?.completion.isCancelled != true else { return }
         switch event {
         case let .status(status):
             statusText = status
 
         case let .contextTrimmed(omitted):
             liveResponseDetails?.recordContextTrim(omittedMessages: omitted)
-            let activity = liveResponseDetails?.activityTimeline.last { $0.kind == .contextTrim }
-            if let activity { try? eventStore.append(.contextTrim, payload: activity, to: conversation.id) }
 
         case .toolLoopStopped:
             break
@@ -344,8 +370,7 @@ final class ChatSessionController: ObservableObject {
 
         case let .researchActivity(activity):
             liveResponseDetails?.recordResearchActivity(activity)
-            try? eventStore.append(activityKind(for: activity.kind), payload: activity, to: conversation.id)
-            statusText = activity.state == .running ? "正在\(activity.title)…" : "正在整理资料…"
+            statusText = activity.state == .running ? AppLocalization.text("正在\(activity.title)…", AppLocalization.text(activity.title) + "…") : "正在整理资料…"
 
         case .discardDraft:
             newCardIDs.removeAll()
@@ -358,10 +383,7 @@ final class ChatSessionController: ObservableObject {
         case let .webSearch(update):
             liveResponseDetails?.record(update, includeReasoning: false)
             if update.phase != .summary {
-                for activity in update.activities {
-                    try? eventStore.append(.webSearch, payload: activity, to: conversation.id)
-                }
-                statusText = liveResponseDetails?.runningWebActivity.map { "正在\($0.title)…" } ?? "正在整理资料…"
+                statusText = liveResponseDetails?.runningWebActivity.map { AppLocalization.text("正在\($0.title)…", AppLocalization.text($0.title) + "…") } ?? "正在整理资料…"
             }
 
         case let .textDelta(delta):
@@ -380,15 +402,24 @@ final class ChatSessionController: ObservableObject {
 
         case let .completed(_, stoppedNormally):
             commitGenerativeReply(to: agentEventRef, recoverFence: stoppedNormally)
+            clearAgentCheckpoint(for: agentEventRef)
             updateAgentEventText(agentEventRef, text: liveText, status: .completed)
             statusText = nil
             persistChanges()
 
-        case let .progressReport(text):
-            // 立即写入 agentMessage commentary 事件（时序与流式一致）
-            let payload = AgentMessagePayload(text: text, phase: .commentary, status: .completed)
-            try? eventStore.append(.agentMessage, payload: payload, to: conversation.id)
-            persistChanges()
+        case let .progressReport(value):
+            let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !isCharacterConversation, !text.isEmpty, text.unicodeScalars.count <= 200 else { return }
+            do {
+                let rows = try eventStore.rows(for: agentEventRef)
+                guard !rows.contains(where: {
+                    guard case .agentMessage(let p) = $0.decodedPayload() else { return false }
+                    return p.isProgressMessage && p.text == text
+                }) else { return }
+                let payload = AgentMessagePayload(text: text, phase: .commentary, status: .completed)
+                try eventStore.write(.agentMessage, payload: payload, for: agentEventRef)
+                persistChanges()
+            } catch { presentedError = error.localizedDescription }
         }
     }
 
@@ -400,8 +431,27 @@ final class ChatSessionController: ObservableObject {
         case .imageSearch: return .imageSearch
         case .image: return .imageAnalysis
         case .contextTrim: return .contextTrim
-        case .createImage, .createVideo: return .createdMedia
+        case .createImage, .createVideo: return .imageAnalysis
         }
+    }
+
+    func agentCheckpoint(for answer: TurnEventEntity, model: PaperButterflyCore.ModelConfiguration,
+                         provider: ProviderConfiguration) throws -> AgentCheckpoint {
+        let saved = try eventStore.rows(for: answer).first { $0.kind == .agentCheckpoint }
+        return try AgentCheckpoint(answerID: answer.id, model: model, provider: provider,
+                                   saved: saved?.payloadJSON, mediaCount: liveResponseDetails?.media.count ?? 0) {
+            [weak self, weak answer] snapshot in
+            guard let self, let answer, self.liveAgentEventRef?.id == answer.id,
+                  answer.modelContext != nil, !Task.isCancelled else { throw CancellationError() }
+            try self.eventStore.write(.agentCheckpoint, payload: snapshot, for: answer) { _ in true }
+            try self.modelContext.save()
+        }
+    }
+
+    private func clearAgentCheckpoint(for answer: TurnEventEntity) {
+        do {
+            try eventStore.rows(for: answer).filter { $0.kind == .agentCheckpoint }.forEach(modelContext.delete)
+        } catch { presentedError = error.localizedDescription }
     }
 
     // MARK: - 助手事件状态更新
@@ -419,9 +469,13 @@ final class ChatSessionController: ObservableObject {
     func updateAgentEventStatus(_ entity: TurnEventEntity, status: TurnMessageStatus,
                                         errorMessage: String? = nil) {
         guard var payload: AgentMessagePayload = entity.decode(AgentMessagePayload.self) else { return }
+        // Background expiration cancels the worker after persisting an interruption.
+        if status == .cancelled && payload.status == .interrupted { return }
+        if status == .completed || status == .cancelled || status == .failed {
+            clearAgentCheckpoint(for: entity)
+        }
         payload.status = status
         payload.errorMessage = errorMessage
-        payload.text = liveText
         guard let data = try? JSONEncoder().encode(payload),
               let json = String(data: data, encoding: .utf8) else { return }
         entity.payloadJSON = json
@@ -444,11 +498,17 @@ final class ChatSessionController: ObservableObject {
             }
         } else { outcome = .completed }
         details.finishActivities(as: outcome)
+        if let references = details.referenceSnapshot, var answer = agentEventRef.decode(AgentMessagePayload.self) {
+            answer.references = references
+            do {
+                agentEventRef.payloadJSON = String(decoding: try JSONEncoder().encode(answer), as: UTF8.self)
+            } catch { presentedError = error.localizedDescription }
+        }
 
         // galleryManifest
         if outcome == .completed, let turnEvents = try? eventStore.events(for: conversation.id) {
             let agentEvents = turnEvents.compactMap { $0.toTurnEvent() }
-            let turnView = groupIntoTurns(agentEvents).last
+            let turnView = groupIntoTurns(agentEvents).first { $0.finalAnswer?.id == agentEventRef.id }
             let attachments = turnView?.attachments.compactMap { event -> ChatImageReference? in
                 guard case .userAttachment(let p) = event.payload else { return nil }
                 return .attachment(p.id)
@@ -462,18 +522,18 @@ final class ChatSessionController: ObservableObject {
                 previous: details.galleryManifest
             )
             if let manifest {
-                try? eventStore.replaceLatest(.galleryManifest, payload: manifest, in: conversation.id)
+                try? eventStore.write(.galleryManifest, payload: manifest, for: agentEventRef) { _ in true }
                 details.galleryManifest = manifest
             }
         }
 
         // webImages → 写入事件（只写尚未写入的）
         for image in details.displayImages {
-            try? eventStore.append(.webImage, payload: image, to: conversation.id)
+            try? eventStore.write(.webImage, payload: image, for: agentEventRef) { $0.decode(ChatWebImage.self)?.url == image.url }
         }
 
         // createdMedia 和 videoTask 在 saveCreatedResult / waitForVideo 里实时写入
-        // executionRecord 在 ReplyTask 里实时写入（replaceLatest）
+        // executionRecord 随 liveResponseDetails 在本轮内原位更新
         liveResponseDetails = details
         persistChanges()
     }
@@ -518,7 +578,7 @@ final class ChatSessionController: ObservableObject {
                 let format = MediaPreferences.imageFormat
                 let supplied: [String]
                 if case let .input(input) = references {
-                    supplied = try imageInputsFromMessages(input, messages: messages, allowsNetwork: ChatWebTurn.allowsNetwork(plan.request))
+                    supplied = try imageInputs(input, allowsNetwork: ChatWebTurn.allowsNetwork(plan.request))
                 } else { supplied = [] }
                 let storedKey = try? await container.credentialStore.apiKey(for: WebResearchOptions.bochaCredentialID)
                 let key = storedKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -562,7 +622,7 @@ final class ChatSessionController: ObservableObject {
                         }
                         urls = [url.isFileURL ? (try encodedImage(id: out.id, file: url)) : url.absoluteString]
                     } else {
-                        urls = try imageInputsFromMessages(input, messages: messages, allowsNetwork: ChatWebTurn.allowsNetwork(plan.request))
+                        urls = try imageInputs(input, allowsNetwork: ChatWebTurn.allowsNetwork(plan.request))
                     }
                     refs = urls.map(MediaGenerationClient.VideoReference.image)
                 }
@@ -581,7 +641,7 @@ final class ChatSessionController: ObservableObject {
                         liveResponseDetails?.startCreation(.video, detail: "提交任务")
                     }
                 liveResponseDetails?.videoTask = job
-                try? eventStore.replaceLatest(.videoTask, payload: job, in: conversation.id)
+                try eventStore.write(.videoTask, payload: job, for: agentEventRef) { _ in true }
                 try modelContext.save()
                 try await waitForVideo(job, client: video, agentEventRef: agentEventRef)
             }
@@ -608,7 +668,7 @@ final class ChatSessionController: ObservableObject {
                 return
             case .failed(let message):
                 liveResponseDetails?.videoTask = nil
-                try? eventStore.events(.videoTask, in: conversation.id).forEach { modelContext.delete($0) }
+                try eventStore.rows(for: agentEventRef).filter { $0.kind == .videoTask }.forEach { modelContext.delete($0) }
                 liveResponseDetails?.recordCreation(.video, state: .failed, error: message)
                 throw MediaGenerationClient.Failure(message)
             }
@@ -624,9 +684,12 @@ final class ChatSessionController: ObservableObject {
             if media.remoteURL == nil { throw error }
         }
         liveResponseDetails?.appendMedia(media)
-        if media.kind == .video { liveResponseDetails?.videoTask = nil }
+        if media.kind == .video {
+            liveResponseDetails?.videoTask = nil
+            try eventStore.rows(for: agentEventRef).filter { $0.kind == .videoTask }.forEach { modelContext.delete($0) }
+        }
         liveResponseDetails?.recordCreation(media.kind, state: .completed)
-        try? eventStore.append(.createdMedia, payload: media, to: conversation.id)
+        try eventStore.write(.createdMedia, payload: media, for: agentEventRef)
         try modelContext.save()
     }
 
@@ -706,7 +769,7 @@ final class ChatSessionController: ObservableObject {
         // 助手回复（排除进度消息）
         for event in turnView.agentEvents {
             guard case .agentMessage(let p) = event.payload, p.isFinalAnswer else { continue }
-            guard p.status != .failed, p.status != .cancelled else { continue }
+            guard p.status == .completed else { continue }
             let text = assistantText(for: p)
             if !text.isEmpty {
                 requestMessages.append(ChatMessage(id: event.id, role: .assistant,
@@ -726,12 +789,11 @@ final class ChatSessionController: ObservableObject {
         let roleVoice = conversation.characterID == nil ? nil :
             AppLocalization.prompt("character.voice", chinese: "你就是你扮演的角色。括号内的动作、神态和心理描写使用第一人称或省略主语，避免第三人称指代，例如用「他」「她」或角色名指代自己。")
 
-        // 角色开场白（第一条助手消息且无 clientRequestId 的视为开场）
+        // Real user events from older chats can also lack a client request ID.
         let opening: TurnView? = conversation.characterID != nil ? turns.first.flatMap { first in
-            guard case .agentMessage(let p) = first.finalAnswer?.payload,
+            guard first.isOpening, case .agentMessage(let p) = first.finalAnswer?.payload,
                   p.status == .completed else { return nil }
-            if case .userMessage(let up) = first.userEvent.payload, up.clientRequestId == nil { return first }
-            return nil
+            return first
         } : nil
 
         let systemParts = [setting, roleVoice, opening.flatMap { view in
@@ -754,7 +816,7 @@ final class ChatSessionController: ObservableObject {
             }
             for event in turn.agentEvents {
                 guard case .agentMessage(let p) = event.payload, p.isFinalAnswer else { continue }
-                guard p.status != .failed, p.status != .cancelled else { continue }
+                guard p.status == .completed else { continue }
                 let text = assistantText(for: p)
                 if !text.isEmpty {
                     messages.append(ChatMessage(id: event.id, role: .assistant,
@@ -777,7 +839,7 @@ final class ChatSessionController: ObservableObject {
         }
         for event in attachments {
             guard case .userAttachment(let p) = event.payload else { continue }
-            content.append(.image(ImageAttachment(id: p.id, mimeType: p.mimeType, fileURL: p.fileURL)))
+            content.append(.image(ImageAttachment(id: p.id, mimeType: p.mimeType, fileURL: p.resolvedFileURL)))
         }
         return content
     }
@@ -829,31 +891,31 @@ final class ChatSessionController: ObservableObject {
 
     // MARK: - 图片输入（创作用）
 
-    private func imageInputsFromMessages(_ input: ChatCreationPlan.ImageInput, messages: [ChatMessage], allowsNetwork: Bool) throws -> [String] {
+    func imageInputs(_ input: ChatCreationPlan.ImageInput, allowsNetwork: Bool) throws -> [String] {
         guard case .assets(let references) = input else { throw MediaGenerationClient.Failure("缺少可用的参考图。") }
         guard references.count <= 4 else { throw MediaGenerationClient.Failure("最多支持 4 张参考图，请指定需要使用的图片序号。") }
+        // Include attachments from the current question as well as previously saved turns.
+        let turns = references.contains { if case .attachment = $0 { return true }; return false }
+            ? try eventStore.turnViews(for: conversation.id) : []
         return try references.map { reference in
             switch reference {
             case .web(let url):
                 guard allowsNetwork else { throw MediaGenerationClient.Failure("本轮已关闭联网，请上传参考图后重试。") }
                 return url.absoluteString
             case .attachment(let id):
-                // 从事件流查找附件
-                guard let events = try? eventStore.events(for: conversation.id) else {
+                for turn in turns.reversed() {
+                    for event in turn.attachments {
+                        if case .userAttachment(let file) = event.payload, file.id == id {
+                            return try encodedImage(id: id, file: file.resolvedFileURL)
+                        }
+                    }
+                }
+                guard let url = ImageAttachmentStore.generatedImageURL(id: id, in: turns) else {
                     throw MediaGenerationClient.Failure("找不到参考图，请重新上传或贴上图片链接。")
                 }
-                for event in events.reversed() {
-                    if case .userAttachment(let p) = event.toTurnEvent()?.payload, p.id == id {
-                        return try encodedImage(id: id, file: p.fileURL)
-                    }
-                    if case .createdMedia(let m) = event.toTurnEvent()?.payload, m.id == id, m.kind == .image,
-                       let url = ImageAttachmentStore.availableMediaURL(m, conversationID: conversation.id, messageID: event.id) {
-                        if url.isFileURL { return try encodedImage(id: id, file: url) }
-                        guard allowsNetwork else { throw MediaGenerationClient.Failure("本轮已关闭联网，无法读取远程参考图。") }
-                        return url.absoluteString
-                    }
-                }
-                throw MediaGenerationClient.Failure("找不到参考图，请重新上传或贴上图片链接。")
+                if url.isFileURL { return try encodedImage(id: id, file: url) }
+                guard allowsNetwork else { throw MediaGenerationClient.Failure("本轮已关闭联网，无法读取远程参考图。") }
+                return url.absoluteString
             }
         }
     }
@@ -1108,16 +1170,9 @@ final class ChatSessionController: ObservableObject {
                 entry["title"] = image.title
                 entry["observation"] = image.caption
             case .attachment(let id):
-                guard let events = try? eventStore.events(for: conversation.id),
-                      let mediaEvent = events.first(where: { event in
-                          if case .createdMedia(let m) = event.toTurnEvent()?.payload { return m.id == id && m.kind == .image }
-                          return false
-                      }),
-                      case .createdMedia(let media) = mediaEvent.toTurnEvent()?.payload else { continue }
+                guard let url = ImageAttachmentStore.generatedImageURL(id: id, in: turns) else { continue }
                 entry["origin"] = "generated_image"
-                if let url = ImageAttachmentStore.availableMediaURL(media, conversationID: conversation.id, messageID: mediaEvent.id) {
-                    if url.isFileURL { file = url } else { image = ChatWebImage(url: url.absoluteString) }
-                }
+                if url.isFileURL { file = url } else { image = ChatWebImage(url: url.absoluteString) }
             }
             let position = positions.indices.contains(offset) ? positions[offset] : group.firstIndex(of: reference).map { $0 + 1 }
             if let position { entry["displayPosition"] = String(position) }
@@ -1183,7 +1238,16 @@ final class ChatSessionController: ObservableObject {
     func repairGenerativeReply(using provider: any LLMProvider, model: PaperButterflyCore.ModelConfiguration, prompt: String) async throws {
         guard let generativeReplyAssembler else { return }
         statusText = "正在回答…"
-        try await generativeReplyAssembler.repair(using: provider, model: model, prompt: prompt)
+        do {
+            try await generativeReplyAssembler.repair(using: provider, model: model, prompt: prompt)
+        } catch {
+            // The main stream already completed. Preserve its validated fallback and trailing text.
+            if Task.isCancelled, let answer = liveAgentEventRef {
+                commitGenerativeReply(to: answer)
+                updateAgentEventText(answer, text: liveText)
+            }
+            throw error
+        }
     }
 
     private func commitGenerativeReply(to agentEventRef: TurnEventEntity, recoverFence: Bool = false) {
@@ -1193,7 +1257,7 @@ final class ChatSessionController: ObservableObject {
         liveText = reply.textSnapshot
         if reply.blocks.contains(where: { $0.kind != "markdown" }) {
             liveGenerativeReply = reply
-            try? eventStore.append(.generativeReply, payload: reply, to: conversation.id)
+            try? eventStore.write(.generativeReply, payload: reply, for: agentEventRef) { _ in true }
         }
         generativeReplyAssembler = nil
     }
@@ -1224,42 +1288,58 @@ final class ChatSessionController: ObservableObject {
 
     func rewind(to targetTurn: TurnView, in turns: [TurnView]) {
         guard !isSending else { presentedError = "正在生成中，请先停止再回溯。"; return }
-        guard let targetIndex = turns.firstIndex(where: { $0.userEvent.id == targetTurn.userEvent.id }) else {
-            presentedError = "找不到要回溯的 turn。"; return
+        guard let anchor = turns.firstIndex(where: { $0.userEvent.id == targetTurn.userEvent.id }) else {
+            presentedError = AppLocalization.text("找不到要回溯的消息。")
+            return
         }
-        // 恢复草稿
-        if case .userMessage(let p) = targetTurn.userEvent.payload {
-            draft = p.text
-            imageAttachments = targetTurn.attachments.compactMap { event -> DraftImageAttachment? in
-                guard case .userAttachment(let p) = event.payload,
-                      let data = try? Data(contentsOf: p.fileURL),
-                      let image = UIImage(data: data) else { return nil }
-                return DraftImageAttachment(id: p.id, image: image, mimeType: p.mimeType, data: data)
+        // Opening placeholders have no draft or attachments. Keep the opening and rewind the first user turn.
+        let targetIndex = turns[anchor].isOpening ? anchor + 1 : anchor
+        guard turns.indices.contains(targetIndex) else { return }
+        let restored = turns[targetIndex]
+        guard case .userMessage(let message) = restored.userEvent.payload else { return }
+        var images: [DraftImageAttachment] = []
+        for event in restored.attachments {
+            guard case .userAttachment(let p) = event.payload,
+                  let data = try? Data(contentsOf: p.resolvedFileURL),
+                  let image = UIImage(data: data) else {
+                presentedError = AppLocalization.text("无法读取原消息中的图片，已保留聊天记录。")
+                return
             }
+            images.append(DraftImageAttachment(id: p.id, image: image, mimeType: p.mimeType, data: data))
         }
-        // 删除目标 turn 及之后的全部事件
-        let turnsToDelete = Array(turns[targetIndex...])
-        for turn in turnsToDelete {
-            let eventsToDelete = turn.attachments + [turn.userEvent] + turn.agentEvents
-            for event in eventsToDelete {
+        let removedTurns = turns[targetIndex...]
+        let removed = removedTurns.flatMap { [$0.userEvent] + $0.attachments + $0.agentEvents }
+        let ids = Set(removed.map(\.id))
+        do {
+            let entities = try eventStore.events(for: conversation.id).filter { ids.contains($0.id) }
+            guard entities.count == ids.count else {
+                presentedError = AppLocalization.text("找不到要回溯的消息。")
+                return
+            }
+            entities.forEach(modelContext.delete)
+            conversation.updatedAt = Date()
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            presentedError = "回溯失败：\(error.localizedDescription)"
+            return
+        }
+
+        draft = message.text
+        imageAttachments = images
+        statusText = nil
+        presentedError = nil
+        // Do not remove files until the history change is durable.
+        for turn in removedTurns {
+            for event in turn.attachments {
                 if case .userAttachment(let p) = event.payload {
-                    try? FileManager.default.removeItem(at: p.fileURL)
-                }
-                if case .createdMedia(let m) = event.payload,
-                   let file = ImageAttachmentStore.createdFile(m, conversationID: conversation.id, messageID: event.id) {
-                    try? FileManager.default.removeItem(at: file)
+                    try? FileManager.default.removeItem(at: p.resolvedFileURL)
                 }
             }
-            // 通过 eventStore 查找并删除
-            if let entities = try? eventStore.events(for: conversation.id) {
-                let ids = Set(eventsToDelete.map(\.id))
-                for entity in entities where ids.contains(entity.id) {
-                    modelContext.delete(entity)
-                }
+            if let answer = turn.finalAnswer {
+                ImageAttachmentStore.removeMessageFiles(conversationID: conversation.id, messageID: answer.id)
             }
         }
-        conversation.updatedAt = Date(); statusText = nil; presentedError = nil
-        do { try modelContext.save() } catch { presentedError = "回溯失败：\(error.localizedDescription)" }
     }
 
     // MARK: - 对话设置
@@ -1285,7 +1365,12 @@ final class ChatSessionController: ObservableObject {
     func rewriteCharacterReply(agentEventRef: TurnEventEntity, text: String) throws {
         guard let characterID = conversation.characterID,
               !isSending, !container.activeCharacterTurns.contains(characterID),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              agentEventRef.conversationID == conversation.id,
+              case .agentMessage(let payload) = agentEventRef.decodedPayload(),
+              payload.isFinalAnswer,
+              let firstUser = try eventStore.events(.userMessage, in: conversation.id).first,
+              firstUser.seq < agentEventRef.seq else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "这条回复当前无法改写。"])
         }
         updateAgentEventText(agentEventRef, text: text)
@@ -1299,15 +1384,21 @@ final class ChatSessionController: ObservableObject {
         generationBackgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Finish chat reply") { [weak self] in
             guard let self else { return }
             defer { self.endBackgroundExecution() }
-            guard self.liveAgentEventRef?.id == agentEventRef.id,
-                  UIApplication.shared.applicationState != .active else { return }
-            self.updateAgentEventStatus(agentEventRef, status: .interrupted,
-                                        errorMessage: self.liveResponseDetails?.videoTask != nil
-                                        ? "iOS 后台等待已暂停，可以回到对话查询视频结果。"
-                                        : "iOS 后台执行时间已用完，本轮回复中断。")
-            self.persistChanges()
-            self.activeTurn?.cancel()
+            guard UIApplication.shared.applicationState != .active else { return }
+            self.interruptForBackgroundExpiration(agentEventRef)
         }
+    }
+
+    func interruptForBackgroundExpiration(_ answer: TurnEventEntity) {
+        guard liveAgentEventRef?.id == answer.id, activeTurn?.completion.isCancelled == false,
+              let payload = answer.decode(AgentMessagePayload.self),
+              payload.status == .pending || payload.status == .streaming else { return }
+        updateAgentEventStatus(answer, status: .interrupted,
+                               errorMessage: liveResponseDetails?.videoTask != nil
+                                ? "iOS 后台等待已暂停，可以回到对话查询视频结果。"
+                                : "iOS 后台执行时间已用完，本轮回复中断。")
+        persistChanges()
+        activeTurn?.cancel()
     }
 
     func endBackgroundExecution() {
@@ -1349,10 +1440,14 @@ final class ChatSessionController: ObservableObject {
     }
 
     private func failBeforeStarting(error: Error) {
-        releaseCharacterTurn(); isSending = false; statusText = nil; presentedError = error.localizedDescription
+        releaseTurn(); isSending = false; statusText = nil; presentedError = error.localizedDescription
     }
 
-    private func reserveCharacterTurn() -> Bool {
+    private func reserveTurn() -> Bool {
+        guard !container.activeChatTurns.contains(conversation.id) else {
+            presentedError = AppLocalization.text("当前对话正在生成回复，请稍后再试。", "A reply is in progress in this chat. Try again shortly.")
+            return false
+        }
         guard let characterID = conversation.characterID else { return true }
         guard container.activeCharacterTurns.insert(characterID).inserted else {
             presentedError = "这个角色正在生成回复，请稍后再试。"; return false
@@ -1360,7 +1455,7 @@ final class ChatSessionController: ObservableObject {
         return true
     }
 
-    private func releaseCharacterTurn() {
+    private func releaseTurn() {
         if let characterID = conversation.characterID { container.activeCharacterTurns.remove(characterID) }
     }
 

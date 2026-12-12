@@ -11,7 +11,25 @@ struct DraftImageAttachment: Identifiable, Hashable {
     var transportData: Data? = nil
 }
 
+extension UserAttachmentPayload {
+    var resolvedFileURL: URL {
+        PersistedMessageImageAttachment(id: id, fileURL: fileURL, mimeType: mimeType).resolvedFileURL
+    }
+}
+
 enum ImageAttachmentStore {
+    /// Generated files live under the owning answer, not the separate media event.
+    static func generatedImageURL(id: UUID, in turns: [TurnView]) -> URL? {
+        for turn in turns.reversed() {
+            guard let answer = turn.finalAnswer else { continue }
+            for event in turn.mediaEvents {
+                guard case .createdMedia(let media) = event.payload, media.id == id, media.kind == .image else { continue }
+                return availableMediaURL(media, conversationID: answer.conversationId, messageID: answer.id)
+            }
+        }
+        return nil
+    }
+
     static func createdFile(_ media: CreatedMedia, conversationID: UUID, messageID: UUID) -> URL? {
         let directory = try? attachmentDirectory(conversationID: conversationID, messageID: messageID, create: false)
         return directory?.appendingPathComponent(media.id.uuidString).appendingPathExtension(media.kind == .image ? "png" : "mp4")

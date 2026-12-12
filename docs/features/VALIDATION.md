@@ -851,3 +851,140 @@ iOS 的 8 项搜索界面测试和 2 项应用测试通过。Android 的 6 项�
 | 真实模型 | 用当前 Swift Core 向 DeepSeek Flash 发出中英文对话请求，分别收到「已就绪」和「Ready」。Android 本轮验证模型请求组装，真实服务调用覆盖 Swift Core。 |
 
 实体设备待验收。[应用语言](F_17_app-language.md) · [iOS 界面测试](../../PaperButterflyUITests/AppLanguageUITests.swift) · [Android 界面与提示词测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/AppLanguageTest.kt)
+
+## 已有角色会话的开场白恢复
+
+2026-12-11。以 `feature/turn-engine` 的 `1345b44` 为基线，为同一个已有问答的角色会话准备缺少开场白的本机数据。iOS 基线通过聊天页看到原问答，缺少开场白。修复后，两端页面都按开场白、用户消息、助手回复显示。从本机数据库重新读取验证了相同顺序，重复打开仍只有一条开场白。
+
+| 平台 | 验证结果 |
+| --- | --- |
+| iOS | iPhone 17、iOS 27.0 模拟器。App 构建通过，已有会话补齐开场白和角色搜索定位到旧会话两项界面测试通过。另从模拟器的 SwiftData 存储复读三条事件。 |
+| Android | Android 14 arm64 模拟器。Debug APK 构建和 132 项 JVM 单测通过。针对已有会话的仪器用例通过，覆盖按旧会话 ID 打开、Room 重读保留原消息、重复检查、修改角色档案开场白后保留已存开场白、搜索排除开场白。2026-12-12 起，编辑后[同步更新开场白](#角色开场白更新与回溯)。 |
+
+本次使用本机测试记录，覆盖范围为模拟器上的存储、渲染和搜索。事件流分支从 Android Room 7 升级到 8 时已清除的旧问答需通过升级前的数据库或备份恢复。[iOS 界面用例](../../PaperButterflyUITests/CharacterChatsTests.swift) · [Android 界面和存储用例](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterOpeningTest.kt)
+
+## iOS 移除旧消息模型
+
+2026-12-11。在 `feature/turn-engine` 上清理 iOS 事件流重构遗留的旧消息模型引用。直接用现有 SwiftData schema 打开旧版应用生成的本地库。原会话和模型、服务商配置仍可读，旧消息历史为空。保存新问答并重新打开数据库后，读到同一轮内的原始事件 ID 与完整文本。旧库样例作为回归输入保留。[覆盖升级用例](../../PaperButterflyTests/LegacyStoreMigrationTests.swift)
+
+| 范围 | iPhone 17、iOS 27.0 模拟器验证 |
+| --- | --- |
+| 构建与应用测试 | iOS App 及测试目标编译通过，应用测试通过 39 项。覆盖旧库重置、新事件读回、发送与取消、能力回复、角色上下文、生成式卡片存储与卡内文字搜索。另有 6 项图片搜索、生图活动或卡片修复测试失败。[应用测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [搜索测试](../../PaperButterflyTests/ConversationSearchTests.swift) |
+| 界面测试 | 运行 13 项，通过 10 项，覆盖已有角色开场白、多条命中与定位、目标删除和网页卡片动态文字。引用显示、提前返回时的初次定位、长按选中文字各有 1 项失败。[角色界面测试](../../PaperButterflyUITests/CharacterChatsTests.swift) · [搜索界面测试](../../PaperButterflyUITests/ConversationSearchUITests.swift) |
+| Swift Core | 事件流测试通过 12 项。现有分组用例期望忽略首条用户消息前的搜索事件，当前实现会为其产生一轮。[事件流测试](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/TurnEventStreamTests.swift) |
+
+本轮使用旧库样例、测试传输和模拟器。
+
+## 主动汇报与事件流
+
+2026-12-12，feature/turn-engine。本次验证以手机端直连为边界，未改动服务商、模型配置格式或导入导出规则。[行为契约](F_11_mobile-agent.md#主动汇报与事件流) · [P0 清单](../AGENT_PROGRESS_TODO.md) · [两端录屏、结果画面、脱敏请求与回执](../reviews/agent-progress-2026-12-12/README.md)
+
+| 层次 | 运行范围 | 结果与证据 |
+| --- | --- | --- |
+| Swift 核心 | PaperButterflyCore 下执行 swift test | 104 项通过。检查普通请求、原生查证、博查、创作及混合工具、流式不支持时的降级、汇报先于同批查证、重复调用、连续仅汇报的退出及 DSML 分片。见 [Provider 测试](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/OpenAICompatibleProviderTests.swift) 与[事件顺序](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/TurnEventStreamTests.swift)。 |
+| iOS 构建与应用测试 | Xcode 构建 PaperButterfly，iOS 26.5 模拟器，完整 PaperButterflyTests | 47 项通过。覆盖中断后重试旧轮、另开控制器时仍在发送、取消、汇报与撤回草稿、仅在工具摘要中出现的引用、卡片修复中取消、追问请求体、搜索、标题和旧库读回。旧库用例按已有 iOS 决策重置旧消息，Core Data 报告对应的历史截断。见[会话测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift)与[搜索测试](../../PaperButterflyTests/ConversationSearchTests.swift)。 |
+| Android 构建与单测 | Gradle :app:testDebugUnitTest、:app:installDebug、:app:installDebugAndroidTest | Debug 应用和测试包构建安装成功，19 个测试类 135 项单测通过。检查最终 JSON、工具调用计数、来源、分片、上下文、图片和附件处理。见 [Provider 测试](../../android/app/src/test/java/com/xhyyxl/paperbutterfly/OpenAICompatibleProviderTest.kt)。 |
+| Android 设备测试 | Android API 34 模拟器，选跑 ProgressTurnTest、TurnStorageTest、CharacterOpeningTest、DirectTurnEntryTest、ConversationSearchTest | 21 项通过。验证 Compose 运行中两条汇报与工具排序，Room 写入、取消、迟到事件、失败、同轮重试、追问编码、开场白、旧角色会话定位、搜索目标消失、空会话、提前返回和网页卡片动态文字。见[进度测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/ProgressTurnTest.kt)与[升级测试](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/TurnStorageTest.kt)。 |
+| 真实服务 | 两端各用中文、英文运行多步查证、简单问答、普通角色闲聊。另测外层非流式中文查证 | 真实 DeepSeek Flash 流式组 4/4 次查证均在结束前读到 1 条计划，简单问答与角色共 8/8 次未发汇报。两端外层非流式各成功 1 次，内层原生搜索仍为流式。画面可见执行活动、答复与来源入口。录屏为独立复测。 |
+
+### 读回与边界
+
+- Android 对照 v1.1.1 的 Room v7 表结构构造旧库，加入可识别的进度行，升级 v8 后关闭再打开，保留消息 ID、原视频任务与正文。旧版 1、2、3 的升级链和重复请求事务回滚也通过。当时未在真实用户库或已发布 APK 上覆盖安装。后续已补[已发布 APK 覆盖升级](#android-历史升级与图片回溯)。iOS 旧库重置仅限此前批准的 iOS 路径。
+- 双端追问测试从应用发送入口捕获编码后的请求，正式答复仍在，汇报不在其中。标题生成按代码核对只发送首问与标题指令，另跑了标题归一化测试。搜索按正式消息 ID 命中，汇报、未完成草稿和卡片源码均不进入摘要或计数。
+- 真实模型未产生第二条有实质发现的汇报。多次汇报、失败、重复调用与中断恢复由可控事件和本地库读回验证。未在真机执行系统强杀、后台挂起或实际付费视频恢复。本轮真实联调覆盖 DeepSeek 与原生检索，博查、图片下载与创作接口只跑了可控回归。
+- 早期英文实测出现过 DSML 标记。修复后重跑中英文组通过，后续重复查询复用与只在摘要中返回的来源另用自动化回归核对。真实网页可能过期，录屏里有时间范围不符的候选来源，本次未核实金融结论。
+
+## 搜索过程默认收起
+
+2026-12-12。iOS 26.5 和 Android API 34 模拟器，使用相同的本地测试会话。两次搜索返回三条链接，随后读取其中一条的无片段网址。两端都显示“找到 3 篇网页”。主动汇报保留在原位，收起时不显示关键词、来源候选和重复的文末入口。点击后在原位显示两条关键词和三条编号链接，再点收起。
+
+| 平台 | 默认收起 | 点开明细 |
+| --- | --- | --- |
+| iOS | [收起截图](../reviews/search-process-2026-12-12/ios-collapsed.png) | [展开截图](../reviews/search-process-2026-12-12/ios-expanded.png) |
+| Android | [收起截图](../reviews/search-process-2026-12-12/android-collapsed.png) | [展开截图](../reviews/search-process-2026-12-12/android-expanded.png) |
+
+- **单测**　Swift Core 107 项、Android JVM 138 项通过。覆盖调用状态更新保留首个 ID、汇报分段、重复 URL、读取失败、搜图独立分组，以及活动先于来源快照时的历史回放。
+- **构建和模拟器**　Xcode 模拟器构建、Android debug 与测试 APK 构建安装成功。iOS 应用测试 47 项、UI 测试 3 项，Android 设备测试 24 项通过。两端均核对无汇报的 27 篇长列表，展开后仍可见摘要及第一条关键词。iOS 长列表使用英语，断言 “Found 27 pages”。Android 在搜索过程中展开，手动停止后明细仍可见。另回归了正式引用、卡片、历史搜索、终止及重试路径。
+- **覆盖边界**　截图来自固定测试数据，仅验证展示和交互。未用真机或真实服务复测这次样式，未单独为搜图过程录屏。上面的[主动汇报实测](#主动汇报与事件流)保留改版前的服务验证记录。
+
+## 连续搜索篇数回退
+
+2026-12-12。iOS 和 Android 的协议回归均复现了 35 → 7 → 85。第一次原生查询返回 35 个网址并读取其中 7 个。下一次查询重新使用步骤 0、调用 0，旧版覆盖了前次搜索，运行中还会忽略原有来源汇总。两端修复后，第二次查证开始时仍有 35 篇，随后收到 51 个网址，扣除 1 个重复后显示 85 篇。计数等于实际可展开的链接数。两次工具回执仍对应原始调用 ID。
+
+- **实现与历史**　各次原生请求的客户端事件 ID 相互隔离。已返回的搜索结果与后续短汇总合并，未确认的读取地址单独不计数。汇报分段后仍按段统计。旧库无需迁移。仅存于汇总的来源可以恢复，早已被覆盖且本地未保留的工具明细无法补回。Android 在停止或中断时也将当轮来源快照随最终状态写入。
+- **单测与构建**　Swift Core 110 项、Android JVM 141 项通过。双端覆盖步骤重号、汇总缩短、分段、URL 去重、停止、失败与未确认状态。iOS 模拟器构建与 Android debug、测试 APK 构建安装成功。
+- **模拟器**　iOS 26.5 的应用测试 48 项和 UI 测试 3 项通过。Android API 34 设备测试 25 项通过。两端向真实聊天控制器发送固定事件，核对 35、35、85、停止后 85。iOS 用新 SwiftData 上下文读回链接，Android 在展开时核对标题、查询及编号，停止后重开 Room 数据库核对全部 85 个链接。
+- **真实服务**　用 Mac 上的 Swift Core 直连 DeepSeek Flash 调研黄金走势和美联储近期表态。第一轮 3 次原生请求、53 个搜索事件，篇数从 21 增至 36、75、89、108。补充短汇总合并后又跑一轮，3 次原生请求、39 个事件，按两条汇报分段。第一段为 29、45、70、80，第二段为 30、56。两轮同一行均未减少，事件重建与结束时一致。未在真机或 Android 上重跑在线请求，未核实金融结论。
+
+## 角色背景与文字对比度
+
+2026-12-12。使用同一张专门制作的深浅条纹测试图打开已有角色聊天。条纹用于检查气泡是否透底，应用不会给用户的背景添加条纹。iOS 26.5 和 Android API 34 模拟器分别检查开场白、用户消息和已保存回复。两端浅色模式下，原图深浅条纹处的角色气泡取样均为 RGB (242, 242, 247)，深色模式为 (28, 28, 30)。用户气泡在两种条纹上取样也完全一致。气泡外保留原图灰度 20 和 240。场景由本地测试数据构建，未调用模型，未在实体设备上复测。
+
+| 平台 | 原界面 | 浅色 | 深色 |
+| --- | --- | --- | --- |
+| iOS | [修改前](../reviews/role-background-2026-12-12/ios-before.png) | [浅色](../reviews/role-background-2026-12-12/ios-light.png) | [深色](../reviews/role-background-2026-12-12/ios-dark.png) |
+| Android | [修改前](../reviews/role-background-2026-12-12/android-before.png) | [浅色](../reviews/role-background-2026-12-12/android-light.png) | [深色](../reviews/role-background-2026-12-12/android-dark.png) |
+
+## 角色开场白更新与回溯
+
+2026-12-12。在已有问答的角色会话中修改开场白。修复前，双端下一次请求仍含旧开场白。iOS 重建会话后，确认回溯会提示“找不到要回溯的 turn”。新实现沿用开场白事件的标识，将回溯起点设在首条真实用户消息。
+
+- **编辑与重开**　iOS 26.5 和 Android API 34 模拟器都从聊天页打开「编辑角色」，保存后直接看到新开场白，原来的提问和回复仍在。SwiftData 和 Room 复读确认开场白的事件标识和创建时间不变。旧会话下次打开时可补齐或更新开场白。Android 还覆盖角色 ID 与历史会话 ID 不同的情况。
+- **回溯**　双端都从开场白气泡点击回溯并确认。仅保留更新后的开场白，回溯入口随之隐藏。首条问题和可读取的图片恢复到草稿。iOS 重新进入后仍只有一条开场白。Android 另模拟回溯目标失效，验证事务回滚后没有丢失其他消息。测试结束时先停止页面数据订阅，再关闭临时数据库。
+- **下一次请求**　检查 iOS 组装后的消息和 Android 发送入口交给聊天服务的请求。系统消息中有新开场白，旧开场白未再出现。iOS 另检查缺少请求 ID 的真实问答不会被当成开场白。
+- **范围**　Swift Core 110 项、Android JVM 141 项通过。iOS 模拟器构建通过，应用测试 49 项、界面测试 7 项通过。Android debug 和测试 APK 构建安装成功，模拟器 26 项通过。本次开场白验证使用本机测试数据，未使用实体设备或在线模型。
+
+[iOS 回溯与请求测试](../../PaperButterflyTests/ChatTurnExecutionTests.swift) · [iOS 聊天界面](../../PaperButterflyUITests/CharacterChatsTests.swift) · [Android 聊天与存储](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterOpeningTest.kt) · [Android 发送入口](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/DirectTurnEntryTest.kt)
+
+## 模型单次调用与工具循环恢复
+
+2026-12-12，feature/turn-engine 分支，基于 `1345b44` 的本地工作区。覆盖 [F_11](F_11_mobile-agent.md#工具调用中断与恢复)、本地会话、流式上下文、查证与创作。未改变模型及厂商配置字段、导入校验、合并或导出格式。恢复记录仅随本地会话保存。
+
+### 单测与故障注入
+
+- Swift 包运行 `swift test`，116 项通过。Android 运行 `./gradlew :app:testDebugUnitTest`，147 项通过。两端的 `oneSampleReturnsToolCallAndUsageWithoutDispatching` 对照 SSE 分片与请求数，确认一次调用返回草稿、工具参数、结束原因和用量。
+- 双端 AgentLoop 测试在一批两张图片之间中断，并覆盖连续两次已保存媒体但未写入工具结果的窗口。核对顺序、两次实际提交、剩余 6 次动作，以及状态未知时停止重发。模拟存储失败时没有调用生成器。更换回复 ID 或损坏剩余次数时恢复失败。大页面保留选段，快照中没有测试凭据、超限全文及重复页面。
+- iOS 26.5 模拟器用 `xcodebuild test` 执行 PaperButterflyTests 51 项及指定界面用例 7 项，全部通过。Android 14 模拟器安装 Debug 及 androidTest 后运行 `adb shell am instrument`，29 项通过。覆盖 DirectTurnEntryTest、TurnStorageTest、ProgressTurnTest、CharacterOpeningTest、ConversationSearchTest 及 OpenUI 聊天视口用例。UI 回归覆盖搜索折叠、来源、长列表、角色背景与开场白。
+- `testAgentLoopResumesFromDiskAfterDisconnect` 和 `agentLoopResumesFromRoomAfterDisconnect` 从聊天发送入口开始。用受控 HTTP 响应返回汇报和原生查证，下一次模型请求注入 503。重新打开 SwiftData 与 Room，检查中断和唯一恢复记录，通过聊天页的重试方法继续。重试前后发给模型的工具结果 ID 顺序均为 progress、lookup，原生查询仅一次，原回复完成，进度仅一条，恢复记录清空。
+- `testBackgroundExpirationPreservesCheckpointUntilExplicitStop` 直接触发 iOS 后台到期处理，`agentLoopSurvivesScreenDisposal` 取消 Android 页面任务。两端均保留中断状态。另验用户主动停止时清理记录。
+
+### 真实服务与未覆盖范围
+
+- macOS 上链接 Swift 核心库，使用 DeepSeek Flash 联网查证黄金价格走势。两次独立测试都在首批原生搜索结果写入临时文件后退出，用新进程读取同一份状态并继续。第一轮恢复时已有 2 份查证结果及 1 次剩余动作，第二轮有 1 份及 2 次。两次都收到完成事件，分别记录到 822、937 个字符的文本增量。检查序列化文件未包含模型密钥。
+- 博查“杭州西湖 断桥 春天”返回的 4 个候选原图中，1 个 TLS 连接失败，3 个 HTTP 404。改查“故宫 角楼 摄影”，6 个候选中前两张原图均返回 HTTP 200，并解码为 800 × 800。图片可用性取决于来源站。
+- 方舟实际生成一张蓝色折纸蝴蝶，解码尺寸为 2496 × 1664。提交一个 4 秒视频任务，另一个进程读取已保存的厂商任务 ID 后查询并下载，收到 3,237,931 字节，检查到 MP4 文件头。未重复提交。
+- 真实服务通过 Swift 核心库调用。双端可控失败测试使用固定响应以精确命中中断位置。该轮未做物理手机强退、真实服务下的 Android 跨进程联调、已发布 APK 覆盖安装或从手机聊天界面完整重开视频任务。覆盖安装见[后续验证](#android-历史升级与图片回溯)。
+
+## 工具循环入口与原生搜索降级
+
+2026-12-12，feature/turn-engine 分支，基于 1345b44 的本地工作区。覆盖 [F_04](F_04_streaming-context.md)、[F_05](F_05_web-research.md) 和 [F_11](F_11_mobile-agent.md#工具循环的入口)。改动涉及端内调用及恢复流程，模型、厂商和配置传输字段保持原样。
+
+- 在 PaperButterflyCore 运行 swift test，119 项通过。Android 运行 ./gradlew :app:testDebugUnitTest，150 项通过。两端的 ToolSamplingDoesNotSendLowestReasoningParameters 用例检查真实编码后的请求体，携带函数工具并显式指定最低推理偏好时，thinking、reasoning_effort、output_config 和 enable_thinking 均未发出。
+- NativeRejectionSwitchesPendingBatchAndResumesWithBocha 在两端用受控 HTTP 响应让模型一次发出两次原生搜索。收到能力拒绝后，在首次博查请求之前中断并序列化。读回后沿用原调用 ID 和原顺序，原生接口累计 1 次，博查分别收到 first 和 second 两个搜索词。后续模型只看到降级后的工具集合，原有 3 次预算还剩 1 次。NativeRejectionWithoutBochaEndsBatchButTemporaryFailureIsRetryable 验证无博查时可以收尾，HTTP 503 不触发能力降级。
+- iOS 26.5 模拟器以 xcodebuild test 运行 PaperButterflyTests 51 项及指定 UI 用例 7 项，全部通过。Android 14 模拟器安装 Debug 应用与测试包后，用 adb shell am instrument 运行 DirectTurnEntryTest、ProgressTurnTest、TurnStorageTest、ConversationSearchTest、CharacterOpeningTest 及 OpenUI 聊天视口用例，29 项通过。覆盖发送、重试、取消、来源、卡片和角色聊天。
+- 真实服务通过 macOS 上的 Swift 核心库调用。新 AgentLoop 入口用 DeepSeek Flash 查询黄金走势，保存首批两份查证结果后退出。新进程恢复时还剩 1 次动作，完成回答并收到 733 个字符的文本增量。另一次直接启用博查预查 Swift 6.0 发布年份，收到 8 条来源，DeepSeek 返回含 2024 年和链接的回答。
+- 真实接口分开验证正常调用。能力拒绝、服务故障及中断点使用可控响应，未在真实服务上强制造错。未做物理手机验收和 Android 真实联网测试。
+
+## Android 历史升级与图片回溯
+
+2026-12-12，基于 feature/turn-engine 的 1345b44 工作区。覆盖 [F_03](F_03_conversations-rewind.md)、[F_06](F_06_image-gallery.md)、[F_07](F_07_visual-input.md)、[F_08](F_08_image-generation.md) 和 [F_11](F_11_mobile-agent.md)。模型、厂商配置与导入导出格式未改动。
+
+### 已发布 APK 覆盖安装
+
+Android 14 隔离模拟器，各组先安装对应版本的已发布 APK，运行并写入合成的 Room 7 历史，重开旧版读回作为基线。使用同一签名的本地 Release 测试包执行 `adb install -r`，仅在测试构建中上调版本号。升级期间保留应用数据。每组包含 6 个会话、2,017 条消息，含空会话、角色会话、2,000 条消息的长会话、失败和取消记录。
+
+| 起点 | 覆盖结果 |
+| --- | --- |
+| 1.0.3 | 正常启动，进入聊天看到原问答。升级和重启后两次检查均通过。 |
+| 1.1.1 | 除上述检查外，进入会话核对上传图、生成图、检索来源、卡片文字。按卡内文字搜索并定位到旧回复。角色开场白及原问答可见。 |
+| 1.1.1，回复详情损坏 | 原先启动崩溃，数据库回滚至 v7。修复后进入聊天，重开仍可读，损坏字段原文与消息 ID 一致。 |
+| 1.1.1，附件描述损坏 | 原先启动崩溃，数据库回滚至 v7。修复后进入聊天，重开仍可读，损坏字段原文与消息 ID 一致。 |
+
+四组分别在迁移后和重启后读取数据库。`integrity_check` 通过，Room 已升至 v8。逐条比较消息 ID、会话、顺序、角色、时间、正文和回复状态，检查父消息、请求 ID、来源、图片和视频任务。可解析的记录均保留。两个本地图片文件的路径和 SHA-256 一致。损坏的元数据只验证原文保留，无法据此保证图片能重新显示。
+
+### 存储和界面回归
+
+- [TurnStorageTest](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/TurnStorageTest.kt) 的 11 项测试已纳入 [Android CI](../../.github/workflows/ci.yml)。本地用相同的 Gradle 入口运行通过。覆盖 v1、v2、v3 和 v7 到 v8，损坏的条目与可用内容并存，原文不参与搜索且随回溯清理。另模拟缺行、替换 ID、错会话、错消息类型和多行，均触发保护并验证事务回滚。CI 使用旧库样例，已发布 APK 的覆盖安装在本地单独完成。
+- [iOS 聊天控制器](../../PaperButterflyTests/ChatTurnExecutionTests.swift) 覆盖数据容器变化后读取上传、生成图作为离线参考输入、缺一张图片时保留草稿和历史、回溯仅清理目标轮次及之后的文件。[Android 角色聊天](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterOpeningTest.kt) 覆盖缺图时拒绝回溯、恢复文件后从界面回溯到开场白并检查图片字节。
+- Android Debug、Release 与测试 APK 构建通过。JVM 151 项，Android 14 仪器测试 31 项通过，包含上述 11 项。Swift 核心库 119 项、iOS 应用 54 项及角色开场回溯和聊天搜索定位两项界面测试通过。生成式界面类型检查及 32 项测试通过。
+- 本轮未读取真实用户数据库，未用物理手机做覆盖安装或重新调用付费服务。未模拟磁盘不足和数据库文件本身损坏。旧表已被更早的开发构建删除时，此迁移无法重建消失的数据。

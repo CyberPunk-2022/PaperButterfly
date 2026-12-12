@@ -53,11 +53,44 @@ final class TurnEventStore: TurnEventStoreProtocol {
 
     func replaceLatest<P: Encodable>(_ kind: TurnEventKind, payload: P,
                                      in conversationID: UUID) throws {
-        // 删除该 kind 的现有记录
-        let existing = try events(kind, in: conversationID)
-        existing.forEach { context.delete($0) }
-        // 插入新记录（seq 续在现有最大值后）
-        try append(kind, payload: payload, to: conversationID)
+        let start = try latest(.userMessage, in: conversationID)?.seq ?? -1
+        if let row = try latest(kind, in: conversationID), row.seq > start {
+            row.payloadJSON = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+        } else {
+            try append(kind, payload: payload, to: conversationID)
+        }
+    }
+
+    /// Scope updates to the original answer, even when resuming an older turn.
+    func rows(for answer: TurnEventEntity) throws -> [TurnEventEntity] {
+        let chat = answer.conversationID
+        let anchor = answer.seq
+        let descriptor = FetchDescriptor<TurnEventEntity>(
+            predicate: #Predicate { $0.conversationID == chat && $0.seq > anchor },
+            sortBy: [SortDescriptor(\.seq)]
+        )
+        return Array(try context.fetch(descriptor).prefix { $0.kind != .userMessage })
+    }
+
+    @discardableResult
+    func write<P: Encodable>(_ kind: TurnEventKind, payload: P, for answer: TurnEventEntity,
+                             matching: ((TurnEventEntity) -> Bool)? = nil) throws -> TurnEventEntity {
+        if let matching, let row = try rows(for: answer).first(where: { $0.kind == kind && matching($0) }) {
+            row.payloadJSON = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+            return row
+        }
+        let chat = answer.conversationID
+        if let next = try latest(.userMessage, in: chat), next.seq > answer.seq {
+            let later = try events(for: chat)
+            if let boundary = later.first(where: { $0.seq > answer.seq && $0.kind == .userMessage })?.seq {
+                for row in later.reversed() where row.seq >= boundary { row.seq += 1 }
+                guard let row = TurnEventEntity.make(conversationID: chat, seq: boundary, kind: kind, payload: payload)
+                else { throw TurnEventStoreError.encodingFailed }
+                context.insert(row)
+                return row
+            }
+        }
+        return try append(kind, payload: payload, to: chat)
     }
 
     // MARK: 读取

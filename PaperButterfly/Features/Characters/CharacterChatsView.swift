@@ -178,13 +178,13 @@ struct CharacterChatsView: View {
             let matched = conversationID.flatMap { conversationID in
                 conversations.first { $0.id == conversationID && $0.characterID == character.id }
             }
-            let conversation = try matched ?? character.openConversation(modelID: model.id, in: context)
-            // 兜底：老对话事件流为空时补写开场白（MessageEntity → TurnEventEntity 迁移后数据丢失）
-            // 注意：openConversation 内部找到已有对话时不写开场白，所以这里无论哪条路都检查
-            let store = TurnEventStore(context: context)
-            if (try? store.events(for: conversation.id))?.isEmpty ?? true {
-                try CharacterProfileEntity.writeOpening(character.greeting, conversationID: conversation.id, context: context)
-                try context.save()
+            let conversation: ConversationEntity
+            if let matched {
+                try character.prepareOpening(for: matched, in: context)
+                if context.hasChanges { try context.save() }
+                conversation = matched
+            } else {
+                conversation = try character.openConversation(modelID: model.id, in: context)
             }
             navigationPath.append(.chat(conversation, messageID: messageID))
         } catch {
@@ -448,7 +448,6 @@ struct CharacterEditorView: View {
         )
         do {
             if character == nil { context.insert(profile) }
-            // removeLegacyScene removed with MessageEntity migration
             profile.name = clean(name)
             profile.setting = clean(setting)
             profile.greeting = clean(greeting)

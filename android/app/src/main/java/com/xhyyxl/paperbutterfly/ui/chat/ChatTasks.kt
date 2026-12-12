@@ -9,21 +9,12 @@ import kotlinx.coroutines.ensureActive
 
 /**
  * 一轮对话按意图分派的执行单元。
- * 现在接受 TurnEventEntity（事件流），内部通过 bridge 转换到旧 MessageEntity API。
+ * 只接收当前轮的消息快照，所有修改由 TurnOutput 写入事件流。
  * 与 iOS TurnTask protocol 对齐。
  */
 internal interface TurnTask {
     suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity)
 
-    /** 事件流版本入口：把 TurnEventEntity 桥接到旧 MessageEntity API */
-    suspend fun executeWithEvents(
-        userEvent: TurnEventEntity,
-        agentEvent: TurnEventEntity
-    ) {
-        val userMsg = userEvent.toMessageEntity() ?: return
-        val agentMsg = agentEvent.toMessageEntity() ?: return
-        execute(userMsg, agentMsg)
-    }
 }
 
 /**
@@ -65,8 +56,9 @@ internal fun TurnEventEntity.toMessageEntity(): MessageEntity? {
                 },
                 modelIdentifier = p.modelIdentifier,
                 errorMessage = p.errorMessage,
-                clientRequestId = id,
-                executionMode = "direct",
+                clientRequestId = p.clientRequestId,
+                parentMessageId = p.parentMessageId,
+                executionMode = p.executionMode,
                 createdAt = createdAt
             )
         }
@@ -132,8 +124,9 @@ internal fun com.xhyyxl.paperbutterfly.domain.TurnEvent.toMessageEntity(): Messa
                 },
                 modelIdentifier = p.modelIdentifier,
                 errorMessage = p.errorMessage,
-                clientRequestId = id.toString(),
-                executionMode = "direct",
+                clientRequestId = p.clientRequestId,
+                parentMessageId = p.parentMessageId,
+                executionMode = p.executionMode,
                 createdAt = createdAt.time
             )
         }

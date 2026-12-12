@@ -36,7 +36,7 @@ class VisionFollowUpPlanner(
         }
 
         try {
-            val tempProvider = OpenAICompatibleProvider(client, null)
+            val tempProvider = OpenAICompatibleProvider(client)
 
             val chatRequest = ChatRequest(
                 provider = provider,

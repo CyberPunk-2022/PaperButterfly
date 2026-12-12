@@ -78,7 +78,6 @@ internal class ReplyTask(
 
     private val appContext get() = env.appContext
     private val conversationId get() = env.conversationId
-    private val messageRepository get() = env.messageRepository
     private val apiKeyStore get() = env.apiKeyStore
     private val chatResponder get() = env.chatResponder
     private val imageUnderstandingPipeline get() = env.imageUnderstandingPipeline
@@ -89,7 +88,7 @@ internal class ReplyTask(
     private val json get() = env.json
     private val webPageReader get() = env.webPageReader
 
-    private val mediaPreferences = MediaPreferences(env.appContext)
+    private val mediaPreferences = MediaPreferences(appContext)
     private val allowsGenerativeUI: Boolean get() = state.conversation?.allowsGenerativeUI != false
 
     override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) {
@@ -101,11 +100,18 @@ internal class ReplyTask(
         }
 
         try {
-            val rawHistory = messageRepository.getMessagesByConversation(conversationId)
+            val rawHistory = env.events.history
             val attachmentIds = TurnTaskEnv.deserializeAttachments(userMessage.imageAttachmentsJson).map { it.id }
 
             // 初始化执行记录，phase = CONTEXT_ASSEMBLY
-            updateLiveDetails { it.copy(executionRecord = TurnExecutionRecord(phase = TurnPhase.CONTEXT_ASSEMBLY)) }
+            progress.response.value = LiveChatResponse(assistantMessage.id, env.events.restoredDetails)
+            val mainModel = state.model ?: throw IllegalStateException("主模型未设置")
+            val mainProvider = state.provider ?: throw IllegalStateException("主服务商未设置")
+            val checkpoint = env.events.checkpoint(mainModel, mainProvider)
+            val saved = checkpoint.restored
+            if (saved == null) {
+                updateLiveDetails { it.copy(executionRecord = TurnExecutionRecord(phase = TurnPhase.CONTEXT_ASSEMBLY)) }
+            }
 
             val webTurn = ChatWebTurn(content) {
                 rawHistory.asReversed().asSequence().filter {
@@ -118,13 +124,8 @@ internal class ReplyTask(
             val searchKey = if (webTurn.allowsSearch) withContext(Dispatchers.IO) {
                 apiKeyStore.getApiKey(WebResearchOptions.BOCHA_CREDENTIAL_ID)?.trim()?.takeIf { it.isNotEmpty() }
             } else null
-            // 图片预搜快捷路径已移除：搜图意图由模型工具调用决定
-            progress.response.value = LiveChatResponse(assistantMessage.id, ChatResponseDetails())
-
             // ── 阶段 2: 上下文组装 ────────────────────────────────────────
             updateLiveDetails { it.copy(executionRecord = it.executionRecord?.copy(phase = TurnPhase.CONTEXT_ASSEMBLY)) }
-            val mainModel = state.model ?: throw IllegalStateException("主模型未设置")
-            val mainProvider = state.provider ?: throw IllegalStateException("主服务商未设置")
             val usesWebSearch = webTurn.allowsSearch && supportsDeepSeekWebSearch(mainProvider.baseUrl, mainModel.modelIdentifier)
             val visionModel = configuredVisionModel(mainModel)
             val visionProvider = visionModel?.let { vm -> state.availableProviders.firstOrNull { it.id == vm.providerId } }
@@ -153,9 +154,9 @@ internal class ReplyTask(
                 updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.IMAGE_UNDERSTANDING)) }
             }
 
-            var displayImages = if (webTurn.allowsNetwork) preparation?.displayImages.orEmpty() else emptyList()
+            var displayImages = saved?.web?.imageResult?.images ?: saved?.images ?: if (webTurn.allowsNetwork) preparation?.displayImages.orEmpty() else emptyList()
             updateLiveDetails { it.copy(webImages = displayImages) }
-            val fetchedPages = links.map { url ->
+            val fetchedPages = saved?.pages ?: links.map { url ->
                 progress.status.value = "正在读取网页…"
                 updateLiveDetails { it.startPageFetch(url) }
                 updateLiveDetails { it.copy(executionRecord = it.executionRecord?.beginStep(StepKind.PAGE_FETCH)) }
@@ -164,13 +165,14 @@ internal class ReplyTask(
                     updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.PAGE_FETCH)) }
                 }
             }
-            val imageSearch = imageLookup?.let {
+            val imageSearch = if (saved != null) saved.imageSearch else imageLookup?.let {
                 searchDisplayImages(it, searchKey, rawHistory, userMessage.id, inspectionQuestion)
             }
-            if (imageSearch != null) displayImages = imageSearch.images
+            checkpoint.imageSearch = imageSearch
+            if (saved == null && imageSearch != null) displayImages = imageSearch.images
             val imageModel = if (mainModel.hasVisionCapability()) mainModel else visionModel
             val imageProvider = if (mainModel.hasVisionCapability()) mainProvider else visionProvider
-            if (displayImages.isNotEmpty() && imageSearch?.handledVisualAnalysis != true && inspectionQuestion != null &&
+            if (saved == null && displayImages.isNotEmpty() && imageSearch?.handledVisualAnalysis != true && inspectionQuestion != null &&
                 imageModel?.hasVisionCapability() == true && imageProvider != null
             ) {
                 displayImages = describeWebImages(displayImages, inspectionQuestion, imageModel, imageProvider)
@@ -183,14 +185,11 @@ internal class ReplyTask(
             updateLiveDetails { it.copy(executionRecord = it.executionRecord
                 ?.copy(phase = TurnPhase.MODEL_REQUEST)
                 ?.beginStep(StepKind.MODEL_REQUEST)) }
-            messageRepository.updateMessage(
-                assistantMessage.copy(responseDetailsJson = progress.responseDetailsJson(ActivityState.RUNNING))
-            )
-
             val searchAgain: (suspend (String) -> ImageDisplaySearchResult)? =
                 if (imageLookup != null && imageSearch?.query != null && imageSearch.images.isEmpty() && searchKey != null) {
-                    val attempted = mutableSetOf(imageQueryKey(imageSearch.query))
-                    var found: ImageDisplaySearchResult? = null
+                    val attempted = saved?.web?.imageQueries.orEmpty().mapTo(mutableSetOf(), ::imageQueryKey)
+                    attempted.add(imageQueryKey(imageSearch.query))
+                    var found = saved?.web?.imageResult
                     { query: String ->
                         found ?: if (attempted.add(imageQueryKey(query))) {
                             searchDisplayImages(query, searchKey, imageLookup.count, inspectionQuestion).also {
@@ -208,14 +207,14 @@ internal class ReplyTask(
             currentCoroutineContext().ensureActive()
 
             // 工具执行始终开放：意图由模型决定，不再预判
-            val dispatched = mutableSetOf<CreatedMedia.Kind>()
+            val restoredKinds = if (saved == null) env.events.restoredDetails.media.map { it.kind }.toSet() else emptySet()
             val creationTools = ChatCreationTools(media.imageConfigured, media.videoConfigured, true) { tool, prompt ->
-                val current = messageRepository.getMessageById(assistantMessage.id)
+                if (tool.kind in restoredKinds) return@ChatCreationTools ChatCreationTools.Result.Generated
+                val current = assistantMessage.copy(responseDetailsJson = progress.responseDetailsJson(ActivityState.RUNNING))
                 val history = rawHistory.filterNot { it.id == assistantMessage.id } + listOfNotNull(current)
                 val plan = ChatTurnPlanner.planTool(tool, content, attachmentIds) {
                     latestImageReferences(history, excluding = userMessage.id)
                 }
-                dispatched.add(tool.kind)
                 val stepKind = if (tool.kind == CreatedMedia.Kind.IMAGE) StepKind.IMAGE_CREATION else StepKind.VIDEO_CREATION
                 updateLiveDetails { it.copy(executionRecord = it.executionRecord?.beginStep(stepKind)) }
                 val countBefore = progress.response.value?.details?.media.orEmpty().size
@@ -257,8 +256,6 @@ internal class ReplyTask(
             val historyWithEvidence = processedHistory.filterNot { it.id == opening?.id }.map {
                 if (evidence != null && it.id == userMessage.id) it.copy(text = it.text + "\n\n" + evidence) else it
             }
-            var toolLoopStopped = false
-            val pendingProgressReports = mutableListOf<String>()
             val request = ChatRequest(
                 provider = mainProvider,
                 model = mainModel,
@@ -266,6 +263,7 @@ internal class ReplyTask(
                 history = systemMessages + historyWithEvidence,
                 allowsGenerativeUI = allowsGenerativeUI,
                 webSearchEnabled = usesWebSearch,
+                coordinateNativeSearch = usesWebSearch,
                 turnContext = ChatTurnContext(fetchedPages = fetchedPages, displayImages = displayImages,
                     imageOrigin = if (imageLookup != null) ChatTurnContext.ImageOrigin.WEB_SEARCH else ChatTurnContext.ImageOrigin.USER_LINK,
                     imageSearchNotice = imageSearch?.takeIf { it.notice != null }?.modelEvidence,
@@ -278,15 +276,14 @@ internal class ReplyTask(
                             network = webTurn.allowsNetwork, searchImages = !searchKey.isNullOrBlank())
                     } else null
                 ),
-                onEvent = { event ->
-                    if (event == ChatResponseEvent.ToolLoopStopped) toolLoopStopped = true
-                    handleResponseEvent(event, onProgressReport = { text -> pendingProgressReports.add(text) })
-                },
+                onEvent = ::handleResponseEvent,
+                onDraft = env.events::draft,
                 webResearch = research,
-                creationTools = creationTools
+                creationTools = creationTools,
+                agentCheckpoint = checkpoint
             )
 
-            var reply = try {
+            val reply = try {
                 chatResponder.respond(request)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -296,20 +293,6 @@ internal class ReplyTask(
             }
             currentCoroutineContext().ensureActive()
             updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.MODEL_REQUEST)) }
-
-            // 把本轮收集到的进度消息批量写入库，保证在正式回复前呈现
-            for (reportText in pendingProgressReports) {
-                val conversationId = state.conversation?.id ?: break
-                messageRepository.insertMessage(
-                    com.xhyyxl.paperbutterfly.data.entity.MessageEntity(
-                        conversationId = conversationId,
-                        role = MessageEntity.ROLE_ASSISTANT,
-                        text = reportText,
-                        status = MessageEntity.STATUS_COMPLETED,
-                        executionMode = MessageEntity.EXECUTION_MODE_PROGRESS_REPORT
-                    )
-                )
-            }
 
             if (useGenerativeUI && webTurn.allowsNetwork &&
                 preparation?.imageLookup == null && preparation?.referencedImages == null &&
@@ -364,37 +347,7 @@ internal class ReplyTask(
     /** 供 resumeVideo 等待视频任务（事件流版本）。 */
     suspend fun waitForVideoEventPublic(task: SubmittedVideoTask, client: MediaGenerationClient,
                                         agentEventRef: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) {
-        // 复用相同逻辑，以 agentEventRef.id 作为 messageId
-        val stub = com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity(
-            id = agentEventRef.id, conversationId = agentEventRef.conversationId,
-            seq = agentEventRef.seq, kindRawValue = agentEventRef.kindRawValue,
-            payloadJson = agentEventRef.payloadJson
-        )
-        // waitForVideo expects MessageEntity; we pass a stub and handle saving externally
-        // For now just call the video wait logic directly
-        repeat(120) { attempt ->
-            if (attempt > 0) kotlinx.coroutines.delay(10_000)
-            when (val st = client.videoState(task)) {
-                MediaGenerationClient.VideoState.Queued -> {
-                    progress.status.value = "视频正在排队…"
-                    updateLiveDetails { it.recordCreation(CreatedMedia.Kind.VIDEO, ActivityState.RUNNING, "排队中") }
-                }
-                MediaGenerationClient.VideoState.Running -> {
-                    progress.status.value = "正在生成视频…"
-                    updateLiveDetails { it.recordCreation(CreatedMedia.Kind.VIDEO, ActivityState.RUNNING, "生成中") }
-                }
-                is MediaGenerationClient.VideoState.Succeeded -> {
-                    val assistantMsg = stub.toMessageEntity() ?: return
-                    saveCreatedResult(CreatedMedia(CreatedMedia.Kind.VIDEO, st.url), assistantMsg)
-                    return
-                }
-                is MediaGenerationClient.VideoState.Failed -> {
-                    updateLiveDetails { it.copy(videoTask = null).recordCreation(CreatedMedia.Kind.VIDEO, ActivityState.FAILED, error = st.message) }
-                    throw MediaGenerationClient.Failure(st.message)
-                }
-            }
-        }
-        throw MediaGenerationClient.Failure("视频仍在服务端生成，可以稍后查询结果。")
+        waitForVideo(task, client, checkNotNull(agentEventRef.toMessageEntity()))
     }
 
     internal suspend fun executeCreation(plan: ChatCreationPlan, history: List<MessageEntity>,
@@ -470,7 +423,7 @@ internal class ReplyTask(
                         updateLiveDetails { it.startCreation(CreatedMedia.Kind.VIDEO, "提交任务") }
                     }
                     updateLiveDetails { it.copy(videoTask = task) }
-                    persistMediaDetails(assistant.id)
+                    env.events.flush()
                     waitForVideo(task, video, assistant)
                 }
             }
@@ -519,13 +472,7 @@ internal class ReplyTask(
             details.copy(media = details.media + media, videoTask = if (media.kind == CreatedMedia.Kind.VIDEO) null else details.videoTask)
                 .recordCreation(media.kind, ActivityState.COMPLETED)
         }
-        persistMediaDetails(assistant.id)
-    }
-
-    private suspend fun persistMediaDetails(messageId: String) {
-        val details = progress.response.value?.details ?: return
-        val message = messageRepository.getMessageById(messageId) ?: return
-        messageRepository.updateMessage(message.copy(responseDetailsJson = kotlinx.serialization.json.Json.encodeToString(details)))
+        env.events.flush()
     }
 
     private fun markCreationFailed(error: String) { updateLiveDetails { it.failActiveCreation(error) } }
@@ -549,7 +496,7 @@ internal class ReplyTask(
         val provider = checkNotNull(state.provider) { "主服务商未设置。" }
         val model = checkNotNull(state.model) { "主模型未设置。" }.copy(maximumOutputTokens = 512)
         val key = withContext(Dispatchers.IO) { apiKeyStore.getApiKey(provider.id) }
-        val description = chatResponder.respond(ChatRequest(provider, model, key, listOf(
+        val description = chatResponder.respondOnce(ChatRequest(provider, model, key, listOf(
             MessageEntityStub(role = MessageEntity.ROLE_SYSTEM, text = ChatCreationPlan.CONTEXT_INSTRUCTIONS),
             MessageEntityStub(role = MessageEntity.ROLE_USER, text = "$contextLabel\n${context.joinToString("\n\n")}\n\n$requestLabel\n$request")
         )))
@@ -569,7 +516,7 @@ internal class ReplyTask(
         val provider = checkNotNull(state.provider) { "主服务商未设置。" }
         val model = checkNotNull(state.model) { "主模型未设置。" }.copy(maximumOutputTokens = maximumOutputTokens)
         val key = withContext(Dispatchers.IO) { apiKeyStore.getApiKey(provider.id) }
-        return chatResponder.respond(ChatRequest(provider, model, key, listOf(
+        return chatResponder.respondOnce(ChatRequest(provider, model, key, listOf(
             MessageEntityStub(role = MessageEntity.ROLE_SYSTEM, text = instructions),
             MessageEntityStub(role = MessageEntity.ROLE_USER, text = input)
         )))
@@ -578,12 +525,12 @@ internal class ReplyTask(
     private suspend fun runCreativeAgent(instructions: String, input: String): String =
         requestText(instructions, input, maximumOutputTokens = 2_048)
 
-    private fun handleResponseEvent(event: ChatResponseEvent, onProgressReport: (String) -> Unit = {}) {
+    private fun handleResponseEvent(event: ChatResponseEvent) {
         when (event) {
             is ChatResponseEvent.Status -> progress.status.value = event.text
             is ChatResponseEvent.ResearchActivity -> {
                 updateLiveDetails { it.recordResearchActivity(event.activity) }
-                progress.status.value = if (event.activity.state == ActivityState.RUNNING) "正在${event.activity.title}…" else "正在整理资料…"
+                progress.status.value = if (event.activity.state == ActivityState.RUNNING) appText("正在${event.activity.title}…", appText(event.activity.title) + "…") else "正在整理资料…"
             }
             is ChatResponseEvent.ContextTrimmed -> updateLiveDetails { it.recordContextTrim(event.omittedMessages) }
             ChatResponseEvent.ToolLoopStopped -> Unit
@@ -595,11 +542,11 @@ internal class ReplyTask(
                 updateLiveDetails { it.record(event, includeReasoning = false) }
                 if (event.phase != SearchPhase.SUMMARY) {
                     val title = progress.response.value?.details?.runningWebActivity?.title
-                    progress.status.value = if (title == null) "正在整理资料…" else "正在$title…"
+                    progress.status.value = if (title == null) "正在整理资料…" else appText("正在$title…", appText(title) + "…")
                 }
             }
             ChatResponseEvent.Answer -> progress.status.value = "正在回答…"
-            is ChatResponseEvent.ProgressReport -> onProgressReport(event.text)
+            is ChatResponseEvent.ProgressReport -> if (state.conversation?.characterId == null) env.events.report(event.text)
         }
     }
 
@@ -645,7 +592,7 @@ internal class ReplyTask(
         val mainModel = state.model ?: throw IllegalStateException("主模型未设置")
         val mainProvider = state.provider ?: throw IllegalStateException("主服务商未设置")
 
-        val rawHistory = messageRepository.getMessagesByConversation(conversationId)
+        val rawHistory = env.events.history
         val opening = rawHistory.firstOrNull()?.takeIf {
             it.role == MessageEntity.ROLE_ASSISTANT &&
                 it.status == MessageEntity.STATUS_COMPLETED && it.clientRequestId == null
@@ -667,7 +614,7 @@ internal class ReplyTask(
                 && it.id != opening?.id }
             .map { MessageEntityStub(role = it.role, text = it.text) }
 
-        progress.response.value = LiveChatResponse(assistantMessage.id, ChatResponseDetails())
+        progress.response.value = LiveChatResponse(assistantMessage.id, env.events.restoredDetails)
         progress.status.value = "正在生成回复…"
 
         val request = ChatRequest(
@@ -677,11 +624,12 @@ internal class ReplyTask(
             history = systemMessages + history,
             allowsGenerativeUI = false,
             webSearchEnabled = false,
+            onDraft = env.events::draft,
             onEvent = { event -> handleResponseEvent(event) }
         )
 
         val reply = try {
-            chatResponder.respond(request)
+            chatResponder.respondOnce(request)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -988,13 +936,15 @@ internal class ReplyTask(
     }
 
     companion object {
-        internal suspend fun mediaAvailability(env: TurnTaskEnv): ChatMediaAvailability {
-            val mediaPreferences = MediaPreferences(env.appContext)
+        internal suspend fun mediaAvailability(env: TurnTaskEnv) = mediaAvailability(env.appContext, env.apiKeyStore)
+
+        internal suspend fun mediaAvailability(appContext: android.content.Context, apiKeyStore: com.xhyyxl.paperbutterfly.security.ApiKeyStore): ChatMediaAvailability {
+            val mediaPreferences = MediaPreferences(appContext)
             suspend fun isConfigured(kind: CreatedMedia.Kind): Boolean {
                 return try {
                     val settings = mediaPreferences.settings(kind)
                     if (settings.model.isBlank()) return false
-                    val stored = withContext(Dispatchers.IO) { env.apiKeyStore.getApiKey(mediaPreferences.credentialId(kind)) }
+                    val stored = withContext(Dispatchers.IO) { apiKeyStore.getApiKey(mediaPreferences.credentialId(kind)) }
                     mediaPreferences.key(stored, settings) != null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1013,12 +963,7 @@ internal class ReplyTask(
                 }
                 details.copy(galleryManifest = GalleryManifest.capture(message.id, attachments + created + displayed, details.galleryManifest))
             }
-            env.messageRepository.updateMessage(message.copy(
-                text = reply,
-                status = MessageEntity.STATUS_COMPLETED,
-                updatedAt = System.currentTimeMillis(),
-                responseDetailsJson = env.progress.responseDetailsJson(ActivityState.COMPLETED)
-            ))
+            env.events.complete(reply)
         }
     }
 }

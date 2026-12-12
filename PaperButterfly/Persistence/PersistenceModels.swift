@@ -215,10 +215,15 @@ final class CharacterProfileEntity {
 
     @MainActor
     func savedConversation(in context: ModelContext) throws -> ConversationEntity? {
+        try linkedConversations(in: context).first
+    }
+
+    @MainActor
+    private func linkedConversations(in context: ModelContext) throws -> [ConversationEntity] {
         let profileID = id
         return try context.fetch(FetchDescriptor<ConversationEntity>(
             predicate: #Predicate { $0.characterID == profileID }
-        )).first
+        ))
     }
 
     @MainActor
@@ -228,6 +233,7 @@ final class CharacterProfileEntity {
                 modelProfileID = conversation.modelProfileID
                 visionModelProfileID = conversation.visionModelProfileID
             }
+            try prepareOpening(for: conversation, in: context)
             if context.hasChanges { try context.save() }
             return conversation
         }
@@ -238,9 +244,8 @@ final class CharacterProfileEntity {
         )
         modelProfileID = conversation.modelProfileID
         context.insert(conversation)
-        // 角色开场白的写入委托给 CharacterProfileEntity+Events 扩展
-        try CharacterProfileEntity.writeOpening(greeting, conversationID: id, context: context)
         do {
+            try prepareOpening(for: conversation, in: context)
             try context.save()
         } catch {
             context.rollback()
@@ -255,20 +260,19 @@ final class CharacterProfileEntity {
         conversation.systemPrompt = systemPrompt
         if let modelProfileID { conversation.modelProfileID = modelProfileID }
         conversation.visionModelProfileID = visionModelProfileID
-        // 开场白更新委托给 CharacterProfileEntity+Events 扩展
-        try CharacterProfileEntity.updateOpening(greeting, conversationID: conversation.id, context: context)
+        try prepareOpening(for: conversation, in: context)
+        for other in try linkedConversations(in: context) where other.id != conversation.id {
+            try prepareOpening(for: other, in: context)
+        }
     }
 
     @MainActor
     func deleteWithChat(in context: ModelContext) throws {
         let profileID = id
-        let conversations = try context.fetch(FetchDescriptor<ConversationEntity>(
-            predicate: #Predicate { $0.characterID == profileID }
-        ))
+        let conversations = try linkedConversations(in: context)
         let conversationIDs = Set(conversations.map(\.id)).union([profileID])
         do {
             for conversationID in conversationIDs {
-                // 删除事件流（替代原 MessageEntity 删除）
                 let descriptor = FetchDescriptor<TurnEventEntity>(
                     predicate: #Predicate { $0.conversationID == conversationID }
                 )
@@ -286,7 +290,7 @@ final class CharacterProfileEntity {
 }
 
 /// 对话事件流中的一条事件（SwiftData 持久化层）。
-/// 这是整个对话存储的唯一原子单元，MessageEntity 已删除。
+/// 会话记录由事件组成。
 /// 对齐 Codex ThreadItemPayload 模型。
 @Model
 final class TurnEventEntity {
@@ -351,6 +355,9 @@ extension TurnEventEntity {
             return decode(ChatActivity.self).map { .imageAnalysis($0) }
         case .contextTrim:
             return decode(ChatActivity.self).map { .contextTrim($0) }
+        case .agentCheckpoint:
+            // The transcript is private to the loop, never rendered or sent as chat history.
+            return .agentCheckpoint
         case .executionRecord:
             return decode(TurnExecutionRecord.self).map { .executionRecord($0) }
         case .agentMessage:

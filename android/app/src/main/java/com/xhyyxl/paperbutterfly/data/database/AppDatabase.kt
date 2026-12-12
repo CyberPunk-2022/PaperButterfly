@@ -87,16 +87,9 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * v7 → v8：MessageEntity 整体替换为 TurnEventEntity 事件流。
-         * 旧数据不迁移（有意为之的破坏性变更）：
-         * - 删除 messages 表
-         * - 新建 turn_events 表
-         * 用户历史记录清空，发版说明注明"历史记录已重置"。
-         */
+        // Preserve the released Android history and attachment paths before retiring messages.
         private val EVENT_STREAM_MIGRATION = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("DROP TABLE IF EXISTS messages")
                 db.execSQL("""
                     CREATE TABLE turn_events (
                         id TEXT NOT NULL PRIMARY KEY,
@@ -108,6 +101,9 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
                 db.execSQL("CREATE INDEX index_turn_events_conversationId_seq ON turn_events(conversationId, seq)")
+                migrateMessages(db)
+                verifyMigratedMessages(db)
+                db.execSQL("DROP TABLE messages")
             }
         }
 

@@ -1,6 +1,6 @@
 # 手机端 Agent 增强能力方案
 
-提案中，尚未实施。2026-12-10。iOS、Android。
+2026-12-10 提案。2026-12-12 双端已实现主动汇报、同轮工具结果恢复与创作提交保护。下文其余能力仍为设计目标。当前行为及边界见 [F_11](features/F_11_mobile-agent.md#工具调用中断与恢复)。
 
 依托 [Turn 执行引擎](TURN_ENGINE_DESIGN.md)的分层结构，在手机上补齐五项 Agent 核心能力：中断恢复、Agent 主动通信（Ask User + Report Progress）、长任务进度可见、跨轮持续任务。这些能力对齐移动端的真实约束，不引入 PC 端才有意义的能力（代码执行、多 Agent 树、沙箱权限）。
 
@@ -163,6 +163,8 @@ TurnExecutionRecord 新增：
 ---
 
 ### 2b. Report Progress（主动汇报）
+
+当前事件流架构下的双端实施顺序和验收条件见 [Agent 主动汇报与执行过程 TODO](AGENT_PROGRESS_TODO.md)。
 
 #### 设计原则
 

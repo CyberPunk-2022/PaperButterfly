@@ -44,9 +44,10 @@ import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
 import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
-import com.xhyyxl.paperbutterfly.data.repository.MessageRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
+import com.xhyyxl.paperbutterfly.domain.AgentLoop
+import com.xhyyxl.paperbutterfly.domain.ModelClient
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
 import com.xhyyxl.paperbutterfly.domain.ChatRequest
 import com.xhyyxl.paperbutterfly.domain.ChatTurnContext
@@ -63,6 +64,7 @@ import com.xhyyxl.paperbutterfly.openui.OpenUIRuntime
 import com.xhyyxl.paperbutterfly.security.ApiKeyStore
 import com.xhyyxl.paperbutterfly.ui.chat.ChatScreen
 import com.xhyyxl.paperbutterfly.ui.chat.ChatUiState
+import com.xhyyxl.paperbutterfly.ui.chat.toMessageEntity
 import com.xhyyxl.paperbutterfly.ui.chat.ChatViewModel
 import com.xhyyxl.paperbutterfly.ui.chat.DirectTurnExecutor
 import com.xhyyxl.paperbutterfly.ui.chat.TurnExecutor
@@ -128,7 +130,7 @@ class OpenUIChatTest {
         val provider = ProviderProfileEntity(name = "本地测试", providerType = "openai_compatible", baseUrl = "https://example.invalid")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "fixture")
         val conversations = ConversationRepository(database)
-        val messages = MessageRepository(database.messageDao())
+        val messages = database.eventRepository()
         val plain = "欢迎回来。今天想聊些什么？"
         val cardLead = "可以从这两件事开始。"
         val card = """root = Card([Text("今日安排"), Text("上午整理笔记，下午准备汇报。")])"""
@@ -154,9 +156,9 @@ class OpenUIChatTest {
                     val keyStore = ApiKeyStore(null)
                     ChatViewModel(context, conversationId, conversations, messages,
                         ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
-                        keyStore, application.titleProvider,
+                        keyStore, application.modelProvider,
                         directExecutor = { state, progress ->
-                            DirectTurnExecutor(context, conversationId, messages, keyStore, application.chatResponder,
+                            DirectTurnExecutor(context, conversationId, messages, keyStore, AgentLoop(ModelClient(application.modelProvider::sample)),
                                 application.imageUnderstandingPipeline, state, progress)
                         })
                 }
@@ -274,7 +276,7 @@ class OpenUIChatTest {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         val client = HttpClient(engine)
         try {
-            val repository = MessageRepository(database.messageDao())
+            val repository = database.eventRepository()
             val keys = ApiKeyStore(null)
             val provider = ProviderProfileEntity(name = "测试", providerType = "openai_compatible", baseUrl = "https://api.deepseek.com/v1")
             val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "deepseek-flash")
@@ -284,14 +286,14 @@ class OpenUIChatTest {
                 status = MessageEntity.STATUS_STREAMING, executionMode = DirectTurnExecutor.MODE, clientRequestId = "repair-test")
             repository.insertMessage(user)
             repository.insertMessage(assistant)
-            val progress = TurnProgress(repository)
+            val progress = TurnProgress()
             val executor = DirectTurnExecutor(context, conversation.id, repository, keys,
-                OpenAICompatibleProvider(client, repository), ImageUnderstandingPipeline(client, repository, keys),
+                AgentLoop(ModelClient(OpenAICompatibleProvider(client)::sample)), ImageUnderstandingPipeline(client, repository, keys),
                 ChatUiState(conversation = conversation, model = model, provider = provider), progress)
-            val turn = async { executor.execute(user, assistant) }
+            val turn = async { executor.execute(checkNotNull(repository.event(user.id)), checkNotNull(repository.event(assistant.id))) }
             try {
                 withTimeout(4_000) { repairStarted.await() }
-                val live = requireNotNull(repository.getMessageById(assistant.id))
+                val live = requireNotNull(repository.savedMessage(assistant.id))
                 assertEquals(MessageEntity.STATUS_STREAMING, live.status)
                 assertEquals("正在回答…", progress.status.value)
                 assertEquals(listOf(MarkdownBlock.Paragraph("🦋 前文")), MarkdownBlockParser.parse(live.text, true, true))
@@ -299,7 +301,7 @@ class OpenUIChatTest {
                 releaseRepair.complete(Unit)
             }
             turn.await()
-            val saved = requireNotNull(repository.getMessageById(assistant.id))
+            val saved = requireNotNull(repository.savedMessage(assistant.id))
             val blocks = MarkdownBlockParser.parse(saved.text, true)
             assertEquals(MessageEntity.STATUS_COMPLETED, saved.status)
             assertEquals(corrected, (blocks[1] as MarkdownBlock.OpenUI).program)
@@ -344,7 +346,7 @@ class OpenUIChatTest {
         HttpClient(engine).use { client ->
             val provider = ProviderProfileEntity(name = "Test", providerType = "openai_compatible", baseUrl = "https://api.openai.com/v1")
             val model = ModelProfileEntity(providerId = provider.id, displayName = "Test", modelIdentifier = "gpt-5.5")
-            val result = OpenAICompatibleProvider(client, null).respond(ChatRequest(
+            val result = AgentLoop(ModelClient(OpenAICompatibleProvider(client)::sample)).respond(ChatRequest(
                 provider, model, null, listOf(MessageEntityStub(role = "user", text = "用卡片显示票价")),
                 turnContext = ChatTurnContext(cardPrompt = OpenUIRuntime.prompt),
             ))
@@ -516,7 +518,7 @@ class OpenUIChatTest {
         val provider = ProviderProfileEntity(name = "本地测试", providerType = "openai_compatible", baseUrl = "https://example.invalid")
         val model = ModelProfileEntity(providerId = provider.id, displayName = "固定回复", modelIdentifier = "fixture")
         val conversations = ConversationRepository(database)
-        val messages = MessageRepository(database.messageDao())
+        val messages = database.eventRepository()
         try {
             runBlocking {
                 database.providerProfileDao().insertProvider(provider)
@@ -525,10 +527,11 @@ class OpenUIChatTest {
             }
             val executor = object : TurnExecutor {
                 override val mode = "direct"
-                override suspend fun execute(userMessage: MessageEntity, assistantMessage: MessageEntity) {
-                    if (userMessage.text == stopPrompt) stopped.await()
+                override suspend fun execute(userMessage: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity,
+                                             assistantMessage: com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity) {
+                    if (messages.savedMessage(userMessage.id)?.text == stopPrompt) stopped.await()
                     release.await()
-                    messages.updateMessage(assistantMessage.copy(
+                    messages.updateFixture(checkNotNull(messages.savedMessage(assistantMessage.id)).copy(
                         text = fixture,
                         status = MessageEntity.STATUS_COMPLETED,
                         responseDetailsJson = Json.encodeToString(ChatResponseDetails.serializer(), details),
@@ -543,7 +546,7 @@ class OpenUIChatTest {
                 initializer {
                     ChatViewModel(context, conversationId, conversations, messages,
                         ModelRepository(database.modelProfileDao()), ProviderRepository(database.providerProfileDao()),
-                        ApiKeyStore(null), (context.applicationContext as PaperButterflyApplication).titleProvider,
+                        ApiKeyStore(null), (context.applicationContext as PaperButterflyApplication).modelProvider,
                         directExecutor = { _, _ -> error("unexpected direct executor") },
                         selectExecutor = { _, _ -> executor })
                 }
@@ -558,7 +561,7 @@ class OpenUIChatTest {
             ui.onNodeWithContentDescription("发送").performClick()
             ui.mainClock.autoAdvance = false
             release.complete(Unit)
-            ui.waitUntil(5_000) { viewModel.messages.value?.lastOrNull()?.text == fixture && !viewModel.isSending.value }
+            ui.waitUntil(5_000) { viewModel.turns.value?.lastOrNull()?.finalAnswer?.toMessageEntity()?.text == fixture && !viewModel.isSending.value }
             val scroll = ui.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
             val sendButton = ui.onNodeWithContentDescription("发送")
             val finishPreview = ui.onNodeWithContentDescription("显示完整回复")
@@ -625,7 +628,7 @@ class OpenUIChatTest {
             sendButton.performClick()
             ui.onNodeWithContentDescription("停止生成").performClick()
             ui.waitUntil(5_000) {
-                viewModel.messages.value?.lastOrNull()?.status == MessageEntity.STATUS_CANCELLED && !viewModel.isSending.value
+                viewModel.turns.value?.lastOrNull()?.finalAnswer?.toMessageEntity()?.status == MessageEntity.STATUS_CANCELLED && !viewModel.isSending.value
             }
             sendButton.assertExists()
             draft.assertIsNotFocused()

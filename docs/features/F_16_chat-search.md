@@ -1,6 +1,6 @@
 # F_16 聊天记录搜索
 
-状态：iOS 和 Android 已实现。双端模拟器已验证搜索入口、多条命中聚合与逐条查看、消息定位、空会话和提前返回，以及网页卡片离线加载时生成的文字。更新日期：2026-12-08。
+状态：iOS 和 Android 已实现。双端模拟器已验证搜索入口、多条命中聚合与逐条查看、消息定位、空会话和提前返回，以及网页卡片离线加载时生成的文字。2026-12-12 已对齐事件流检索和定位。[验证记录](VALIDATION.md#主动汇报与事件流)
 
 [构建、测试和设备覆盖](VALIDATION.md#聊天记录搜索)
 
@@ -56,8 +56,8 @@
 消息正文、卡片摘要和卡片内显示的文字均可搜索。卡片程序源码不参与匹配。各文本片段独立匹配，结果摘要取自实际命中的片段。一条消息同时命中正文、摘要或多个卡片时仍只计一条。点击结果定位到承载该卡片的消息。
 
 - **卡片文字的范围**：以打开历史消息时能够从本机记录还原的内容为准，包括标题、段落、按钮和选项文字、表头、表格单元格、图例以及可展开或翻面的本地文字。网页型卡片在离线的隔离 WebView 中加载本地 HTML，读取初次加载后约 400 ms 的渲染文字。卡内脚本生成的 DOM 文字可以命中，标签、脚本、样式源码和被 CSS 从文本流隐藏的内容跳过。渲染超时或不可用时，只有纯静态 HTML 可以回退到直接提取。需要联网、用户交互、绘在画布上或在这次快照之后才出现的内容不计入本地历史搜索。
-- **iOS**：结构化卡片回复同时保存 `generativeReplyData` 和 `textSnapshot`（写入 `MessageEntity.text`）。从 Markdown 块读取正文，从卡片块读取已保存的可读摘要，从同一张卡片的渲染结果提取卡内文字。旧消息按实际保存形式读取原文围栏或可读快照，只有可读快照时仍搜索已保存的正文和摘要。
-- **Android**：`MessageEntity.text` 保存回复原文。对支持卡片的普通对话助手消息，复用聊天渲染的围栏识别和旧卡片解码，从围栏外读取正文，从卡片解析结果取摘要和卡内文字。用户消息、角色对话正文及普通 Markdown 代码示例按现有文本范围搜索。
+- **iOS** 从 `userMessage` 与已完成的 `agentMessage(finalAnswer)` 事件读取正文，从同一轮的 `generativeReply` 事件读取正文块、摘要和卡内渲染文字。搜索结果定位到回复事件。只有正文事件时，从已保存的原文围栏或可读快照取词。
+- **Android** 从 Room 事件的 payload 解码用户正文和已完成的正式答复。对支持卡片的普通对话助手消息，复用聊天渲染的围栏识别和旧卡片解码，从围栏外读取正文，从卡片解析结果取摘要和卡内文字。用户消息、角色对话正文及普通 Markdown 代码示例按现有文本范围搜索。
 
 双端从共享卡片运行时的可读摘要和已校验的渲染结果中提取文本。卡内文字按组件实际展示的字段读取，不能只用可能截断或省略字段的摘要代替，也不能将组件属性或程序原样拼入搜索文本。卡片无法在本地还原时，仍可搜索已保存的正文和可读摘要。搜索在未打开过卡片、没有渲染缓存时也应得到相同结果。
 
@@ -75,29 +75,12 @@ AND 至少有一段非空的可搜索文本
 
 | 排除项 | 原因 | 识别与处理 |
 |--------|------|-----------|
-| 角色开场白 | 首次打开角色对话才落库，搜索前后结果不一致；属于角色设定，不是对话正文 | **仅限角色对话**（`conversation.characterId != null`）中，`role='assistant' AND clientRequestId IS NULL` 的首条消息。普通对话里 `clientRequestId IS NULL` 的旧 assistant 消息正常参与搜索 |
+| 角色开场白 | 属于角色设定 | 仅排除角色会话中位于首次用户发言之前的开场白 |
+| 主动汇报与运行状态 | 仅供查看执行过程 | 两端都只取用户消息和已完成的 finalAnswer，跳过 commentary、草稿、工具活动及来源元数据 |
 | 角色人物设定 | 存于 `CharacterProfileEntity`，不落入消息表 | 天然排除 |
 | 卡片程序源码 | 描述或驱动卡片的代码不属于卡片文字 | 仅从卡片摘要及渲染结果提取文本，原文围栏内容不直接参与匹配或生成结果片段 |
 | 图片消息 | 无文本内容 | 没有可搜索文本片段 |
 | 失败/取消消息 | 用户未看到完整内容 | `status != 'completed'` |
-
-**开场白的精确识别**（角色对话专属）：
-
-```sql
--- Android SQL 中的开场白排除条件（仅对 characterId IS NOT NULL 的会话生效）
-NOT (
-    c.characterId IS NOT NULL
-    AND m.role = 'assistant'
-    AND m.clientRequestId IS NULL
-    AND m.id = (
-        SELECT id FROM messages
-        WHERE conversationId = c.id
-        ORDER BY createdAt ASC LIMIT 1
-    )
-)
-```
-
-iOS 侧同理：在分组统计时，仅对角色对话（`conversation.characterID != nil`）跳过 `clientRequestID == nil` 的第一条 assistant 消息。
 
 ### 匹配规则（双端统一）
 
@@ -141,32 +124,9 @@ searchQuery
 
 ### 数据层
 
-#### 通用 SQL 过滤片段
+#### 事件流过滤
 
-```sql
--- 可搜索消息的基础条件（Android SQL 片段）
-m.role IN ('user', 'assistant')
-AND m.status = 'completed'
-AND trim(m.text) != ''
-AND NOT (                                   -- 排除角色开场白（仅限角色对话）
-    c.characterId IS NOT NULL
-    AND m.role = 'assistant'
-    AND m.clientRequestId IS NULL
-    AND m.id = (
-        SELECT id FROM messages WHERE conversationId = m.conversationId
-        ORDER BY createdAt ASC LIMIT 1
-    )
-)
-AND CASE
-    WHEN c.characterId IS NULL
-         AND m.role = 'assistant'
-         AND (instr(m.text, :openUIFence) > 0 OR instr(m.text, :widgetFence) > 0)
-        THEN 1
-    ELSE m.text LIKE '%' || :escapedQuery || '%' ESCAPE '\'
-END
-```
-
-Android 的 SQL 直接纳入带现有 OpenUI 或旧 Widget 围栏标记的普通对话助手消息，其余候选消息按 SQLite 的 ASCII 大小写规则在原文中筛选。卡片候选由应用层读取摘要和卡内文字，因为表格、图例和组件渲染可能生成原文里没有的短语。候选结果按消息 ID 去重，应用层逐段匹配可搜索文本后再选最近命中、生成摘要并聚合计数。
+Android 在 turn_events 中按会话范围选择 userMessage 和 agentMessage，角色会话开头的助手开场白除外。查询词先按 JSON 字符串编码，再转义 LIKE 特殊字符。带 OpenUI 或旧 Widget 围栏的普通对话助手消息直接进入候选。解码后按消息阶段与完成状态过滤，最终只在正文、摘要及卡内可读文字中查找。iOS 从同一轮的事件中关联正式答复和卡片。两端均按正式消息 ID 计数和定位。
 
 卡片候选和组件解析在后台按批处理。网页型卡片需要时在主线程短暂创建专用 WebView，使用相同的本地快照页，搜索取消后销毁。超时结果不进入缓存。清空搜索后旧结果失效。
 

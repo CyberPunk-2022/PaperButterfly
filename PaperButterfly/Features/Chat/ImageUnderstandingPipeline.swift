@@ -301,7 +301,7 @@ final class ImageUnderstandingPipeline {
         for turn in turns {
             for event in turn.attachments {
                 guard case .userAttachment(let p) = event.payload else { continue }
-                result[p.id] = (p.fileURL, p.mimeType)
+                result[p.id] = (p.resolvedFileURL, p.mimeType)
             }
         }
         return result

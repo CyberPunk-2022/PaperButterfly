@@ -29,7 +29,7 @@ class RemoteModelsFetcher(private val client: HttpClient) {
      * @throws RemoteModelsException 连接失败、HTTP 错误或响应中没有任何模型
      */
     suspend fun fetch(baseUrl: String, apiKey: String, providerType: String): List<RemoteModelEntry> {
-        val provider = OpenAICompatibleProvider(client, null)
+        val provider = OpenAICompatibleProvider(client)
         try {
             val models = provider.fetchAvailableModels(baseUrl, apiKey, providerType)
             if (models.isEmpty()) {

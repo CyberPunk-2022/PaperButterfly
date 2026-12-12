@@ -3,7 +3,7 @@ import Foundation
 // MARK: - TurnEventKind
 
 /// 对话事件流中每条事件的类型。对齐 Codex ThreadItemPayload。
-/// 整个对话存储为按 seq 排列的事件流，MessageEntity 不再存在。
+/// 会话内的事件按 seq 排列。
 public enum TurnEventKind: String, Codable, Sendable, Equatable {
     // ── 用户侧 ────────────────────────────────────────
     /// 用户发的文字消息（开启一个新 turn）
@@ -26,6 +26,7 @@ public enum TurnEventKind: String, Codable, Sendable, Equatable {
     case contextTrim
     /// TurnExecutionRecord 快照（phase 变化时覆写 latest）
     case executionRecord
+    case agentCheckpoint
 
     // ── 助手侧 — 产出 ──────────────────────────────────
     /// 助手发出的文字。phase 区分正式回复和进度消息：
@@ -124,6 +125,8 @@ public struct AgentMessagePayload: Codable, Sendable, Equatable {
     public var status: TurnMessageStatus
     public var errorMessage: String?
     public var modelIdentifier: String?
+    /// Citations can arrive only in the provider summary, without a matching activity.
+    public var references: ChatResponseDetails?
 
     public init(text: String, phase: TurnMessagePhase = .finalAnswer,
                 status: TurnMessageStatus = .completed,
@@ -152,6 +155,7 @@ public enum TurnEventPayload: Sendable, Equatable {
     case imageAnalysis(ChatActivity)
     case contextTrim(ChatActivity)
     case executionRecord(TurnExecutionRecord)
+    case agentCheckpoint
     case agentMessage(AgentMessagePayload)
     case webImage(ChatWebImage)
     case createdMedia(CreatedMedia)
@@ -185,6 +189,17 @@ public struct TurnEvent: Identifiable, Sendable, Equatable {
     }
 }
 
+extension TurnEvent {
+    public var visibleActivity: ChatActivity? {
+        switch payload {
+        case .webSearch(let row), .pageFetch(let row), .imageSearch(let row),
+             .imageAnalysis(let row), .contextTrim(let row):
+            return row.kind == .thinking ? nil : row
+        default: return nil
+        }
+    }
+}
+
 // MARK: - TurnView（渲染模型）
 
 /// 一次用户发送 → 助手回复的完整 turn，由事件流分组构成。
@@ -202,12 +217,35 @@ public struct TurnView: Sendable, Equatable {
         self.agentEvents = agentEvents
     }
 
+    /// 开场白没有真实的用户消息，视图用负序号标记占位事件。
+    public var isOpening: Bool { userEvent.seq < 0 }
+
     /// 正式回复事件（phase = finalAnswer）
     public var finalAnswer: TurnEvent? {
         agentEvents.last {
             if case .agentMessage(let p) = $0.payload { return p.isFinalAnswer }
             return false
         }
+    }
+
+    /// Preserve the first position and identity of a call when replaying older start/finish pairs.
+    /// The reserved answer row is rendered separately, after this sequence.
+    public var processEvents: [TurnEvent] {
+        var rows: [TurnEvent] = []
+        var indices: [String: Int] = [:]
+        for event in agentEvents {
+            if let activity = event.visibleActivity {
+                if let index = indices[activity.id] {
+                    rows[index].payload = event.payload
+                } else {
+                    indices[activity.id] = rows.count
+                    rows.append(event)
+                }
+            } else if case .agentMessage(let message) = event.payload, message.isProgressMessage {
+                rows.append(event)
+            }
+        }
+        return rows
     }
 
     /// 进度消息事件（phase = commentary），按 seq 顺序
@@ -284,28 +322,26 @@ public func groupIntoTurns(_ events: [TurnEvent]) -> [TurnView] {
     var currentAttachments: [TurnEvent] = []
     var currentAgentEvents: [TurnEvent] = []
 
+    func flushTurn() {
+        if let currentUser {
+            turns.append(TurnView(userEvent: currentUser, attachments: currentAttachments, agentEvents: currentAgentEvents))
+        } else if let opening = currentAgentEvents.first(where: {
+            if case .agentMessage(let payload) = $0.payload { return payload.isFinalAnswer }
+            return false
+        }) {
+            // Keep the view identity stable across edits, confirmation dialogs and history reloads.
+            let placeholder = TurnEvent(
+                id: opening.id, conversationId: opening.conversationId, seq: -1, kind: .userMessage,
+                payload: .userMessage(UserMessagePayload(text: "")), createdAt: opening.createdAt
+            )
+            turns.append(TurnView(userEvent: placeholder, agentEvents: currentAgentEvents))
+        }
+    }
+
     for event in sorted {
         switch event.kind {
         case .userMessage:
-            if let user = currentUser {
-                turns.append(TurnView(userEvent: user,
-                                      attachments: currentAttachments,
-                                      agentEvents: currentAgentEvents))
-            } else if !currentAgentEvents.isEmpty {
-                // 开场白：agent 事件在首个 userMessage 之前（如角色开场白），
-                // 合成一个空 userMessage 占位，渲染层检查 text.isEmpty 跳过用户气泡
-                let placeholder = TurnEvent(
-                    id: UUID(),
-                    conversationId: event.conversationId,
-                    seq: -1,
-                    kind: .userMessage,
-                    payload: .userMessage(UserMessagePayload(text: "")),
-                    createdAt: event.createdAt
-                )
-                turns.append(TurnView(userEvent: placeholder,
-                                      attachments: [],
-                                      agentEvents: currentAgentEvents))
-            }
+            flushTurn()
             currentUser = event
             currentAttachments = []
             currentAgentEvents = []
@@ -320,26 +356,7 @@ public func groupIntoTurns(_ events: [TurnEvent]) -> [TurnView] {
         }
     }
 
-    if let user = currentUser {
-        turns.append(TurnView(userEvent: user,
-                              attachments: currentAttachments,
-                              agentEvents: currentAgentEvents))
-    } else if !currentAgentEvents.isEmpty {
-        // 事件流中只有 agent 事件（极少见），同样用占位符
-        let first = currentAgentEvents[0]
-        let placeholder = TurnEvent(
-            id: UUID(),
-            conversationId: first.conversationId,
-            seq: -1,
-            kind: .userMessage,
-            payload: .userMessage(UserMessagePayload(text: "")),
-            createdAt: first.createdAt
-        )
-        turns.append(TurnView(userEvent: placeholder,
-                              attachments: [],
-                              agentEvents: currentAgentEvents))
-    }
-
+    flushTurn()
     return turns
 }
 
@@ -349,7 +366,11 @@ extension ChatResponseDetails {
     /// 从一个 turn 的助手事件重建 ChatResponseDetails。
     /// 这是唯一的重建路径，流式和历史回放使用同一个函数，消除两个来源的分歧。
     public static func rebuild(from agentEvents: [TurnEvent]) -> ChatResponseDetails {
-        var details = ChatResponseDetails()
+        let references = agentEvents.reversed().compactMap { event -> ChatResponseDetails? in
+            guard case .agentMessage(let message) = event.payload, message.isFinalAnswer else { return nil }
+            return message.references
+        }.first
+        var details = references ?? ChatResponseDetails()
         for event in agentEvents {
             switch event.payload {
             case .agentThinking(let activity),
@@ -363,7 +384,7 @@ extension ChatResponseDetails {
             case .webImage(let image):
                 var current = details.displayImages
                 current.append(image)
-                details.setDisplayImages(current)
+                details.setDisplayImages(current, comparison: details.displayImagesSideBySide)
 
             case .createdMedia(let media):
                 details.appendMedia(media)

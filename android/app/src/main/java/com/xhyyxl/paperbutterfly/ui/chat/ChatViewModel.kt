@@ -1,8 +1,10 @@
 package com.xhyyxl.paperbutterfly.ui.chat
 
 import com.xhyyxl.paperbutterfly.localization.AppLocalization
+import com.xhyyxl.paperbutterfly.localization.appText
 
 import android.content.Context
+import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,6 +20,8 @@ import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
 import com.xhyyxl.paperbutterfly.data.repository.TurnEventRepository
 import com.xhyyxl.paperbutterfly.data.repository.ModelRepository
 import com.xhyyxl.paperbutterfly.data.repository.ProviderRepository
+import com.xhyyxl.paperbutterfly.domain.AgentLoop
+import com.xhyyxl.paperbutterfly.domain.ModelClient
 import com.xhyyxl.paperbutterfly.domain.AgentMessagePayload
 import com.xhyyxl.paperbutterfly.domain.ChatRequest
 import com.xhyyxl.paperbutterfly.domain.ChatResponseDetails
@@ -26,8 +30,9 @@ import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
 import com.xhyyxl.paperbutterfly.domain.MessageEntityStub
 import com.xhyyxl.paperbutterfly.domain.ChatRole
 import com.xhyyxl.paperbutterfly.domain.OpenAICompatibleProvider
-import com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment
 import com.xhyyxl.paperbutterfly.domain.TurnEventKind
+import com.xhyyxl.paperbutterfly.domain.activity
+import com.xhyyxl.paperbutterfly.domain.ActivityState
 import com.xhyyxl.paperbutterfly.domain.TurnMessageStatus
 import com.xhyyxl.paperbutterfly.domain.TurnPhase
 import com.xhyyxl.paperbutterfly.domain.UserMessagePayload
@@ -115,6 +120,7 @@ class ChatViewModel internal constructor(
     val draft: StateFlow<String> = _draft.asStateFlow()
 
     private var generationJob: Job? = null
+    private var stopRequested = false
     private val _isSending = MutableStateFlow(false)
     val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
 
@@ -133,6 +139,7 @@ class ChatViewModel internal constructor(
 
     init {
         viewModelScope.launch {
+            var openingPrepared = false
             combine(
                 conversationRepository.getConversationByIdFlow(conversationId),
                 draftConversation,
@@ -158,6 +165,16 @@ class ChatViewModel internal constructor(
                 }
                 state to (saved != null)
             }.collect { (state, saved) ->
+                if (saved && state.conversation?.characterId != null && !openingPrepared) {
+                    try {
+                        conversationRepository.prepareCharacterOpening(conversationId)
+                        openingPrepared = true
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        _errorMessage.value = failure.message ?: appText("无法打开角色对话。")
+                    }
+                }
                 _uiState.value = state
                 if (saved) draftConversation.value = null
             }
@@ -186,10 +203,11 @@ class ChatViewModel internal constructor(
 
     suspend fun saveCharacter(character: CharacterProfileEntity) {
         check(!_isSending.value) { "正在生成中，请先停止再编辑角色。" }
-        conversationRepository.updateCharacter(character)
+        conversationRepository.updateCharacter(character, conversationId)
         uiState.first { state ->
             val conversation = state.conversation
-            conversation != null && conversation.systemPrompt == character.systemPrompt &&
+            state.character?.greeting == character.greeting &&
+                conversation != null && conversation.systemPrompt == character.systemPrompt &&
                 (character.modelProfileId == null || conversation.modelProfileId == character.modelProfileId) &&
                 conversation.visionModelProfileId == character.visionModelProfileId
         }
@@ -247,53 +265,16 @@ class ChatViewModel internal constructor(
                     val saved = if (attachments.isEmpty()) emptyList() else withContext(Dispatchers.IO) {
                         ImageAttachmentStore.persist(appContext, attachments, conversationId, userId)
                     }
-                    // 写入 userMessage 事件
-                    if (newConversation != null) conversationRepository.insertConversation(newConversation)
-                    val userPayload = UserMessagePayload(
-                        text = content,
-                        clientRequestId = userId,
-                        executionMode = executor.mode
-                    )
-                    val uPayloadJson = json.encodeToString(userPayload)
-                    val uSeq = eventRepository.nextSeq(conversationId)
-                    val userEntity = TurnEventEntity(
-                        id = userId, conversationId = conversationId, seq = uSeq,
-                        kindRawValue = TurnEventKind.userMessage.name, payloadJson = uPayloadJson
-                    )
-                    eventRepository.append(userEntity)
-
-                    // 写入 userAttachment 事件
-                    for (attachment in saved) {
-                        val attachPayload = UserAttachmentPayload(id = attachment.id, fileURL = attachment.fileURL, mimeType = attachment.mimeType)
-                        val attachPayloadJson = json.encodeToString(attachPayload)
-                        val aSeq = eventRepository.nextSeq(conversationId)
-                        eventRepository.append(TurnEventEntity(
-                            conversationId = conversationId, seq = aSeq,
-                            kindRawValue = TurnEventKind.userAttachment.name, payloadJson = attachPayloadJson
-                        ))
-                    }
-
-                    // 写入 agentMessage 占位事件（status = pending）
-                    val agentPayload = AgentMessagePayload(
-                        text = "", phase = com.xhyyxl.paperbutterfly.domain.TurnMessagePhase.finalAnswer,
-                        status = TurnMessageStatus.pending,
-                        modelIdentifier = state.model?.modelIdentifier
-                    )
-                    val agPayloadJson = json.encodeToString(agentPayload)
-                    val agSeq = eventRepository.nextSeq(conversationId)
-                    val agentEntity = TurnEventEntity(
-                        id = agentId, conversationId = conversationId, seq = agSeq,
-                        kindRawValue = TurnEventKind.agentMessage.name, payloadJson = agPayloadJson
-                    )
-                    eventRepository.append(agentEntity)
-
-                    // 更新会话标题前缀
-                    val conversation = conversationRepository.getConversationById(conversationId)
-                    if (conversation != null && conversation.title == "新对话" && content.isNotEmpty()) {
-                        conversationRepository.updateConversation(conversation.copy(title = content.take(20)))
-                    }
-                    conversationRepository.touchConversation(conversationId)
-
+                    val user = MessageEntity(id = userId, conversationId = conversationId,
+                        text = content, clientRequestId = userId, executionMode = executor.mode,
+                        imageAttachmentsJson = saved.takeIf { it.isNotEmpty() }?.let { json.encodeToString(it) })
+                    val reply = MessageEntity(id = agentId, conversationId = conversationId,
+                        role = MessageEntity.ROLE_ASSISTANT, parentMessageId = userId,
+                        status = MessageEntity.STATUS_PENDING, modelIdentifier = state.model?.modelIdentifier,
+                        clientRequestId = agentId, executionMode = executor.mode)
+                    conversationRepository.insertTurn(user, reply, newConversation)
+                    val userEntity = checkNotNull(eventRepository.event(userId))
+                    val agentEntity = checkNotNull(eventRepository.event(agentId))
                     userEntity to agentEntity
                 } catch (failure: Exception) {
                     if (cardMessage == null) {
@@ -351,6 +332,7 @@ class ChatViewModel internal constructor(
     }
 
     private fun launchTurn(characterId: String?, block: suspend () -> Unit) {
+        stopRequested = false
         _isSending.value = true
         val language = AppLocalization.selection.value
         generationJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -385,7 +367,8 @@ class ChatViewModel internal constructor(
             operation()
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
-                updateAgentEventStatus(agentEventId, TurnMessageStatus.cancelled)
+                // Cancelling the screen's scope must not discard a resumable tool batch.
+                updateAgentEventStatus(agentEventId, if (stopRequested) TurnMessageStatus.cancelled else TurnMessageStatus.interrupted)
             }
             throw cancelled
         } catch (failure: Exception) {
@@ -399,19 +382,26 @@ class ChatViewModel internal constructor(
         val events = eventRepository.events(conversationId)
         val entity = events.firstOrNull { it.id == id && it.kindRawValue == TurnEventKind.agentMessage.name } ?: return
         val payload = runCatching { json.decodeFromString<AgentMessagePayload>(entity.payloadJson) }.getOrNull() ?: return
-        val updated = payload.copy(status = status, errorMessage = errorMessage ?: payload.errorMessage)
+        if (payload.status == TurnMessageStatus.completed) return
+        // A stopped turn may never have written a text draft or a final answer.
+        val snapshot = _liveResponse.value?.takeIf { it.messageId == id }?.details?.referenceSnapshot
+        val updated = payload.copy(status = status, errorMessage = errorMessage ?: payload.errorMessage,
+            references = snapshot ?: payload.references)
         val updatedJson = json.encodeToString(updated)
-        eventRepository.append(entity.copy(payloadJson = updatedJson))
+        val row = entity.copy(payloadJson = updatedJson)
+        if (status == TurnMessageStatus.interrupted) eventRepository.append(row)
+        else eventRepository.finishAnswer(row)
     }
 
     fun stop() {
+        stopRequested = true
         val executor = activeExecutor
         if (executor != null) executor.cancel() else generationJob?.cancel()
     }
 
     fun resumeVideo(agentEventRef: TurnEventEntity, turns: List<TurnView>) {
         if (_isSending.value) return
-        val turnView = turns.firstOrNull { it.agentEvents.any { e -> e.id.toString() == agentEventRef.id } } ?: return
+        val turnView = turns.firstOrNull { it.finalAnswer?.id == agentEventRef.id } ?: return
         val task = turnView.videoTask ?: return
         val executor = directExecutor(_uiState.value, progress)
         val characterId = _uiState.value.conversation?.characterId
@@ -425,65 +415,64 @@ class ChatViewModel internal constructor(
 
     fun resumePendingVideoTasks(turns: List<TurnView>) {
         if (_isSending.value) return
-        val turnView = turns.firstOrNull { it.videoTask != null } ?: return
-        val agentEvent = turnView.agentEvents.lastOrNull { it.kind == TurnEventKind.agentMessage } ?: return
-        val events = eventRepository.eventsFlow(conversationId)
-        viewModelScope.launch {
-            val allEvents = events.first()
-            val entity = allEvents.firstOrNull { it.id == agentEvent.id.toString() } ?: return@launch
-            resumeVideo(entity, turns)
-        }
+        val answer = turns.firstOrNull { it.videoTask != null &&
+            it.status in listOf(TurnMessageStatus.pending, TurnMessageStatus.streaming, TurnMessageStatus.interrupted)
+        }?.finalAnswer ?: return
+        resumeVideoById(answer.id, turns)
+    }
+
+    fun resumeVideoById(id: String, turns: List<TurnView>) {
+        viewModelScope.launch { eventRepository.event(id)?.let { resumeVideo(it, turns) } }
     }
 
     fun classifyInterruptedTurns(turns: List<TurnView>) {
         if (_isSending.value) return
         viewModelScope.launch {
-            val allEvents = eventRepository.events(conversationId)
             for (turn in turns) {
-                val finalAnswer = turn.finalAnswer ?: continue
-                if (finalAnswer.payload !is com.xhyyxl.paperbutterfly.domain.TurnEventPayload ||
-                    true /* always process streaming ones */) {
-                    val entity = allEvents.firstOrNull { it.id == finalAnswer.id.toString() } ?: continue
-                    val payload = runCatching { json.decodeFromString<AgentMessagePayload>(entity.payloadJson) }.getOrNull() ?: continue
-                    if (payload.status != TurnMessageStatus.streaming) continue
-                    val record = turn.executionRecord
-                    val newStatus = if (record?.phase == TurnPhase.FINISHED) TurnMessageStatus.completed else TurnMessageStatus.interrupted
-                    val updatedPayload = payload.copy(status = newStatus)
-                    eventRepository.append(entity.copy(payloadJson = json.encodeToString(updatedPayload)))
+                val answer = turn.finalAnswer ?: continue
+                if (turn.status !in listOf(TurnMessageStatus.pending, TurnMessageStatus.streaming)) continue
+                val entity = eventRepository.event(answer.id) ?: continue
+                val payload = json.decodeFromString<AgentMessagePayload>(entity.payloadJson)
+                if (_isSending.value || payload.status != turn.status) continue
+                val status = if (turn.executionRecord?.phase == TurnPhase.FINISHED && payload.text.isNotBlank())
+                    TurnMessageStatus.completed else TurnMessageStatus.interrupted
+                for (event in turn.processEvents) {
+                    val activity = event.activity ?: continue
+                    if (activity.state != ActivityState.RUNNING) continue
+                    val row = eventRepository.event(event.id) ?: continue
+                    if (_isSending.value) return@launch
+                    val outcome = if (status == TurnMessageStatus.completed) ActivityState.COMPLETED else ActivityState.STOPPED
+                    eventRepository.append(row.copy(payloadJson = json.encodeToString(activity.copy(state = outcome))))
+                }
+                if (!_isSending.value) {
+                    val row = entity.copy(payloadJson = json.encodeToString(payload.copy(status = status)))
+                    if (status == TurnMessageStatus.completed) eventRepository.finishAnswer(row)
+                    else eventRepository.append(row)
                 }
             }
         }
     }
 
+    fun retryById(id: String, turns: List<TurnView>) {
+        viewModelScope.launch { eventRepository.event(id)?.let { retryInterrupted(it, turns) } }
+    }
+
     fun retryInterrupted(agentEventRef: TurnEventEntity, turns: List<TurnView>) {
-        val payload = runCatching { json.decodeFromString<AgentMessagePayload>(agentEventRef.payloadJson) }.getOrNull() ?: return
-        if (_isSending.value || payload.status != TurnMessageStatus.interrupted) return
-        val turnView = turns.firstOrNull { it.agentEvents.any { e -> e.id.toString() == agentEventRef.id } } ?: return
+        val payload = json.decodeFromString<AgentMessagePayload>(agentEventRef.payloadJson)
+        if (_isSending.value || !payload.isFinalAnswer || payload.status != TurnMessageStatus.interrupted) return
+        val turn = turns.firstOrNull { it.finalAnswer?.id == agentEventRef.id } ?: return
+        if (turn.videoTask != null) return resumeVideo(agentEventRef, turns)
         val characterId = _uiState.value.conversation?.characterId
         if (!reserveCharacterTurn(characterId)) return
         val executor = directExecutor(_uiState.value, progress)
-        viewModelScope.launch {
-            // 重置 executionRecord phase
-            val allEvents = eventRepository.events(conversationId)
-            val record = turnView.executionRecord
-            if (record != null) {
-                val reset = record.copy(phase = TurnPhase.CONTEXT_ASSEMBLY, interrupted = false)
-                val resetJson = json.encodeToString(reset)
-                val existingRecord = allEvents.firstOrNull { it.kindRawValue == TurnEventKind.executionRecord.name && it.conversationId == conversationId }
-                if (existingRecord != null) {
-                    eventRepository.append(existingRecord.copy(payloadJson = resetJson))
-                }
-            }
-            // 重置 agentMessage 状态
-            val updatedPayload = payload.copy(status = TurnMessageStatus.streaming, errorMessage = null)
-            eventRepository.append(agentEventRef.copy(payloadJson = json.encodeToString(updatedPayload)))
-
-            // 找用户消息事件
-            val userEntity = allEvents.firstOrNull { it.id == turnView.userEvent.id.toString() } ?: return@launch
-            launchTurn(characterId) {
-                executePersistedTurn(agentEventRef.id, executor) {
-                    executor.execute(userEntity, agentEventRef)
-                }
+        _lastSentAssistantId.value = agentEventRef.id
+        launchTurn(characterId) {
+            executePersistedTurn(agentEventRef.id, executor) {
+                val user = checkNotNull(eventRepository.event(turn.userEvent.id))
+                val reset = payload.copy(text = "", status = TurnMessageStatus.streaming, errorMessage = null)
+                val answer = agentEventRef.copy(payloadJson = json.encodeToString(reset))
+                eventRepository.append(answer)
+                executor.execute(user, answer)
             }
         }
     }
@@ -495,109 +484,46 @@ class ChatViewModel internal constructor(
 
     suspend fun toolAvailability(): ChatToolAvailability = directExecutor(_uiState.value, progress).toolAvailability()
 
-    // ── ChatScreen 兼容桥接（待 ChatScreen 迁移后删除）────────────────
-
-    /** 桥接：从 MessageEntity.id 找到对应的 TurnEventEntity 并恢复视频 */
-    @JvmName("resumeVideoLegacy")
-    @Suppress("DEPRECATION")
-    fun resumeVideo(message: com.xhyyxl.paperbutterfly.data.entity.MessageEntity) {
-        val currentTurns = turns.value ?: return
-        val agentEvent = findAgentEventEntity(message.id, currentTurns) ?: return
-        resumeVideo(agentEvent, currentTurns)
-    }
-
-    /** 桥接：从 List<MessageEntity> 扫描视频任务 */
-    @JvmName("resumePendingVideoTasksLegacy")
-    @Suppress("DEPRECATION")
-    fun resumePendingVideoTasks(messages: List<com.xhyyxl.paperbutterfly.data.entity.MessageEntity>) {
-        val currentTurns = turns.value ?: return
-        resumePendingVideoTasks(currentTurns)
-    }
-
-    /** 桥接：从 List<MessageEntity> 分类中断消息 */
-    @JvmName("classifyInterruptedMessagesLegacy")
-    @Suppress("DEPRECATION")
-    fun classifyInterruptedMessages(messages: List<com.xhyyxl.paperbutterfly.data.entity.MessageEntity>) {
-        val currentTurns = turns.value ?: return
-        classifyInterruptedTurns(currentTurns)
-    }
-
-    /** 桥接：从 MessageEntity 重试中断 */
-    @JvmName("retryInterruptedLegacy")
-    @Suppress("DEPRECATION")
-    fun retryInterrupted(assistantMessage: com.xhyyxl.paperbutterfly.data.entity.MessageEntity,
-                         messages: List<com.xhyyxl.paperbutterfly.data.entity.MessageEntity>) {
-        val currentTurns = turns.value ?: return
-        val agentEvent = findAgentEventEntity(assistantMessage.id, currentTurns) ?: return
-        retryInterrupted(agentEvent, currentTurns)
-    }
-
-    /** 桥接：从 MessageEntity 回溯 */
-    @Suppress("DEPRECATION")
-    fun rewindToMessage(targetMessage: com.xhyyxl.paperbutterfly.data.entity.MessageEntity,
-                        allMessages: List<com.xhyyxl.paperbutterfly.data.entity.MessageEntity>) {
-        val currentTurns = turns.value ?: return
-        // 找到包含该消息的 turn
-        val targetTurn = currentTurns.firstOrNull { turn ->
-            turn.userEvent.id.toString() == targetMessage.id ||
-            turn.agentEvents.any { it.id.toString() == targetMessage.id }
-        } ?: return
-        rewindToTurn(targetTurn, currentTurns)
-    }
-
-    private fun findAgentEventEntity(id: String, turns: List<TurnView>): com.xhyyxl.paperbutterfly.data.entity.TurnEventEntity? {
-        viewModelScope.launch {
-            // async lookup; for now return null and let the coroutine handle it
-        }
-        // synchronous best-effort: look at last sent
-        return null // will be fixed when ChatScreen is migrated
-    }
-
     fun rewindToTurn(targetTurn: TurnView, allTurns: List<TurnView>) {
         if (_isSending.value) { _errorMessage.value = "正在生成中，请先停止再回溯。"; return }
-        val targetIndex = allTurns.indexOfFirst { it.userEvent.id == targetTurn.userEvent.id }
-        if (targetIndex == -1) { _errorMessage.value = "找不到要回溯的 turn。"; return }
-
+        val anchor = allTurns.indexOfFirst { it.userEvent.id == targetTurn.userEvent.id }
+        if (anchor == -1) { _errorMessage.value = appText("找不到要回溯的消息。"); return }
+        val targetIndex = if (allTurns[anchor].isOpening) anchor + 1 else anchor
+        val restored = allTurns.getOrNull(targetIndex) ?: return
+        val message = (restored.userEvent.payload as? TurnEventPayload.UserMessage)?.payload ?: return
+        val removed = allTurns.subList(targetIndex, allTurns.size)
+        val ids = removed.flatMap { turn ->
+            listOf(turn.userEvent.id) + turn.attachments.map { it.id } + turn.agentEvents.map { it.id }
+        }
         viewModelScope.launch {
-            runCatching {
-                // 恢复用户消息到草稿
-                val userPayload = (targetTurn.userEvent.payload as? com.xhyyxl.paperbutterfly.domain.TurnEventPayload.UserMessage)?.payload
-                if (userPayload != null) {
-                    // 恢复附件（从文件系统加载）
-                    val draftAttachments = targetTurn.attachments.mapNotNull { event ->
-                        (event.payload as? com.xhyyxl.paperbutterfly.domain.TurnEventPayload.UserAttachment)?.payload?.let { p ->
-                            ImageAttachmentStore.loadDraftAttachment(appContext,
-                                com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment(
-                                    id = p.id,
-                                    fileURL = p.fileURL,
-                                    mimeType = p.mimeType
-                                ))
+            try {
+                val draftImages = withContext(Dispatchers.IO) {
+                    restored.persistedImages().mapNotNull { ImageAttachmentStore.loadDraftAttachment(appContext, it) }
+                }
+                if (draftImages.size != restored.attachments.size) {
+                    _errorMessage.value = appText("无法读取原消息中的图片，已保留聊天记录。")
+                    return@launch
+                }
+                withContext(NonCancellable) {
+                    conversationRepository.rewind(conversationId, ids)
+                    _imageAttachments.value = draftImages
+                    _draft.value = message.text
+                    _statusMessage.value = null
+                    _errorMessage.value = null
+                    withContext(Dispatchers.IO) {
+                        removed.forEach { turn ->
+                            turn.persistedImages().forEach { ImageAttachmentStore.deleteAttachment(appContext, it) }
+                            val answerId = turn.finalAnswer?.id ?: return@forEach
+                            for (event in turn.mediaEvents) {
+                                val media = (event.payload as? TurnEventPayload.CreatedMedia)?.media ?: continue
+                                ImageAttachmentStore.createdFile(appContext, media, conversationId, answerId)?.delete()
+                            }
                         }
                     }
-                    _imageAttachments.value = draftAttachments
-                    _draft.value = userPayload.text
                 }
-
-                // 删除目标 turn 及之后的全部事件
-                val turnsToDelete = allTurns.subList(targetIndex, allTurns.size)
-                val idsToDelete = turnsToDelete.flatMap { turn ->
-                    (listOf(turn.userEvent) + turn.attachments + turn.agentEvents).map { it.id.toString() }
-                }.toSet()
-                val allEvents = eventRepository.events(conversationId)
-                for (event in allEvents) {
-                    if (event.id in idsToDelete) {
-                        // 清理附件文件
-                        val p = runCatching { json.decodeFromString<UserAttachmentPayload>(event.payloadJson) }.getOrNull()
-                        p?.let { ImageAttachmentStore.deleteAttachment(appContext,
-                            com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment(
-                                id = it.id, fileURL = it.fileURL, mimeType = it.mimeType)) }
-                        eventRepository.deleteById(event.id)
-                    }
-                }
-                conversationRepository.touchConversation(conversationId)
-                _statusMessage.value = null
-                _errorMessage.value = null
-            }.onFailure { e ->
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
                 _errorMessage.value = "回溯失败：${e.message}"
             }
         }
@@ -626,13 +552,13 @@ class ChatViewModel internal constructor(
                     modelRepository = application.modelRepository,
                     providerRepository = application.providerRepository,
                     apiKeyStore = application.apiKeyStore,
-                    chatProvider = application.titleProvider,
+                    chatProvider = application.modelProvider,
                     draftModelId = draftModelId,
                     directExecutor = { state, progress ->
                         DirectTurnExecutor(
                             application.applicationContext, conversationId,
                             application.turnEventRepository,
-                            application.apiKeyStore, application.chatResponder,
+                            application.apiKeyStore, AgentLoop(ModelClient(application.modelProvider::sample)),
                             application.imageUnderstandingPipeline,
                             state, progress
                         )
@@ -644,12 +570,12 @@ class ChatViewModel internal constructor(
 }
 
 /** Kotlin 扩展：把 TurnEventEntity 列表转为 TurnEvent 列表 */
-private fun List<TurnEventEntity>.compactMap(): List<TurnEvent> = mapNotNull { entity ->
+internal fun List<TurnEventEntity>.compactMap(): List<TurnEvent> = mapNotNull { entity ->
     val kind = TurnEventKind.entries.firstOrNull { it.name == entity.kindRawValue } ?: return@mapNotNull null
     val payload = decodePayload(kind, entity.payloadJson) ?: return@mapNotNull null
     TurnEvent(
-        id = java.util.UUID.fromString(entity.id),
-        conversationId = java.util.UUID.fromString(entity.conversationId),
+        id = entity.id,
+        conversationId = entity.conversationId,
         seq = entity.seq,
         kind = kind,
         payload = payload,
@@ -689,9 +615,9 @@ private fun decodePayload(kind: TurnEventKind, payloadJson: String): com.xhyyxl.
                 _payloadJson.decodeFromString<com.xhyyxl.paperbutterfly.domain.CreatedMedia>(payloadJson))
             TurnEventKind.videoTask -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.VideoTask(
                 _payloadJson.decodeFromString<com.xhyyxl.paperbutterfly.domain.SubmittedVideoTask>(payloadJson))
-            TurnEventKind.visionCache -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.RawJson(TurnEventKind.visionCache, payloadJson)
-            TurnEventKind.generativeReply -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.RawJson(TurnEventKind.generativeReply, payloadJson)
-            TurnEventKind.galleryManifest -> com.xhyyxl.paperbutterfly.domain.TurnEventPayload.RawJson(TurnEventKind.galleryManifest, payloadJson)
+            TurnEventKind.agentCheckpoint -> TurnEventPayload.Checkpoint
+            TurnEventKind.visionCache, TurnEventKind.generativeReply, TurnEventKind.galleryManifest,
+            TurnEventKind.legacyMetadata -> TurnEventPayload.RawJson(kind, payloadJson)
         }
     }.getOrNull()
 }

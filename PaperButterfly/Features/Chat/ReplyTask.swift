@@ -26,7 +26,13 @@ struct ReplyTask: TurnTask {
             return try await executeCharacterReply(turn, in: session)
         }
 
-        session.liveResponseDetails?.executionRecord = TurnExecutionRecord(phase: .contextAssembly)
+        let providerConfiguration = try selectedProvider.domainConfiguration()
+        var checkpoint = try session.agentCheckpoint(for: agentEventRef, model: selectedModel.domainConfiguration(),
+                                                     provider: providerConfiguration)
+        let saved = checkpoint.restored
+        if saved == nil {
+            session.liveResponseDetails?.executionRecord = TurnExecutionRecord(phase: .contextAssembly)
+        }
 
         let webTurn = ChatWebTurn(question: normalizedDraft) {
             historyTurns.reversed().lazy
@@ -62,7 +68,7 @@ struct ReplyTask: TurnTask {
             && turn.attachments.isEmpty
             && ChatWebImage.allowsAutomaticPortrait(in: normalizedDraft)
 
-        var imageSearch: ImageDisplaySearchResult?
+        var imageSearch = saved?.imageSearch
 
         // ── 阶段 2: 上下文组装（图片理解 + 网页抓取）────────────────────
         try Task.checkCancellation()
@@ -100,10 +106,10 @@ struct ReplyTask: TurnTask {
             session.liveResponseDetails?.executionRecord?.finish(.imageUnderstanding)
         }
 
-        var fetchedPages: [WebPageFetchResult] = []
-        var displayImages = webTurn.allowsNetwork ? preparation?.displayImages ?? [] : []
+        var fetchedPages = saved?.pages ?? []
+        var displayImages = saved?.foundImages?.images ?? saved?.images ?? (webTurn.allowsNetwork ? preparation?.displayImages ?? [] : [])
         session.liveResponseDetails?.setDisplayImages(displayImages)
-        for url in links {
+        for url in links where saved == nil {
             session.statusText = AppLocalization.text("正在读取网页…")
             session.liveResponseDetails?.startPageFetch(url)
             session.liveResponseDetails?.executionRecord?.begin(.pageFetch, summary: url.host)
@@ -125,21 +131,16 @@ struct ReplyTask: TurnTask {
         session.liveResponseDetails?.executionRecord?.begin(.modelRequest)
         session.persistChanges()
 
-        let providerConfiguration = try selectedProvider.domainConfiguration()
         let llmProvider = try await session.container.makeProvider(configuration: providerConfiguration)
         try Task.checkCancellation()
 
-        if let imageLookup {
-            let initial: ImageDisplaySearchResult
-            if let imageSearch { initial = imageSearch }
-            else {
-                initial = try await session.searchDisplayImages(
-                    imageLookup, key: key, turns: historyTurns, inspectionQuestion: inspectionQuestion)
-            }
+        if saved == nil, let imageLookup {
+            let initial = try await session.searchDisplayImages(
+                imageLookup, key: key, turns: historyTurns, inspectionQuestion: inspectionQuestion)
             imageSearch = initial
             displayImages = initial.images
         }
-        if !displayImages.isEmpty,
+        if saved == nil, !displayImages.isEmpty,
            imageSearch?.handledVisualAnalysis != true,
            let inspectionQuestion,
            let imageModel = selectedModel.capabilities.contains(.vision) ? selectedModel : visionModel,
@@ -155,8 +156,9 @@ struct ReplyTask: TurnTask {
         let searchAgain: (@MainActor @Sendable (String) async throws -> ImageDisplaySearchResult)?
         if let imageLookup, let imageSearch, let initialQuery = imageSearch.query, imageSearch.images.isEmpty,
            let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
-            var attempted = Set([Self.searchKey(initialQuery)])
-            var found: ImageDisplaySearchResult?
+            var attempted = Set((saved?.imageQueries ?? []).map { Self.searchKey($0) })
+            attempted.insert(Self.searchKey(initialQuery))
+            var found = saved?.foundImages
             searchAgain = { query in
                 if let found { return found }
                 guard attempted.insert(Self.searchKey(query)).inserted else {
@@ -184,7 +186,8 @@ struct ReplyTask: TurnTask {
         let media = await session.mediaAvailability()
         try Task.checkCancellation()
 
-        var dispatched: Set<CreatedMedia.Kind> = []
+        // A retry may have already saved an image or video before the model disconnected.
+        let restoredKinds = Set(saved == nil ? session.liveResponseDetails?.media.map(\.kind) ?? [] : [])
         let creationTools = ChatCreationTools(
             imageConfigured: media.imageConfigured,
             videoConfigured: media.videoConfigured,
@@ -199,7 +202,7 @@ struct ReplyTask: TurnTask {
                                                 attachments: attachmentIDs) {
                 session.latestImageReferences(in: historyTurns)
             }
-            dispatched.insert(tool.kind)
+            if restoredKinds.contains(tool.kind) { return .generated }
             let stepKind: StepRecord.Kind = tool.kind == .image ? .imageCreation : .videoCreation
             session.liveResponseDetails?.executionRecord?.begin(stepKind)
             let countBefore = session.liveResponseDetails?.media.count ?? 0
@@ -249,11 +252,12 @@ struct ReplyTask: TurnTask {
             messages[index].content.append(.text(evidence))
         }
 
-        let request = ChatRequest(
+        var request = ChatRequest(
             model: selectedModel.domainConfiguration(),
             messages: messages,
             requiredMessageIDs: prepared.requiredMessageIDs,
             webSearchEnabled: usesWebSearch,
+            coordinateNativeSearch: usesWebSearch,
             turnContext: ChatTurnContext(
                 fetchedPages: fetchedPages, displayImages: displayImages,
                 imageOrigin: imageLookup != nil ? .webSearch : .userLink,
@@ -261,12 +265,13 @@ struct ReplyTask: TurnTask {
                 mediaAvailability: media, sourceNotice: webTurn.sourceNotice),
             webResearch: research,
             creationTools: creationTools)
+        checkpoint.imageSearch = imageSearch
+        request.agentCheckpoint = checkpoint
+        let agent = AgentLoop(client: llmProvider, searchSession: session.container.toolSession)
 
-        var toolLoopStopped = false
         do {
-            for try await event in llmProvider.stream(request: request) {
+            for try await event in agent.stream(request: request) {
                 try Task.checkCancellation()
-                if event == .toolLoopStopped { toolLoopStopped = true }
                 if case .completed(_, stoppedNormally: true) = event, let cardPrompt {
                     try await session.repairGenerativeReply(
                         using: llmProvider, model: request.model, prompt: cardPrompt)

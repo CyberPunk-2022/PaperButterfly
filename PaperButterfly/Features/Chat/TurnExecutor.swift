@@ -2,7 +2,6 @@ import Foundation
 import PaperButterflyCore
 
 /// 一次 turn 执行所需的完整上下文。
-/// user / agentSlot / history 全部来自 TurnEventStore，不再持有 MessageEntity。
 @MainActor
 struct PersistedChatTurn {
     /// 用户消息事件（kind = userMessage）

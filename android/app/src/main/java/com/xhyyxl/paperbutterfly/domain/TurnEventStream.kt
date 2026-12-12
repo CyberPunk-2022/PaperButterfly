@@ -2,7 +2,6 @@ package com.xhyyxl.paperbutterfly.domain
 
 import kotlinx.serialization.Serializable
 import java.util.Date
-import java.util.UUID
 
 // ── Payload 结构体（对齐 iOS TurnEventStream.swift）────────────────────
 
@@ -17,7 +16,8 @@ data class UserMessagePayload(
 data class UserAttachmentPayload(
     val id: String,
     val fileURL: String,     // 存文件路径字符串
-    val mimeType: String = "image/jpeg"
+    val mimeType: String = "image/jpeg",
+    val visionAnalyses: List<VisionAnalysisCacheEntry> = emptyList()
 ) {
     val file: java.io.File get() = java.io.File(fileURL)
 }
@@ -31,7 +31,11 @@ data class AgentMessagePayload(
     val phase: TurnMessagePhase = TurnMessagePhase.finalAnswer,
     val status: TurnMessageStatus = TurnMessageStatus.completed,
     val errorMessage: String? = null,
-    val modelIdentifier: String? = null
+    val modelIdentifier: String? = null,
+    val clientRequestId: String? = null,
+    val executionMode: String? = null,
+    val parentMessageId: String? = null,
+    val references: ChatResponseDetails? = null
 ) {
     val isFinalAnswer: Boolean get() = phase == TurnMessagePhase.finalAnswer
     val isProgressMessage: Boolean get() = phase == TurnMessagePhase.commentary
@@ -49,6 +53,7 @@ sealed interface TurnEventPayload {
     data class ImageAnalysis(val activity: ChatActivity) : TurnEventPayload
     data class ContextTrim(val activity: ChatActivity) : TurnEventPayload
     data class ExecutionRecord(val record: TurnExecutionRecord) : TurnEventPayload
+    data object Checkpoint : TurnEventPayload
     data class AgentMessage(val payload: AgentMessagePayload) : TurnEventPayload
     data class WebImage(val image: ChatWebImage) : TurnEventPayload
     data class CreatedMedia(val media: com.xhyyxl.paperbutterfly.domain.CreatedMedia) : TurnEventPayload
@@ -60,8 +65,8 @@ sealed interface TurnEventPayload {
 // ── TurnEvent（内存模型）──────────────────────────────────────────────
 
 data class TurnEvent(
-    val id: UUID,
-    val conversationId: UUID,
+    val id: String,
+    val conversationId: String,
     val seq: Long,
     val kind: TurnEventKind,
     val payload: TurnEventPayload,
@@ -75,9 +80,29 @@ data class TurnView(
     val attachments: List<TurnEvent> = emptyList(),
     val agentEvents: List<TurnEvent> = emptyList()
 ) {
+    val isOpening: Boolean get() = userEvent.seq < 0L
+
     val finalAnswer: TurnEvent?
         get() = agentEvents.lastOrNull {
             (it.payload as? TurnEventPayload.AgentMessage)?.payload?.isFinalAnswer == true
+        }
+
+    // The reserved answer row renders last. Older start/finish pairs share one position.
+    val processEvents: List<TurnEvent>
+        get() {
+            val rows = mutableListOf<TurnEvent>()
+            val indices = mutableMapOf<String, Int>()
+            for (event in agentEvents) {
+                val activity = event.activity
+                if (activity != null && activity.kind != ActivityKind.THINKING) {
+                    val index = indices.putIfAbsent(activity.id, rows.size)
+                    if (index == null) rows.add(event)
+                    else rows[index] = rows[index].copy(payload = event.payload)
+                } else if ((event.payload as? TurnEventPayload.AgentMessage)?.payload?.isProgressMessage == true) {
+                    rows.add(event)
+                }
+            }
+            return rows
         }
 
     val progressMessages: List<TurnEvent>
@@ -121,6 +146,7 @@ data class TurnView(
     val videoTask: SubmittedVideoTask?
         get() = agentEvents.reversed().firstNotNullOfOrNull {
             (it.payload as? TurnEventPayload.VideoTask)?.task
+                ?: (it.payload as? TurnEventPayload.AgentMessage)?.payload?.references?.videoTask
         }
 }
 
@@ -133,28 +159,29 @@ fun groupIntoTurns(events: List<TurnEvent>): List<TurnView> {
     val currentAttachments = mutableListOf<TurnEvent>()
     val currentAgentEvents = mutableListOf<TurnEvent>()
 
-    fun flushOpening(nextEvent: TurnEvent) {
-        if (currentAgentEvents.isNotEmpty()) {
-            // 开场白：agent 事件在首个 userMessage 之前（如角色开场白），合成空占位
-            val placeholder = TurnEvent(
-                id = java.util.UUID.randomUUID(),
-                conversationId = nextEvent.conversationId,
-                seq = -1L,
-                kind = TurnEventKind.userMessage,
-                payload = TurnEventPayload.UserMessage(UserMessagePayload(text = "")),
-                createdAt = nextEvent.createdAt
-            )
-            turns.add(TurnView(placeholder, emptyList(), currentAgentEvents.toList()))
-            currentAgentEvents.clear()
+    fun flushTurn() {
+        currentUser?.let {
+            turns.add(TurnView(it, currentAttachments.toList(), currentAgentEvents.toList()))
+            return
         }
+        val opening = currentAgentEvents.firstOrNull {
+            (it.payload as? TurnEventPayload.AgentMessage)?.payload?.isFinalAnswer == true
+        } ?: return
+        val placeholder = TurnEvent(
+            id = "opening:" + opening.id,
+            conversationId = opening.conversationId,
+            seq = -1L,
+            kind = TurnEventKind.userMessage,
+            payload = TurnEventPayload.UserMessage(UserMessagePayload(text = "")),
+            createdAt = opening.createdAt
+        )
+        turns.add(TurnView(placeholder, emptyList(), currentAgentEvents.toList()))
     }
 
     for (event in sorted) {
         when (event.kind) {
             TurnEventKind.userMessage -> {
-                currentUser?.let {
-                    turns.add(TurnView(it, currentAttachments.toList(), currentAgentEvents.toList()))
-                } ?: flushOpening(event)
+                flushTurn()
                 currentUser = event
                 currentAttachments.clear()
                 currentAgentEvents.clear()
@@ -163,30 +190,17 @@ fun groupIntoTurns(events: List<TurnEvent>): List<TurnView> {
             else -> currentAgentEvents.add(event)
         }
     }
-    currentUser?.let {
-        turns.add(TurnView(it, currentAttachments.toList(), currentAgentEvents.toList()))
-    } ?: run {
-        // 整个事件流只有 agent 事件（极少见）
-        if (currentAgentEvents.isNotEmpty()) {
-            val first = currentAgentEvents[0]
-            val placeholder = TurnEvent(
-                id = java.util.UUID.randomUUID(),
-                conversationId = first.conversationId,
-                seq = -1L,
-                kind = TurnEventKind.userMessage,
-                payload = TurnEventPayload.UserMessage(UserMessagePayload(text = "")),
-                createdAt = first.createdAt
-            )
-            turns.add(TurnView(placeholder, emptyList(), currentAgentEvents.toList()))
-        }
-    }
+    flushTurn()
     return turns
 }
 
 // ── ChatResponseDetails.rebuild ───────────────────────────────────────
 
 fun rebuildChatResponseDetails(agentEvents: List<TurnEvent>): ChatResponseDetails {
-    var details = ChatResponseDetails()
+    // A saved answer may follow the activities. Seed its snapshot before replay, as on iOS.
+    var details = agentEvents.asReversed().firstNotNullOfOrNull {
+        (it.payload as? TurnEventPayload.AgentMessage)?.payload?.takeIf { message -> message.isFinalAnswer }?.references
+    } ?: ChatResponseDetails()
     for (event in agentEvents) {
         when (val payload = event.payload) {
             is TurnEventPayload.AgentThinking -> details = details.appendReasoning(payload.activity.text)
@@ -203,11 +217,34 @@ fun rebuildChatResponseDetails(agentEvents: List<TurnEvent>): ChatResponseDetail
             is TurnEventPayload.CreatedMedia -> details = details.copy(media = details.media + payload.media)
             is TurnEventPayload.VideoTask -> details = details.copy(videoTask = payload.task)
             is TurnEventPayload.ExecutionRecord -> details = details.copy(executionRecord = payload.record)
-            is TurnEventPayload.RawJson -> { /* galleryManifest stored as raw JSON */ }
+            is TurnEventPayload.RawJson -> if (payload.kind == TurnEventKind.galleryManifest) {
+                details = details.copy(galleryManifest = runCatching {
+                    kotlinx.serialization.json.Json.decodeFromString<com.xhyyxl.paperbutterfly.domain.gateway.GalleryManifest>(payload.json)
+                }.getOrNull())
+            }
             is TurnEventPayload.UserMessage -> { /* not an agent event */ }
             is TurnEventPayload.UserAttachment -> { /* not an agent event */ }
-            is TurnEventPayload.AgentMessage -> { /* text already in agentMessage events */ }
+            TurnEventPayload.Checkpoint, is TurnEventPayload.AgentMessage -> Unit
         }
     }
     return details
+}
+
+internal val ChatActivity.eventKind: TurnEventKind get() = when (kind) {
+    ActivityKind.READ_PAGE, ActivityKind.FETCH_PAGE, ActivityKind.FIND_IN_PAGE -> TurnEventKind.pageFetch
+    ActivityKind.IMAGE_SEARCH -> TurnEventKind.imageSearch
+    ActivityKind.IMAGE -> TurnEventKind.imageAnalysis
+    ActivityKind.CONTEXT_TRIM -> TurnEventKind.contextTrim
+    ActivityKind.THINKING -> TurnEventKind.agentThinking
+    ActivityKind.CREATE_IMAGE, ActivityKind.CREATE_VIDEO -> TurnEventKind.imageAnalysis
+    else -> TurnEventKind.webSearch
+}
+
+internal val TurnEvent.activity: ChatActivity? get() = when (val data = payload) {
+    is TurnEventPayload.WebSearch -> data.activity
+    is TurnEventPayload.PageFetch -> data.activity
+    is TurnEventPayload.ImageSearch -> data.activity
+    is TurnEventPayload.ImageAnalysis -> data.activity
+    is TurnEventPayload.ContextTrim -> data.activity
+    else -> null
 }

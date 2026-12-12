@@ -114,12 +114,7 @@ data class CharacterProfileEntity(
         }
 }
 
-/**
- * 消息实体（已废弃，仅保留常量供遗留代码编译）。
- * 存储已迁移到 TurnEventEntity 事件流。
- * @deprecated 使用 TurnEventEntity 和 TurnEventKind
- */
-@Suppress("DEPRECATION")
+/** In-memory projection for rendering and legacy row conversion. Only TurnEventEntity is stored. */
 data class MessageEntity(
     val id: String = java.util.UUID.randomUUID().toString(),
     val conversationId: String = "",

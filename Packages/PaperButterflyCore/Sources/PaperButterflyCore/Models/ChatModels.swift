@@ -86,9 +86,13 @@ public struct ChatRequest: Sendable {
     /// Identifies historical turns that must survive context trimming.
     public var requiredMessageIDs: Set<UUID>
     public var webSearchEnabled: Bool
+    /// Main chat may coordinate native search via a function call. Nested lookups stay native-only.
+    public var coordinateNativeSearch: Bool
     public var turnContext: ChatTurnContext?
     public var webResearch: WebResearchOptions?
     public var creationTools: ChatCreationTools?
+    /// Local only. Never encoded into a model request.
+    public var agentCheckpoint: AgentCheckpoint?
     public var disableThinking: Bool
     public var reasoningPreference: ReasoningPreference
 
@@ -98,6 +102,7 @@ public struct ChatRequest: Sendable {
         parameters: GenerationParameters? = nil,
         requiredMessageIDs: Set<UUID> = [],
         webSearchEnabled: Bool = false,
+        coordinateNativeSearch: Bool = false,
         turnContext: ChatTurnContext? = nil,
         webResearch: WebResearchOptions? = nil,
         creationTools: ChatCreationTools? = nil,
@@ -109,6 +114,7 @@ public struct ChatRequest: Sendable {
         self.parameters = parameters ?? model.defaultParameters
         self.requiredMessageIDs = requiredMessageIDs
         self.webSearchEnabled = webSearchEnabled
+        self.coordinateNativeSearch = coordinateNativeSearch
         self.turnContext = turnContext
         self.webResearch = webResearch
         self.creationTools = creationTools

@@ -172,7 +172,7 @@ internal fun CharacterChatsScreen(
                                 ConversationSearchRowText(result, Modifier.weight(1f))
                             } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 val preview by remember(character.id) {
-                                    app.messageRepository.getLatestCharacterMessagePreviewFlow(character.id)
+                                    app.turnEventRepository.getLatestCharacterMessagePreviewFlow(character.id)
                                 }.collectAsState(null)
                                 Text(character.name, style = MaterialTheme.typography.titleMedium)
                                 Text(

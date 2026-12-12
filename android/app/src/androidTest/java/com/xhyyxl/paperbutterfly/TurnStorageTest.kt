@@ -7,11 +7,19 @@ import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xhyyxl.paperbutterfly.data.database.AppDatabase
+import com.xhyyxl.paperbutterfly.data.database.verifyMigratedMessages
+import com.xhyyxl.paperbutterfly.domain.TurnEventKind
+import com.xhyyxl.paperbutterfly.domain.TurnEventPayload
+import com.xhyyxl.paperbutterfly.domain.rebuildChatResponseDetails
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import com.xhyyxl.paperbutterfly.data.entity.CharacterProfileEntity
 import com.xhyyxl.paperbutterfly.data.entity.ConversationEntity
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
 import com.xhyyxl.paperbutterfly.data.repository.ConversationRepository
 import com.xhyyxl.paperbutterfly.domain.asChatResponseDetails
+import com.xhyyxl.paperbutterfly.domain.groupIntoTurns
+import com.xhyyxl.paperbutterfly.ui.chat.compactMap
 import com.xhyyxl.paperbutterfly.domain.ImageAttachmentStore
 import com.xhyyxl.paperbutterfly.domain.PersistedMessageImageAttachment
 import kotlinx.serialization.json.Json
@@ -63,8 +71,8 @@ class TurnStorageTest {
             )
             repository.insertTurn(user, reply)
             val later = MessageEntity(conversationId = selected.id, role = "user", text = "请继续。")
-            db.messageDao().insertMessage(later)
-            val before = db.messageDao().getMessagesByConversation(selected.id)
+            db.eventRepository().insertMessage(later)
+            val before = db.eventRepository().getMessagesByConversation(selected.id)
 
             assertTrue(repository.reserveCharacterActivity(selected.id))
             try {
@@ -77,17 +85,17 @@ class TurnStorageTest {
             }
 
             repository.rewriteCharacterReply(selected.id, reply.id, "我是夜间管理员。")
-            val after = db.messageDao().getMessagesByConversation(selected.id)
+            val after = db.eventRepository().getMessagesByConversation(selected.id)
             assertEquals(before.map { it.id }, after.map { it.id })
             assertEquals("我是夜间管理员。", after.single { it.id == reply.id }.text)
             assertEquals("请继续。", after.single { it.id == later.id }.text)
             repository.deleteCharacter(selected.id, context)
             assertNull(db.conversationDao().getCharacter(selected.id))
             assertNull(db.conversationDao().getConversationById(selected.id))
-            assertTrue(db.messageDao().getMessagesByConversation(selected.id).isEmpty())
+            assertTrue(db.eventRepository().getMessagesByConversation(selected.id).isEmpty())
             assertFalse(selectedFolder.exists())
             assertNotNull(db.conversationDao().getCharacter(other.id))
-            assertEquals("你好。", db.messageDao().getMessagesByConversation(other.id).single().text)
+            assertEquals("你好。", db.eventRepository().getMessagesByConversation(other.id).single().text)
             assertTrue(File(otherFolder, "fixture.jpg").exists())
         } finally {
             db.close()
@@ -99,7 +107,7 @@ class TurnStorageTest {
     @Test fun characterPreviewFollowsTheLatestMessageAndIgnoresEmptyPlaceholders() = runBlocking {
         val db = AppDatabase.open(context, name)
         try {
-            val dao = db.messageDao()
+            val dao = db.eventRepository()
             val preview = dao.getLatestCharacterMessagePreviewFlow("character")
             assertNull(preview.first())
             dao.insertMessage(MessageEntity(conversationId = "character", role = "assistant", text = "开场白", createdAt = 1))
@@ -109,19 +117,136 @@ class TurnStorageTest {
                 conversationId = "character", role = "assistant", text = "", createdAt = 3,
                 status = MessageEntity.STATUS_STREAMING, parentMessageId = user.id, clientRequestId = UUID.randomUUID().toString()
             )
-            dao.insertTurn(user, assistant)
+            dao.insertMessage(user)
+            dao.insertMessage(assistant)
             assertEquals("我进来了。", preview.first())
-            dao.updateMessageText(assistant.id, "  欢迎来图书馆。\n")
+            dao.updateFixture(assistant.copy(text = "  欢迎来图书馆。\n"))
             assertEquals("欢迎来图书馆。", preview.first())
             dao.insertMessage(MessageEntity(conversationId = "another-chat", role = "user", text = "不属于这个角色", createdAt = 4))
             assertEquals("欢迎来图书馆。", preview.first())
             dao.insertMessage(MessageEntity(
-                conversationId = "character", role = "user", text = "", createdAt = 5, imageAttachmentsJson = "[{}]"
+                conversationId = "character", role = "user", text = "", createdAt = 5, imageAttachmentsJson = """[{"fileURL":"preview.jpg"}]"""
             ))
             assertEquals("图片消息", preview.first())
         } finally {
             db.close()
         }
+    }
+
+    private fun createVersion7(customize: (SQLiteDatabase) -> Unit = {}) {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { old ->
+            assets.open("pre-api36-room-v3.sql").bufferedReader().useLines { statements ->
+                statements.filter(String::isNotBlank).forEach { old.execSQL(it) }
+            }
+            old.execSQL("ALTER TABLE model_profiles ADD COLUMN contextWindowTokens INTEGER")
+            old.execSQL("ALTER TABLE conversations ADD COLUMN characterId TEXT")
+            old.execSQL("""CREATE TABLE character_profiles (
+                id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, setting TEXT NOT NULL, greeting TEXT NOT NULL,
+                scene TEXT NOT NULL, avatar BLOB, background BLOB, createdAt INTEGER NOT NULL,
+                modelProfileId TEXT, visionModelProfileId TEXT, behaviorGuidelines TEXT, storyOutline TEXT)""")
+            old.execSQL("""INSERT INTO messages (id,conversationId,role,text,status,createdAt,updatedAt,executionMode)
+                VALUES ('plan','c','assistant','PLANONLY','completed',3,3,'progressReport')""")
+            old.execSQL("UPDATE messages SET text = ? WHERE id = 'a'", arrayOf("旧回复 \"100%_\\ok\""))
+            customize(old)
+            old.version = 7
+        }
+    }
+
+    @Test fun upgradesReleasedVersion7AndReopensTheSameHistory() = runBlocking {
+        createVersion7()
+        repeat(2) {
+            val db = AppDatabase.open(context, name)
+            try {
+                val turns = groupIntoTurns(db.eventRepository().events("c").compactMap())
+                val turn = turns.single()
+                assertEquals("u", turn.userEvent.id)
+                assertEquals("a", turn.finalAnswer?.id)
+                assertEquals("existing-job", turn.videoTask?.id)
+                assertEquals("plan", turn.progressMessages.single().id)
+                val repo = ConversationRepository(db)
+                assertEquals("a", repo.searchMessages("旧回复", "c", false).first().single().id)
+                assertEquals("a", repo.searchMessages("\"100%_\\ok\"", "c", false).first().single().id)
+                assertTrue(repo.searchMessages("PLANONLY", "c", false).first().isEmpty())
+                assertEquals("旧回复 \"100%_\\ok\"", db.eventRepository().getLatestCharacterMessagePreviewFlow("c").first())
+            } finally { db.close() }
+        }
+    }
+
+    @Test fun malformedFieldsPreserveMessagesAndRawDataAcrossReopen() = runBlocking {
+        val attachments = """[{"id":"broken","private":"HIDDEN_ASSET"}]"""
+        val details = """{"sources":["HIDDEN_SOURCE", """
+        createVersion7 { old ->
+            old.execSQL("UPDATE messages SET imageAttachmentsJson = ? WHERE id = 'u'", arrayOf(attachments))
+            old.execSQL("UPDATE messages SET responseDetailsJson = ? WHERE id = 'a'", arrayOf(details))
+        }
+        repeat(2) {
+            val db = AppDatabase.open(context, name)
+            try {
+                val rows = db.turnEventDao().events("c")
+                val turn = groupIntoTurns(rows.compactMap()).single()
+                assertEquals("u", turn.userEvent.id)
+                assertEquals("a", turn.finalAnswer?.id)
+                assertTrue(turn.attachments.isEmpty())
+                assertEquals(1, turn.progressMessages.size)
+                val backups = rows.filter { it.kindRawValue == TurnEventKind.legacyMetadata.name }
+                    .map { Json.parseToJsonElement(it.payloadJson).jsonObject }
+                    .associateBy { it.getValue("messageId").jsonPrimitive.content }
+                assertEquals(attachments, backups.getValue("u").getValue("imageAttachmentsJson").jsonPrimitive.content)
+                assertEquals(details, backups.getValue("a").getValue("responseDetailsJson").jsonPrimitive.content)
+                val repo = ConversationRepository(db)
+                assertEquals("a", repo.searchMessages("旧回复", "c", false).first().single().id)
+                assertTrue(repo.searchMessages("HIDDEN", "c", false).first().isEmpty())
+                if (it == 1) {
+                    repo.rewind("c", listOf(turn.userEvent.id) + turn.agentEvents.map { event -> event.id })
+                    assertTrue(db.turnEventDao().events("c").isEmpty())
+                }
+            } finally { db.close() }
+        }
+    }
+
+    @Test fun validSiblingsSurviveBrokenAttachmentsAndSources() = runBlocking {
+        val files = """[{"id":"bad"},{"id":"good","fileURL":"good.jpg","visionAnalyses":42},
+            {"id":"ok","fileURL":"photo.jpg"}]"""
+        val details = """{"sources":[{"title":"no url"},{"url":"https://example.org"}],
+            "videoTask":{"id":"existing-job","endpoint":"https://example.org/v1"},"usedWebSearch":true,"reasoning":[]}"""
+        createVersion7 { old ->
+            old.execSQL("UPDATE messages SET imageAttachmentsJson = ? WHERE id = 'u'", arrayOf(files))
+            old.execSQL("UPDATE messages SET responseDetailsJson = ? WHERE id = 'a'", arrayOf(details))
+        }
+        val db = AppDatabase.open(context, name)
+        try {
+            val rows = db.turnEventDao().events("c")
+            val turn = groupIntoTurns(rows.compactMap()).single()
+            assertEquals(listOf("good", "ok"), turn.attachments.map {
+                (it.payload as TurnEventPayload.UserAttachment).payload.id
+            })
+            assertEquals("existing-job", turn.videoTask?.id)
+            assertEquals("https://example.org", rebuildChatResponseDetails(turn.agentEvents).sources.single().url)
+            assertEquals(2, rows.count { it.kindRawValue == TurnEventKind.legacyMetadata.name })
+            assertEquals(rows.size, rows.map { it.seq }.distinct().size)
+        } finally { db.close() }
+    }
+
+    @Test fun migrationGuardRejectsLostSubstitutedOrMisassignedMessages() {
+        val db = AppDatabase.open(context, name)
+        try {
+            val sql = db.openHelper.writableDatabase
+            sql.execSQL("CREATE TABLE messages (id TEXT PRIMARY KEY, conversationId TEXT, role TEXT, createdAt INTEGER)")
+            sql.execSQL("INSERT INTO messages VALUES ('u','c','user',1)")
+            sql.execSQL("INSERT INTO turn_events VALUES ('u','c',1,'userMessage','{}',1)")
+            verifyMigratedMessages(sql)
+            for (fault in listOf("DELETE FROM turn_events", "UPDATE turn_events SET id = 'different'",
+                    "UPDATE turn_events SET conversationId = 'other'", "UPDATE turn_events SET kindRawValue = 'agentMessage'",
+                    "INSERT INTO turn_events VALUES ('extra','c',2,'agentMessage','{}',2)")) {
+                sql.beginTransaction()
+                try {
+                    sql.execSQL(fault)
+                    assertTrue(fault, runCatching { verifyMigratedMessages(sql) }.exceptionOrNull() is IllegalStateException)
+                } finally { sql.endTransaction() }
+                verifyMigratedMessages(sql)
+            }
+        } finally { db.close() }
     }
 
     @Test fun opensVersion3DatabaseFromBeforeApi36() = runBlocking {
@@ -139,7 +264,7 @@ class TurnStorageTest {
             assertNull(model.contextWindowTokens)
             assertTrue(model.isDefault)
             db.modelProfileDao().updateModel(model.copy(contextWindowTokens = 131_072))
-            val messages = db.messageDao().getMessagesByConversation("c")
+            val messages = db.eventRepository().getMessagesByConversation("c")
             assertEquals(listOf("旧消息", "旧回复"), messages.map { it.text })
             val assistant = messages.last()
             assertEquals("u", assistant.parentMessageId)
@@ -183,7 +308,7 @@ class TurnStorageTest {
         val db = AppDatabase.open(context, name)
         try {
             assertEquals("旧会话", db.conversationDao().getConversationById("c")?.title)
-            val (user, assistant) = db.messageDao().getMessagesByConversation("c").also { assertEquals(2, it.size) }
+            val (user, assistant) = db.eventRepository().getMessagesByConversation("c").also { assertEquals(2, it.size) }
             assertEquals("旧消息", user.text)
             val restored = Json.decodeFromString<List<PersistedMessageImageAttachment>>(checkNotNull(user.imageAttachmentsJson)).single()
             assertEquals(attachment, restored)
@@ -193,7 +318,7 @@ class TurnStorageTest {
             assertNull(assistant.clientRequestId)
             if (version == 2) assertEquals("existing-job", assistant.responseDetailsJson.asChatResponseDetails()?.videoTask?.id)
             else assertNull(assistant.responseDetailsJson)
-            assertEquals(7, db.openHelper.readableDatabase.version)
+            assertEquals(8, db.openHelper.readableDatabase.version)
         } finally {
             db.close()
         }
@@ -218,7 +343,7 @@ class TurnStorageTest {
             assertNull(repository.getConversationById(draft.id))
             repository.insertTurn(user, assistant, draft)
             assertEquals("首条消息", repository.getConversationById(draft.id)?.title)
-            assertEquals(2, db.messageDao().getMessagesByConversation(draft.id).size)
+            assertEquals(2, db.eventRepository().getMessagesByConversation(draft.id).size)
 
             val failed = draft.copy(id = "failed")
             try {
@@ -228,7 +353,7 @@ class TurnStorageTest {
                 fail("Expected the duplicate request to roll back the new conversation")
             } catch (_: SQLiteConstraintException) {
                 assertNull(repository.getConversationById(failed.id))
-                assertTrue(db.messageDao().getMessagesByConversation(failed.id).isEmpty())
+                assertTrue(db.eventRepository().getMessagesByConversation(failed.id).isEmpty())
             }
 
             val named = draft.copy(id = "named")
@@ -257,9 +382,9 @@ class TurnStorageTest {
             } catch (_: SQLiteConstraintException) {
                 // Constraint failure happens on the second insert, after the new user row was staged.
             }
-            assertEquals(listOf(user.id, assistant.id), db.messageDao().getMessagesByConversation("c").map { it.id })
+            assertEquals(listOf(user.id, assistant.id), db.eventRepository().getMessagesByConversation("c").map { it.id })
             assertEquals("第一轮", db.conversationDao().getConversationById("c")?.title)
-            assertEquals("same-request", db.messageDao().getMessageById(assistant.id)?.clientRequestId)
+            assertEquals("same-request", db.eventRepository().savedMessage(assistant.id)?.clientRequestId)
         } finally {
             db.close()
         }

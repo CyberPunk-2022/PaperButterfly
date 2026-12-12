@@ -2,6 +2,7 @@
 import Foundation
 import PaperButterflyCore
 import SwiftData
+import UIKit
 
 @MainActor
 enum ConversationSearchFixtures {
@@ -31,7 +32,8 @@ enum ConversationSearchFixtures {
                                      seq: inout Int64, createdAt: Date = Date(),
                                      generativeReply: GenerativeReply? = nil,
                                      responseDetails: ChatResponseDetails? = nil) throws {
-        let payload = AgentMessagePayload(text: text, phase: .finalAnswer, status: .completed)
+        var payload = AgentMessagePayload(text: text, phase: .finalAnswer, status: .completed)
+        payload.references = responseDetails?.referenceSnapshot
         guard let data = try? JSONEncoder().encode(payload), let json = String(data: data, encoding: .utf8) else { return }
         seq += 1
         let entity = TurnEventEntity(conversationID: conversationID, seq: seq,
@@ -79,6 +81,61 @@ enum ConversationSearchFixtures {
 
         context.insert(provider)
         context.insert(model)
+        if ProcessInfo.processInfo.arguments.contains("-conversation-search-process") {
+            let demo = ConversationEntity(title: "周末书展", modelProfileID: model.id)
+            context.insert(demo)
+            var seq: Int64 = 0
+            try appendUser("帮我查一下周末书展的活动安排。", conversationID: demo.id, context: context, seq: &seq)
+            try appendAgent("周六上午有新书分享会，周日下午有读者见面会。", conversationID: demo.id, context: context, seq: &seq)
+            let longSearch = ProcessInfo.processInfo.arguments.contains("-conversation-search-long")
+            if !longSearch {
+                try appendEvent(.agentMessage, payload: AgentMessagePayload(text: "我先核对主办方的日程和场馆公告。", phase: .commentary),
+                                conversationID: demo.id, context: context, seq: &seq)
+            }
+            var search = ChatActivity.search(id: "search", query: "书展 活动日程")
+            search.state = .completed
+            search.results = [ChatWebSource(url: "https://example.org/fair#events", title: "书展日程"),
+                              ChatWebSource(url: "https://example.org/meet", title: "读者见面会")].compactMap { $0 }
+            try appendEvent(.webSearch, payload: search, conversationID: demo.id, context: context, seq: &seq)
+            var more = ChatActivity.search(id: "more", query: "书展 场馆公告")
+            more.state = .completed
+            more.results = [ChatWebSource(url: "https://example.org/venue", title: "场馆公告")].compactMap { $0 }
+            if longSearch {
+                more.results += (1...24).compactMap {
+                    ChatWebSource(url: "https://example.org/result/\($0)", title: "活动介绍 \($0)")
+                }
+            }
+            try appendEvent(.webSearch, payload: more, conversationID: demo.id, context: context, seq: &seq)
+            var read = ChatActivity.search(id: "read", query: "")
+            read.kind = .fetchPage
+            read.state = .completed
+            read.page = ChatWebSource(url: "https://example.org/fair", title: "周末书展活动日程")
+            try appendEvent(.pageFetch, payload: read, conversationID: demo.id, context: context, seq: &seq)
+            try context.save()
+            return
+        }
+        if ProcessInfo.processInfo.arguments.contains("-character-backdrop-fixture") {
+            // Alternating light and dark bands expose any backdrop bleeding through the text.
+            role.name = "图书管理员"
+            roleChat.title = role.name
+            role.greeting = "欢迎回来。上次借的那本书看完了吗？"
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            role.background = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 800), format: format).pngData { renderer in
+                for column in 0..<8 {
+                    (column.isMultiple(of: 2) ? UIColor(white: 0.08, alpha: 1) : UIColor(white: 0.94, alpha: 1)).setFill()
+                    renderer.fill(CGRect(x: column * 50, y: 0, width: 50, height: 800))
+                }
+            }
+            context.insert(role)
+            context.insert(roleChat)
+            var seq: Int64 = 0
+            try appendAgent(role.greeting, conversationID: roleChat.id, context: context, seq: &seq)
+            try appendUser("看完了，还有类似的书吗？", conversationID: roleChat.id, context: context, seq: &seq)
+            try appendAgent("有。我给你留了两本，放在窗边的书架上。", conversationID: roleChat.id, context: context, seq: &seq)
+            try context.save()
+            return
+        }
         context.insert(chat)
         context.insert(unrelated)
 
@@ -104,16 +161,27 @@ enum ConversationSearchFixtures {
         context.insert(role)
         context.insert(roleChat)
         var roleChatSeq: Int64 = 0
-        try appendAgent(role.greeting, conversationID: roleChat.id, context: context, seq: &roleChatSeq,
-                        createdAt: Date(timeIntervalSince1970: 1))
+        let needsOpeningRepair = ProcessInfo.processInfo.arguments.contains("-character-opening-repair-fixture")
+        if needsOpeningRepair {
+            role.setting = "守夜"
+        } else {
+            try appendAgent(role.greeting, conversationID: roleChat.id, context: context, seq: &roleChatSeq,
+                            createdAt: Date(timeIntervalSince1970: 1))
+        }
         try appendUser("ROLEBODY", conversationID: roleChat.id, context: context, seq: &roleChatSeq,
                        createdAt: Date(timeIntervalSince1970: 2))
+        if needsOpeningRepair {
+            try appendAgent("SAVEDREPLY", conversationID: roleChat.id, context: context, seq: &roleChatSeq,
+                            createdAt: Date(timeIntervalSince1970: 3))
+        }
 
         for index in 3...30 {
             try appendUser("Later message \(index)", conversationID: chat.id, context: context, seq: &chatSeq,
                            createdAt: Date(timeIntervalSince1970: Double(index)))
-            try appendUser("Later message \(index)", conversationID: roleChat.id, context: context, seq: &roleChatSeq,
-                           createdAt: Date(timeIntervalSince1970: Double(index)))
+            if !needsOpeningRepair {
+                try appendUser("Later message \(index)", conversationID: roleChat.id, context: context, seq: &roleChatSeq,
+                               createdAt: Date(timeIntervalSince1970: Double(index)))
+            }
         }
 
         if ProcessInfo.processInfo.arguments.contains("-conversation-search-scroll") {

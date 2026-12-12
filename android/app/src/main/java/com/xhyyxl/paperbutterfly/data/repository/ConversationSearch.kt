@@ -7,6 +7,8 @@ import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlock
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.Locale
 
 data class SearchTarget(val id: String, val title: String, val updatedAt: Long)
@@ -45,8 +47,10 @@ fun normalizeSearchQuery(text: String): String = text.trim {
         it in "\u0020\u0085\u00A0\u1680\u2028\u2029\u202F\u205F\u3000"
 }
 
+// SQLite prefilters the encoded payload. Match its escaping before escaping LIKE metacharacters.
 internal fun escapeSearchQuery(query: String): String =
-    query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    Json.encodeToString(query).removeSurrounding("\"")
+        .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 internal class ConversationSearchMatcher(query: String) {
     private val keyword = asciiLower(query)
@@ -118,9 +122,16 @@ internal suspend fun collectMessageMatches(
     ConversationMessageMatch(message.id, message.conversationId, message.createdAt, message.role == "user", snippet)
 }
 
+private val eventJson = Json { ignoreUnknownKeys = true }
+
 private suspend fun SearchCandidate.matchingSnippet(matcher: ConversationSearchMatcher): SearchSnippet? {
     currentCoroutineContext().ensureActive()
-    val parts = if (hasCards) cardMessageText(text) else listOf(text)
+    val body = if (role == "assistant") {
+        val payload = eventJson.decodeFromString<com.xhyyxl.paperbutterfly.domain.AgentMessagePayload>(text)
+        if (!payload.isFinalAnswer || payload.status != com.xhyyxl.paperbutterfly.domain.TurnMessageStatus.completed) return null
+        payload.text
+    } else eventJson.decodeFromString<com.xhyyxl.paperbutterfly.domain.UserMessagePayload>(text).text
+    val parts = if (hasCards) cardMessageText(body) else listOf(body)
     currentCoroutineContext().ensureActive()
     return parts.firstNotNullOfOrNull(matcher::snippet)
 }

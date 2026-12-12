@@ -76,7 +76,7 @@ class ImageAnalysisTool(
         disableThinking: Boolean
     ): ImageAnalysis {
         // 创建一个 OpenAI 兼容的提供者专门来做单次的看图请求
-        val tempProvider = OpenAICompatibleProvider(client, null, imageForRequest)
+        val tempProvider = OpenAICompatibleProvider(client, imageForRequest)
 
         val chatRequest = ChatRequest(
             provider = provider,

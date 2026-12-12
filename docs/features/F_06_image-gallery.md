@@ -6,6 +6,7 @@
 
 ## 用户可见的行为
 
+- 搜图过程默认收起，按调用次数汇总，点击可看关键词和结果。搜图与网页搜索分开统计，图库的展示和跨轮选图序号保持原样。[搜索过程验证范围](VALIDATION.md#搜索过程默认收起)
 - “找六张滕王阁的照片”返回可显示的候选图，最多六张。可以看缩略图、打开大图，并在有来源页时查看出处。图片在助手消息的图库中展示。
 - 双端从图库的放大按钮进入大图预览弹层。预览沿用已选的图片，关闭后回到消息内图库。Android 模拟器用本地测试数据覆盖了弹层的打开与关闭。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照)
 - 消息内图库和大图预览使用当前应用语言，已保存的图片标题、图注和出处保留原文。[图库语言验证](VALIDATION.md#图库语言与-readme-动图)
@@ -31,6 +32,8 @@
 5. 两端打包同一份已核验人物图索引。仅按确切姓名或别名匹配单一主体，图在源站，加载后才写入图库。当前索引只收录铃屋什造。其余主体仍走现有检索流程。[已核验来源](../../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Resources/verified-portraits.json)
 
 ## 兼容、边界与遗留
+
+Android 旧库升级时，回复详情中一条损坏的图片或来源记录不会使整条消息消失。列表中可独立解析的项目继续展示。[覆盖升级与图片回溯验证](VALIDATION.md#android-历史升级与图片回溯)
 
 - 新的搜图请求需要博查密钥。候选全部无法显示、缺少搜索对象或联网被关闭时，本轮给出相应提示。网页来源的序号与图片位置各自在自己的列表中解析。
 - 预览和创作的输入可达性不同。缩略图可加载时仍可能展示候选，视频生成会收到原图 URL。若原站失效或限制访问，生成可能取不到图。[iOS 加载器](../../PaperButterfly/Features/Chat/ChatImageGallery.swift) · [Android 加载器](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/markdown/ChatImageGallery.kt)
