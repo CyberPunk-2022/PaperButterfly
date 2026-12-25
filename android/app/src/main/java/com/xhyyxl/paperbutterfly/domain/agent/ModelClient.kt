@@ -17,6 +17,9 @@ internal data class ModelStep(
     val previousTrim: Int = 0,
     val lookup: Boolean = false
 ) {
+    // Local help and draft tools must not shorten a normal chat's generation timeout.
+    val hasRemoteTools get() = tools.any { it.function?.name != BundledSkill.TOOL_NAME && it.function?.name != CharacterDraft.TOOL }
+
     fun instructions(): String {
         val finalToolAnswer = (transcript.isNotEmpty() || evidence != null) && tools.isEmpty() && !request.webSearchEnabled
         return listOfNotNull(

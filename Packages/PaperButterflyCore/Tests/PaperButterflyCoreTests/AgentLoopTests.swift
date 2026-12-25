@@ -31,6 +31,58 @@ final class AgentLoopTests: XCTestCase {
     private var saved: String?
     private var submitted: [String] = []
 
+    func testGuideTopicsMatchAcrossLanguagesAndRejectUnknownInput() throws {
+        let zh = try AppLocalization.$turnLanguage.withValue(.chinese) { try XCTUnwrap(BundledSkill.paperButterflyDocs) }
+        let en = try AppLocalization.$turnLanguage.withValue(.english) { try XCTUnwrap(BundledSkill.paperButterflyDocs) }
+        XCTAssertEqual(Set(zh.topics.keys), Set(en.topics.keys))
+        XCTAssertTrue(zh.topics["image_search"]?.contains("保存博查 API Key") == true)
+        XCTAssertTrue(en.topics["image_search"]?.contains("Save Bocha API Key") == true)
+        for input in [#"{"name":"paperbutterfly-docs","topic":"../../key"}"#,
+                      #"{"name":"other","topic":"cards"}"#,
+                      #"{"name":"paperbutterfly-docs","topic":"cards","path":"x"}"#, "invalid"] {
+            XCTAssertEqual(zh.read(arguments: input), #"{"error":"invalid_skill_or_topic"}"#)
+        }
+        let request = ChatRequest(model: model, messages: [])
+        XCTAssertTrue(ToolRegistry(client: Client(), request: request, searchSession: nil).toolNames.isEmpty)
+    }
+
+    func testGuideCheckpointResumesPendingReadAndPreservesOldToolSet() async throws {
+        func checkpoint() throws -> AgentCheckpoint {
+            try AgentCheckpoint(answerID: provider.id, model: model, provider: provider,
+                                saved: saved, mediaCount: 0) { snapshot in
+                self.saved = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+            }
+        }
+        let store = try checkpoint()
+        var request = ChatRequest(model: model, messages: [])
+        let original = ToolRegistry(client: Client(), request: request, searchSession: nil)
+        try await store.commit(AgentState(remaining: 3), registry: original)
+        request.appGuide = try XCTUnwrap(BundledSkill.paperButterflyDocs)
+        request.characterCreator = try XCTUnwrap(BundledSkill.characterCreator)
+        request.agentCheckpoint = try checkpoint()
+        XCTAssertTrue(ToolRegistry(client: Client(), request: request, searchSession: nil).toolNames.isEmpty)
+
+        request.agentCheckpoint = store
+        let registry = ToolRegistry(client: Client(), request: request, searchSession: nil)
+        var state = AgentState(remaining: 3)
+        let call = AgentToolCall(id: "help", name: "read_skill",
+                                 arguments: #"{"name":"paperbutterfly-docs","topic":"cards"}"#)
+        try state.accept(ModelReply(calls: [call]), native: false) { _ in }
+        try await store.commit(state, registry: registry)
+        request.agentCheckpoint = try checkpoint()
+        struct ResumedClient: ModelClient {
+            func sample(_ step: ModelStep, emit: (ChatStreamEvent) -> Void) async throws -> ModelReply {
+                XCTAssertEqual(step.transcript.count, 2)
+                return ModelReply(text: "done")
+            }
+        }
+        _ = try await AgentLoop(client: ResumedClient()).run(request) { @Sendable _ in }
+        let resumed = try XCTUnwrap(checkpoint().restored)
+        XCTAssertEqual(resumed.state.remaining, 2)
+        guard case .result("help", let output) = resumed.state.messages.last else { return XCTFail() }
+        XCTAssertTrue(output.contains("PaperButterfly (iOS) · cards"))
+    }
+
     private func run(media: Int, interruptBeforeSecond: Bool = false, failWrite: Bool = false) async throws -> String {
         let tools = ChatCreationTools(imageConfigured: true, videoConfigured: false, allowExecution: true) { _, prompt in
             self.submitted.append(prompt)

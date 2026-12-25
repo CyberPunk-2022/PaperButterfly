@@ -118,22 +118,25 @@ data class ChatWebImage internal constructor(
             val fronted = imageObject.matchEntire(request.trim { it in punctuation })?.groupValues?.get(1)?.trim()
             val searchSubject = searchThenShow.find(request)?.groupValues?.get(1)?.trim()
             val focused = fronted ?: searchSubject?.let { "$it 图片" } ?: photoRequest.find(request)?.groupValues?.get(1)?.trim()
-            if (focused == null && !imageRequest.containsMatchIn(request)) return null
+            val match = imageRequest.find(request)
+            if (focused == null && match == null) return null
             val cleaned = focused ?: request.trim { it in punctuation }
                 .replace(searchPrefix, "").replace(displaySuffix, "").trim { it in punctuation }
             val candidate = cleaned.ifEmpty { request }
             val query = when {
                 previousSearchResult.matches(candidate) -> PREVIOUS_SEARCH_QUERY
                 subjectlessRequest.containsMatchIn(candidate) -> "自然风景 照片"
-                else -> candidate.take(240)
+                else -> candidate
             }
             val asksForDetails = wantsObservation(request) || additionalRequest.containsMatchIn(request)
             val imagesOnly = !asksForDetails && (imageOnlyEnding.containsMatchIn(request) || searchSubject != null || fronted != null)
-            return Lookup(query, requestedCount(text), imagesOnly)
+            // Do not prefetch an entire question that only mentions image search mid-sentence.
+            val deferToAgent = focused == null && match?.range?.first != 0 && query == request.trim { it in punctuation }
+            return Lookup(query.take(240), requestedCount(text), imagesOnly, deferToAgent)
         }
     }
 
-    data class Lookup(val query: String, val count: Int, val imagesOnly: Boolean) {
+    data class Lookup(val query: String, val count: Int, val imagesOnly: Boolean, val deferToAgent: Boolean = false) {
         val refersToPreviousSearch: Boolean get() = query == PREVIOUS_SEARCH_QUERY
 
         private companion object {

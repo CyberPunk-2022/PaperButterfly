@@ -21,6 +21,15 @@ import org.junit.Test
 
 class ChatTurnPlannerTest {
 
+    @Test fun embeddedImageSearchQuestionWaitsForToolChoice() {
+        for (text in listOf("为什么我在纸蝴蝶里能查网页，却搜不到图片？", "How does image search work in this app?")) {
+            assertTrue(checkNotNull(ChatWebImage.lookup(text)).deferToAgent)
+        }
+        for (text in listOf("帮我找两张鸟的照片", "Find pictures of birds", "把刚才搜到的图展示出来")) {
+            assertFalse(checkNotNull(ChatWebImage.lookup(text)).deferToAgent)
+        }
+    }
+
     // ── 意图路由改为模型驱动后，plan() 只返回 Reply 或 MediaAvailability ──
 
     @Test

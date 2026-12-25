@@ -96,7 +96,7 @@ struct ReasoningOptions {
             }
         case "api.moonshot.cn", "api.moonshot.ai":
             if matches("kimi-k2.5", "kimi-k2.6") { return Self(thinking: .disabled) }
-        case "api.x.ai":
+        case "api.x.ai", "api.grok.com":
             if matches("grok-4.3") { return Self(reasoningEffort: "none") }
             if matches("grok-4.5", "grok-4.6", "grok-4.7") { return Self(reasoningEffort: "low") }
         case "api.minimax.io", "api.minimaxi.com":

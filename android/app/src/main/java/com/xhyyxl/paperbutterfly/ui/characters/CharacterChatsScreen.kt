@@ -238,7 +238,8 @@ internal fun CharacterEditor(
     onDismiss: () -> Unit,
     onSave: suspend (CharacterProfileEntity) -> Unit,
     onDelete: (suspend () -> Unit)? = null,
-    onDeleted: () -> Unit = {}
+    onDeleted: () -> Unit = {},
+    draftPreview: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -321,14 +322,45 @@ internal fun CharacterEditor(
     }
 
     val colors = MaterialTheme.colorScheme
+    val photos: @Composable () -> Unit = {
+        SettingsGroup(if (draftPreview) appText("照片（选填）") else appText("照片")) {
+            SettingsAction(if (avatar == null) appText("上传头像") else appText("更换头像"), !busy, { avatarPicker.launch(pickImage) }) {
+                CharacterAvatar(
+                    name, avatar, 34.dp,
+                    placeholderBackground = colors.primary.copy(alpha = 0.14f),
+                    placeholderForeground = colors.primary
+                )
+            }
+            SettingsDivider()
+            SettingsAction(
+                if (background == null) appText("上传聊天背景") else appText("更换聊天背景"), !busy, { backgroundPicker.launch(pickImage) }
+            ) {
+                Icon(Icons.Outlined.Image, contentDescription = null)
+            }
+            if (avatar != null) {
+                SettingsDivider()
+                CharacterDestructiveAction(appText("移除头像"), !busy) { avatar = null }
+            }
+            if (background != null) {
+                SettingsDivider()
+                CharacterPhoto(
+                    background, appText("聊天背景预览"), Modifier.fillMaxWidth().padding(16.dp).height(108.dp), ContentScale.Crop
+                )
+                SettingsDivider()
+                CharacterDestructiveAction(appText("移除背景"), !busy) { background = null }
+            }
+        }
+    }
     AppEditorSheet(onDismiss = onDismiss, canDismiss = !busy) {
         EditorForm(
-            title = if (character == null) appText("新增角色") else appText("编辑角色"),
+            title = if (draftPreview) appText("角色预览") else if (character == null) appText("新增角色") else appText("编辑角色"),
+            confirmLabel = if (draftPreview) appText("创建角色") else appText("保存"),
             onCancel = onDismiss,
             onSave = { save() },
             canSave = canSave,
             canCancel = !busy
         ) {
+            if (draftPreview) photos()
             SettingsGroup(appText("角色")) {
                 SettingsInput(
                     name, { name = it }, appText("角色名"), enabled = !busy,
@@ -367,33 +399,7 @@ internal fun CharacterEditor(
                 }
                 if (available.isEmpty()) SettingsNote(appText("在设置中添加模型后，就可以继续角色对话。"))
             }
-            SettingsGroup(appText("照片")) {
-                SettingsAction(if (avatar == null) appText("上传头像") else appText("更换头像"), !busy, { avatarPicker.launch(pickImage) }) {
-                    CharacterAvatar(
-                        name, avatar, 34.dp,
-                        placeholderBackground = colors.primary.copy(alpha = 0.14f),
-                        placeholderForeground = colors.primary
-                    )
-                }
-                SettingsDivider()
-                SettingsAction(
-                    if (background == null) appText("上传聊天背景") else appText("更换聊天背景"), !busy, { backgroundPicker.launch(pickImage) }
-                ) {
-                    Icon(Icons.Outlined.Image, contentDescription = null)
-                }
-                if (avatar != null) {
-                    SettingsDivider()
-                    CharacterDestructiveAction(appText("移除头像"), !busy) { avatar = null }
-                }
-                if (background != null) {
-                    SettingsDivider()
-                    CharacterPhoto(
-                        background, appText("聊天背景预览"), Modifier.fillMaxWidth().padding(16.dp).height(108.dp), ContentScale.Crop
-                    )
-                    SettingsDivider()
-                    CharacterDestructiveAction(appText("移除背景"), !busy) { background = null }
-                }
-            }
+            if (!draftPreview) photos()
             if (onDelete != null) {
                 SettingsGroup {
                     CharacterDestructiveAction(appText("删除角色"), !busy) { showsDeleteConfirmation = true }
@@ -495,6 +501,7 @@ private fun CharacterModelPicker(
     onSelect: (String?) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
     val selected = models.firstOrNull { it.id == selectedId }
     fun modelLabel(model: ModelProfileEntity): String = listOfNotNull(
         providers.firstOrNull { it.id == model.providerId }?.name, model.displayName
@@ -504,7 +511,10 @@ private fun CharacterModelPicker(
     Box(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 51.dp)
-                .clickable(enabled = selectable, role = Role.Button) { expanded = true }
+                .clickable(enabled = selectable, role = Role.Button) {
+                    focus.clearFocus()
+                    expanded = true
+                }
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically

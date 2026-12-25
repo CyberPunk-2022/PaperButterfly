@@ -91,6 +91,8 @@ public struct ChatRequest: Sendable {
     public var turnContext: ChatTurnContext?
     public var webResearch: WebResearchOptions?
     public var creationTools: ChatCreationTools?
+    public var appGuide: BundledSkill?
+    public var characterCreator: BundledSkill?
     /// Local only. Never encoded into a model request.
     public var agentCheckpoint: AgentCheckpoint?
     public var disableThinking: Bool
@@ -136,6 +138,7 @@ public enum ChatStreamEvent: Sendable, Equatable {
     case completed(usage: TokenUsage?, stoppedNormally: Bool = false)
     /// 模型调用 `report_progress` 工具时发出。客户端写入一条进度消息后继续循环。
     case progressReport(String)
+    case characterDraft(CharacterDraft)
 }
 
 public struct TokenUsage: Sendable, Equatable {

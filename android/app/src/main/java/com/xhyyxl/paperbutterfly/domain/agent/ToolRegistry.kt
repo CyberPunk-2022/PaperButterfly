@@ -14,6 +14,15 @@ internal class ToolRegistry(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val creation = request.creationTools
+    // A resumed turn must keep its original tool set, including pre-guide checkpoints.
+    private val guide = request.appGuide.takeUnless {
+        request.agentCheckpoint?.restored?.toolNames?.contains(BundledSkill.TOOL_NAME) == false
+    }
+    private val characterTool = request.characterCreator?.characterDefinition()?.takeUnless {
+        request.agentCheckpoint?.restored?.toolNames?.contains(CharacterDraft.TOOL) == false
+    }
+    var characterDraft: CharacterDraft? = null
+        private set
     var request = request
         private set
     private val offersNativeSearch get() = request.webSearchEnabled
@@ -41,11 +50,12 @@ internal class ToolRegistry(
             if (offersNativeSearch) add(WebResearchTool.function("use_native_web_search",
                 appText("用 DeepSeek 查询公开资料。涉及多步查证或比较分析时，先调用 report_progress 告知查证计划。根据资料创作前先查证。"), mapOf("query" to appText("需要核实的问题"))))
         }
-        if (baseTools.isEmpty()) return emptyList()
+        val localTools = listOfNotNull(guide?.definition(), characterTool)
+        if (baseTools.isEmpty()) return localTools
         // report_progress 只在已有其他工具时才加入，避免把普通请求拉进工具循环
         return baseTools + listOf(WebResearchTool.function("report_progress",
             appText("向用户汇报计划或已确认的进展，随后继续执行。简单问题和最终答复无需调用。"),
-            mapOf("message" to appText("一句面向用户的纯文本，最多 200 字。"))))
+            mapOf("message" to appText("一句面向用户的纯文本，最多 200 字。")))) + localTools
     }
 
     suspend fun execute(call: AgentToolCall, state: AgentState): String {
@@ -66,6 +76,13 @@ internal class ToolRegistry(
             return result
         }
         state.remaining--
+        if (call.name == CharacterDraft.TOOL && characterTool != null) {
+            characterDraft = CharacterDraft.parse(call.arguments)
+            return if (characterDraft == null)
+                """{"error":"invalid_character","required":["name","setting","greeting"],"text_fields_only":true}"""
+            else """{"status":"draft"}"""
+        }
+        if (call.name == BundledSkill.TOOL_NAME && guide != null) return guide.read(call.arguments)
         if (native) {
             return session?.execute("web_search", call.arguments) {
                 request.onEvent(ChatResponseEvent.ResearchActivity(it))

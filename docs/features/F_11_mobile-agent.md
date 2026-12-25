@@ -51,6 +51,10 @@
 
 ### 工具循环的入口
 
+2026-12-15。普通对话还可调用 [`create_character`](F_19_character-draft.md) 拟定一份文字角色草稿。工具完成后交给原生卡片，用户确认后才在本地保存角色。同批调用不再执行其他工具。仅提供本地工具时沿用普通回答超时。[双端与真实模型验证](VALIDATION.md#对话中新建角色)
+
+2026-12-15。普通对话可通过 `read_skill` 读取[纸蝴蝶内置指南](F_18_app-guide.md)。模型选择章节，客户端只返回随包内容。单独提供指南时沿用普通回答的超时。恢复旧任务时沿用该任务原有的工具集合。[双端与真实模型验证](VALIDATION.md#纸蝴蝶内置使用指南)
+
 iOS 的 [ReplyTask](../../PaperButterfly/Features/Chat/ReplyTask.swift) 为普通回复创建 AgentLoop 并传入搜索会话。Android 的 [ChatViewModel](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ChatViewModel.kt) 在构造每轮 DirectTurnExecutor 时注入 AgentLoop，由 [ReplyTask](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/chat/ReplyTask.kt) 调用。两端的 Provider 都只提供模型目录、连接校验或单次模型调用。搜索客户端随执行层传入，工具循环的生命周期和取消归本轮任务管理。
 
 接入新 Provider 时，Swift 的 `LLMProvider` 遵循 `ModelClient` 并实现 `sample`，Android 在执行入口把单次采样方法适配为 `ModelClient`。普通聊天使用 Swift 的 `AgentLoop.stream` 或 Android 的 `AgentLoop.respond`。标题、视觉分析、角色问答和创作提示词直接走无工具请求。卡片修复独立调用模型，保留推理参数被拒绝时按默认模式重试的行为。[双端入口与降级验证](VALIDATION.md#工具循环入口与原生搜索降级)

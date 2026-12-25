@@ -407,6 +407,13 @@ final class ChatSessionController: ObservableObject {
             statusText = nil
             persistChanges()
 
+        case let .characterDraft(draft):
+            guard !isCharacterConversation, var payload = agentEventRef.decode(AgentMessagePayload.self) else { return }
+            payload.characterDraft = draft
+            if let data = try? JSONEncoder().encode(payload) {
+                agentEventRef.payloadJSON = String(decoding: data, as: UTF8.self)
+            }
+
         case let .progressReport(value):
             let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !isCharacterConversation, !text.isEmpty, text.unicodeScalars.count <= 200 else { return }
@@ -817,7 +824,10 @@ final class ChatSessionController: ObservableObject {
             for event in turn.agentEvents {
                 guard case .agentMessage(let p) = event.payload, p.isFinalAnswer else { continue }
                 guard p.status == .completed else { continue }
-                let text = assistantText(for: p)
+                var text = assistantText(for: p)
+                if !isCharacterConversation, let draft = p.characterDraft, p.createdCharacterID == nil {
+                    text += draft.historyText
+                }
                 if !text.isEmpty {
                     messages.append(ChatMessage(id: event.id, role: .assistant,
                                                content: [.text(text)], createdAt: event.createdAt))

@@ -4,10 +4,18 @@ struct ToolRegistry {
     let client: any ModelClient
     private(set) var request: ChatRequest
     var session: WebResearchSession?
+    private let guide: BundledSkill?
+    private let characterTool: WebResearchTool?
+    private(set) var characterDraft: CharacterDraft?
 
     init(client: any ModelClient, request: ChatRequest, searchSession: URLSession?) {
         self.client = client
         self.request = request
+        // A resumed turn must keep its original tool set, including pre-guide checkpoints.
+        guide = request.agentCheckpoint?.restored?.toolNames.contains(BundledSkill.toolName) == false
+            ? nil : request.appGuide
+        characterTool = request.agentCheckpoint?.restored?.toolNames.contains(CharacterDraft.toolName) == false
+            ? nil : request.characterCreator?.characterDefinition
         session = request.webResearch.map {
             WebResearchSession(options: $0, fetchedPages: request.turnContext?.fetchedPages ?? [], searchSession: searchSession)
         }
@@ -38,12 +46,13 @@ struct ToolRegistry {
             tools.append(.function("use_native_web_search", AppLocalization.text("用 DeepSeek 查询公开资料。涉及多步查证或比较分析时，先调用 report_progress 告知查证计划。根据资料创作前先查证。"),
                                    ["query": AppLocalization.text("需要核实的问题")]))
         }
-        guard !tools.isEmpty else { return [] }
+        let localTools = [guide?.definition, characterTool].compactMap { $0 }
+        guard !tools.isEmpty else { return localTools }
         // Only advertise progress alongside real tools. Never mix native and function tools on the wire.
         tools.append(.function("report_progress",
                                AppLocalization.text("向用户汇报计划或已确认的进展，随后继续执行。简单问题和最终答复无需调用。"),
                                ["message": AppLocalization.text("一句面向用户的纯文本，最多 200 字。")]))
-        return tools
+        return tools + localTools
     }
 
     mutating func execute(_ call: AgentToolCall, state: inout AgentState, emit: (ChatStreamEvent) -> Void) async throws -> String {
@@ -65,6 +74,15 @@ struct ToolRegistry {
             return result
         }
         state.remaining -= 1
+        if call.name == CharacterDraft.toolName, characterTool != nil {
+            characterDraft = CharacterDraft(arguments: call.arguments)
+            return characterDraft == nil
+                ? #"{"error":"invalid_character","required":["name","setting","greeting"],"text_fields_only":true}"#
+                : #"{"status":"draft"}"#
+        }
+        if call.name == BundledSkill.toolName, let guide {
+            return guide.read(arguments: call.arguments)
+        }
         if native {
             return try await session?.execute(name: "web_search", arguments: call.arguments) {
                 emit(.researchActivity($0))

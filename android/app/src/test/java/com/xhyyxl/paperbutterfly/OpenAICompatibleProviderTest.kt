@@ -16,6 +16,7 @@ import com.xhyyxl.paperbutterfly.domain.ChatActivity
 import com.xhyyxl.paperbutterfly.domain.CreatedMedia
 import com.xhyyxl.paperbutterfly.domain.ImageDisplaySearchResult
 import com.xhyyxl.paperbutterfly.domain.ChatCreationTools
+import com.xhyyxl.paperbutterfly.domain.CharacterDraft
 import com.xhyyxl.paperbutterfly.domain.ChatImageCards
 import com.xhyyxl.paperbutterfly.domain.ChatWidget
 import com.xhyyxl.paperbutterfly.domain.ChatImageSearch
@@ -23,6 +24,7 @@ import com.xhyyxl.paperbutterfly.domain.ChatWebImage
 import com.xhyyxl.paperbutterfly.domain.ChatWebTurn
 import com.xhyyxl.paperbutterfly.domain.referenceSources
 import com.xhyyxl.paperbutterfly.domain.AgentCheckpoint
+import com.xhyyxl.paperbutterfly.domain.BundledSkill
 import com.xhyyxl.paperbutterfly.domain.AgentLoop
 import com.xhyyxl.paperbutterfly.domain.AgentSnapshot
 import com.xhyyxl.paperbutterfly.domain.ModelClient
@@ -74,6 +76,89 @@ class OpenAICompatibleProviderTest {
     private fun agent(client: HttpClient): AgentLoop =
         AgentLoop(ModelClient(OpenAICompatibleProvider(client)::sample), searchClient = client)
 
+
+    private fun guide() = checkNotNull(BundledSkill.parse(
+        checkNotNull(javaClass.getResource("/en/paperbutterfly-docs/SKILL.md")).readText()
+    ))
+
+    @Test fun characterToolReturnsOneEditableDraftAndIgnoresSiblingGeneration() = runBlocking {
+        fun creator(language: String) = checkNotNull(BundledSkill.parse(
+            checkNotNull(javaClass.getResource("/$language/character-creator/SKILL.md")).readText(), "character-creator"))
+        assertEquals(CharacterDraft.fields, creator("zh-Hans").topics.keys)
+        val setting = "雨".repeat(850)
+        val arguments = """{"name":"Lin","setting":"$setting","greeting":"Hello"}"""
+        assertEquals(null, CharacterDraft.parse("""{"name":"Lin","setting":"owner","greeting":"Hello","avatar":"URL"}"""))
+        assertEquals(null, CharacterDraft.parse("""{"name":"Lin","setting":"owner","greeting":" "}"""))
+        val tools = ChatCreationTools(true, false, true) { _, _ -> error("A character draft must never generate media") }
+        val engine = MockEngine { request ->
+            val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val functions = Json.parseToJsonElement(raw).jsonObject.getValue("tools").jsonArray
+                .map { it.jsonObject.getValue("function").jsonObject }
+            val tool = functions.single { it.getValue("name").jsonPrimitive.content == "create_character" }
+            val params = tool.getValue("parameters").jsonObject
+            assertEquals(CharacterDraft.fields, params.getValue("properties").jsonObject.keys)
+            assertEquals(CharacterDraft.required, params.getValue("required").jsonArray.map { it.jsonPrimitive.content })
+            val encoded = JsonPrimitive(arguments)
+            respond("""{"choices":[{"message":{"tool_calls":[{"id":"image","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"portrait\"}"}},{"id":"role","type":"function","function":{"name":"create_character","arguments":$encoded}}]},"finish_reason":"tool_calls"}]}""")
+        }
+        HttpClient(engine).use { client ->
+            val drafts = mutableListOf<CharacterDraft>()
+            val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "Make a character")))
+                .copy(characterCreator = creator("en"), creationTools = tools, onEvent = {
+                    if (it is ChatResponseEvent.CharacterPreview) drafts += it.draft
+                })
+            val answer = agent(client).respond(request)
+            assertEquals(listOf(checkNotNull(CharacterDraft.parse(arguments))), drafts)
+            assertEquals(drafts.single().summary, answer)
+        }
+    }
+
+    @Test fun onlyRequestedGuideSectionReachesModelWithoutWebTools() = runBlocking {
+        var requests = 0
+        val engine = MockEngine { request ->
+            val raw = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val payload = Json.parseToJsonElement(raw).jsonObject
+            val tool = payload.getValue("tools").jsonArray.single().jsonObject.getValue("function").jsonObject
+            assertEquals("read_skill", tool.getValue("name").jsonPrimitive.content)
+            if (++requests == 1) {
+                assertTrue("paperbutterfly-docs" in raw && "cards" in raw)
+                assertFalse("Experimental Features" in raw)
+                respond("""{"choices":[{"message":{"tool_calls":[{"id":"doc","type":"function","function":{"name":"read_skill","arguments":"{\"name\":\"paperbutterfly-docs\",\"topic\":\"cards\"}"}}]},"finish_reason":"tool_calls"}]}""")
+            } else {
+                val result = payload.getValue("messages").jsonArray.last().jsonObject
+                assertEquals("doc", result.getValue("tool_call_id").jsonPrimitive.content)
+                val body = result.getValue("content").jsonPrimitive.content
+                assertTrue("Settings → Experimental Features → Generative UI" in body)
+                assertFalse("Bocha" in body)
+                respond("""{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "How do I enable charts?")))
+                .copy(appGuide = guide(), onEvent = { assertFalse(it is ChatResponseEvent.ResearchActivity) })
+            assertEquals("ok", agent(client).respond(request))
+            assertEquals(2, requests)
+        }
+    }
+
+    @Test fun guideRejectionFallsBackToOrdinaryChat() = runBlocking {
+        var requests = 0
+        val engine = MockEngine { request ->
+            val payload = Json.parseToJsonElement((request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()).jsonObject
+            if (++requests == 1) {
+                assertTrue("tools" in payload)
+                respond("""{"error":{"message":"tools are not supported"}}""", HttpStatusCode.BadRequest)
+            } else {
+                assertFalse("tools" in payload)
+                respond("""{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val request = chatRequest(listOf(MessageEntityStub(role = "user", text = "Hello"))).copy(appGuide = guide())
+            assertEquals("ok", agent(client).respond(request))
+            assertEquals(2, requests)
+        }
+    }
 
     @Test fun toolSamplingDoesNotSendLowestReasoningParameters() = runBlocking {
         val engine = MockEngine { request ->
@@ -143,6 +228,7 @@ class OpenAICompatibleProviderTest {
             Route("generativelanguage.googleapis.com", "gemini-3-flash-preview", """{"reasoning_effort":"minimal"}"""),
             Route("api.moonshot.ai", "kimi-k2.6", """{"thinking":{"type":"disabled"}}"""),
             Route("api.x.ai", "grok-4.7", """{"reasoning_effort":"low"}"""),
+            Route("api.grok.com", "grok-4.7", """{"reasoning_effort":"low"}"""),
             Route("api.minimax.io", "MiniMax-M4", """{"reasoning_effort":"low"}"""),
             Route("api.minimax.io", "MiniMax-M4", """{"output_config":{"effort":"low"}}""", native = true),
         )
@@ -1339,7 +1425,7 @@ class OpenAICompatibleProviderTest {
                 is ChatResponseEvent.ReasoningStepCompleted -> details.completeReasoning(event.step)
                 is ChatResponseEvent.WebSearch -> details.record(event)
                 ChatResponseEvent.Answer -> details.completeReasoning()
-                is ChatResponseEvent.ProgressReport -> details
+                is ChatResponseEvent.ProgressReport, is ChatResponseEvent.CharacterPreview -> details
             }
             if (event is ChatResponseEvent.WebSearch && event.phase == SearchPhase.FINISHED && event.id == "1:1") {
                 assertEquals(ActivityKind.READ_PAGE, details.runningWebActivity?.kind)

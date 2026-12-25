@@ -12,7 +12,7 @@ let package = Package(
         .library(name: "PaperButterflyCore", targets: ["PaperButterflyCore"])
     ],
     targets: [
-        .target(name: "PaperButterflyCore", resources: [.process("Resources")]),
+        .target(name: "PaperButterflyCore", resources: [.process("Resources"), .copy("Skills")]),
         .testTarget(
             name: "PaperButterflyCoreTests",
             dependencies: ["PaperButterflyCore"]

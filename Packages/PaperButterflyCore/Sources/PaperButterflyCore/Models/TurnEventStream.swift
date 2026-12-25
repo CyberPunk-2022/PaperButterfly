@@ -127,6 +127,8 @@ public struct AgentMessagePayload: Codable, Sendable, Equatable {
     public var modelIdentifier: String?
     /// Citations can arrive only in the provider summary, without a matching activity.
     public var references: ChatResponseDetails?
+    public var characterDraft: CharacterDraft?
+    public var createdCharacterID: UUID?
 
     public init(text: String, phase: TurnMessagePhase = .finalAnswer,
                 status: TurnMessageStatus = .completed,

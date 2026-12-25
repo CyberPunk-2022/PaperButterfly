@@ -4,6 +4,7 @@ import com.xhyyxl.paperbutterfly.localization.AppLocalization
 import com.xhyyxl.paperbutterfly.localization.AppLanguage
 import com.xhyyxl.paperbutterfly.localization.appText
 import com.xhyyxl.paperbutterfly.domain.TurnExecutionRecord
+import com.xhyyxl.paperbutterfly.domain.BundledSkill
 import com.xhyyxl.paperbutterfly.domain.StepKind
 import com.xhyyxl.paperbutterfly.domain.TurnPhase
 import com.xhyyxl.paperbutterfly.data.entity.MessageEntity
@@ -165,7 +166,7 @@ internal class ReplyTask(
                     updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.PAGE_FETCH)) }
                 }
             }
-            val imageSearch = if (saved != null) saved.imageSearch else imageLookup?.let {
+            val imageSearch = if (saved != null) saved.imageSearch else imageLookup?.takeUnless { it.deferToAgent }?.let {
                 searchDisplayImages(it, searchKey, rawHistory, userMessage.id, inspectionQuestion)
             }
             checkpoint.imageSearch = imageSearch
@@ -185,10 +186,11 @@ internal class ReplyTask(
             updateLiveDetails { it.copy(executionRecord = it.executionRecord
                 ?.copy(phase = TurnPhase.MODEL_REQUEST)
                 ?.beginStep(StepKind.MODEL_REQUEST)) }
-            val searchAgain: (suspend (String) -> ImageDisplaySearchResult)? =
-                if (imageLookup != null && imageSearch?.query != null && imageSearch.images.isEmpty() && searchKey != null) {
+            val canRetry = imageSearch?.query != null && imageSearch.images.isEmpty()
+            val imageTool: (suspend (String) -> ImageDisplaySearchResult)? =
+                if (imageLookup != null && searchKey != null && ((imageLookup.deferToAgent && imageSearch == null) || canRetry)) {
                     val attempted = saved?.web?.imageQueries.orEmpty().mapTo(mutableSetOf(), ::imageQueryKey)
-                    attempted.add(imageQueryKey(imageSearch.query))
+                    imageSearch?.query?.let { attempted.add(imageQueryKey(it)) }
                     var found = saved?.web?.imageResult
                     { query: String ->
                         found ?: if (attempted.add(imageQueryKey(query))) {
@@ -200,7 +202,7 @@ internal class ReplyTask(
                 } else null
 
             val research = WebResearchOptions.automatic(
-                content, fetchedPages.isNotEmpty(), searchKey, searchAgain,
+                content, fetchedPages.isNotEmpty(), searchKey, imageTool,
                 searchFirst = webTurn.requestsWebSearch && links.isEmpty() && imageLookup == null
             )
             val media = mediaAvailability()
@@ -280,6 +282,8 @@ internal class ReplyTask(
                 onDraft = env.events::draft,
                 webResearch = research,
                 creationTools = creationTools,
+                appGuide = BundledSkill.paperButterflyDocs(appContext),
+                characterCreator = BundledSkill.characterCreator(appContext),
                 agentCheckpoint = checkpoint
             )
 
@@ -294,7 +298,7 @@ internal class ReplyTask(
             currentCoroutineContext().ensureActive()
             updateLiveDetails { it.copy(executionRecord = it.executionRecord?.finishStep(StepKind.MODEL_REQUEST)) }
 
-            if (useGenerativeUI && webTurn.allowsNetwork &&
+            if (env.events.characterDraft == null && useGenerativeUI && webTurn.allowsNetwork &&
                 preparation?.imageLookup == null && preparation?.referencedImages == null &&
                 preparation?.displayImages.isNullOrEmpty() && attachmentIds.isEmpty() && ChatWebImage.allowsAutomaticPortrait(content)) {
                 val profile = com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser.parse(reply, widgetsEnabled = true)
@@ -546,6 +550,7 @@ internal class ReplyTask(
                 }
             }
             ChatResponseEvent.Answer -> progress.status.value = "正在回答…"
+            is ChatResponseEvent.CharacterPreview -> if (state.conversation?.characterId == null) env.events.characterDraft = event.draft
             is ChatResponseEvent.ProgressReport -> if (state.conversation?.characterId == null) env.events.report(event.text)
         }
     }

@@ -23,6 +23,8 @@
 
 iOS 的 `SettingsConfigStore` 在 SwiftData、Keychain 和媒体偏好之间应用变更。服务商数据保存失败时会尝试恢复已变更的密钥。Android 在设置 ViewModel 中依次写入服务商、模型和 Key，已有协议往返测试，跨存储部分写入失败后的恢复仍需单独验证。[iOS 存储实现](../../PaperButterfly/Features/Settings/SettingsConfigStore.swift) · [Android 存储实现](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/settings/SettingsViewModel.kt)
 
+Grok 按已有的 OpenAI 兼容服务商配置传输，沿用 v1/v2、按名称合并和模型设置规则。导入会保留文件中的 Base URL，包含旧官方地址 `https://api.x.ai/v1` 的配置也会显示 Grok 图标。[服务商预设](F_01_provider-model-settings.md) · [双向互导验证](VALIDATION.md#grok-官方预设)
+
 ## 验证与遗留
 
 纸蝴蝶改名后，两端各用新标识的 v1 配置导入聊天服务，重新导出确认标识，再发出实际模型请求并重新读取数据库。[改名验证](VALIDATION.md#纸蝴蝶改名)

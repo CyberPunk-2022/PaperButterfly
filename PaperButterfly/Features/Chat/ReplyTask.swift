@@ -134,7 +134,7 @@ struct ReplyTask: TurnTask {
         let llmProvider = try await session.container.makeProvider(configuration: providerConfiguration)
         try Task.checkCancellation()
 
-        if saved == nil, let imageLookup {
+        if saved == nil, let imageLookup, !imageLookup.deferToAgent {
             let initial = try await session.searchDisplayImages(
                 imageLookup, key: key, turns: historyTurns, inspectionQuestion: inspectionQuestion)
             imageSearch = initial
@@ -153,13 +153,14 @@ struct ReplyTask: TurnTask {
         try Task.checkCancellation()
         session.statusText = requestingStatus
 
-        let searchAgain: (@MainActor @Sendable (String) async throws -> ImageDisplaySearchResult)?
-        if let imageLookup, let imageSearch, let initialQuery = imageSearch.query, imageSearch.images.isEmpty,
+        let searchImages: (@MainActor @Sendable (String) async throws -> ImageDisplaySearchResult)?
+        let canRetry = imageSearch?.query != nil && imageSearch?.images.isEmpty == true
+        if let imageLookup, (imageLookup.deferToAgent && imageSearch == nil) || canRetry,
            let key = key?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             var attempted = Set((saved?.imageQueries ?? []).map { Self.searchKey($0) })
-            attempted.insert(Self.searchKey(initialQuery))
+            if let initialQuery = imageSearch?.query { attempted.insert(Self.searchKey(initialQuery)) }
             var found = saved?.foundImages
-            searchAgain = { query in
+            searchImages = { query in
                 if let found { return found }
                 guard attempted.insert(Self.searchKey(query)).inserted else {
                     return .init(query: query, notice: "这个搜索词本轮已试过，请改用同一主体的其他名称或解释已有结果。")
@@ -169,7 +170,7 @@ struct ReplyTask: TurnTask {
                 if !result.images.isEmpty { found = result }
                 return result
             }
-        } else { searchAgain = nil }
+        } else { searchImages = nil }
 
         // 角色对话不走 Agent 工具（搜索、生图、生视频），保持简单问答
         let isCharacter = session.isCharacterConversation
@@ -179,7 +180,7 @@ struct ReplyTask: TurnTask {
             hasPages: !fetchedPages.isEmpty,
             bochaAPIKey: key,
             searchFirst: webTurn.requestsWebSearch && links.isEmpty && imageLookup == nil,
-            searchImages: searchAgain)
+            searchImages: searchImages)
         let usesWebSearch = !isCharacter && webTurn.allowsSearch
             && DeepSeekWebSearch.isAvailable(baseURL: providerConfiguration.baseURL,
                                               model: selectedModel.modelIdentifier)
@@ -267,6 +268,8 @@ struct ReplyTask: TurnTask {
             creationTools: creationTools)
         checkpoint.imageSearch = imageSearch
         request.agentCheckpoint = checkpoint
+        request.appGuide = BundledSkill.paperButterflyDocs
+        request.characterCreator = BundledSkill.characterCreator
         let agent = AgentLoop(client: llmProvider, searchSession: session.container.toolSession)
 
         do {
@@ -288,7 +291,7 @@ struct ReplyTask: TurnTask {
 
         // ── 完成 ──────────────────────────────────────────────────────────
         if case .agentMessage(let p) = agentEventRef.toTurnEvent()?.payload, p.status != .failed {
-            if mayLoadPortrait {
+            if mayLoadPortrait, p.characterDraft == nil {
                 let profile = GenerativeUICatalog.portraitSubject(
                     session.liveGenerativeReply ?? (try? JSONDecoder().decode(GenerativeReply.self, from: Data((agentEventRef.decode(AgentMessagePayload.self)?.text ?? "").utf8))))
                 if let image = VerifiedPortraits.forIntroduction(normalizedDraft) {

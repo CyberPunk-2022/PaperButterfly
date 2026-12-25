@@ -25,12 +25,14 @@ internal enum class ProviderPreset(val label: String, val baseUrl: String, @Draw
     QIANFAN("百度智能云 · 千帆", "https://qianfan.baidubce.com/v2", R.drawable.provider_qianfan),
     OPENAI("OpenAI", "https://api.openai.com/v1", R.drawable.provider_openai),
     ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", R.drawable.provider_anthropic),
+    GROK("Grok", "https://api.grok.com/v1", R.drawable.provider_grok),
     CUSTOM("自定义", "");
 
     companion object {
         fun matching(baseUrl: String): ProviderPreset {
             val normalized = baseUrl.trim().trimEnd('/')
             if (normalized.equals("https://api.deepseek.com/v1", ignoreCase = true)) return DEEPSEEK
+            if (normalized.equals("https://api.x.ai/v1", ignoreCase = true)) return GROK
             return entries.firstOrNull { it.baseUrl.equals(normalized, ignoreCase = true) } ?: CUSTOM
         }
     }

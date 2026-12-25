@@ -997,6 +997,10 @@ private struct TurnBubbleGroup: View {
                         onCardStage: onCardStage, onCardPresented: onCardPresented
                     )
                 }
+                if isConversationReply, p.status == .completed, let draft = p.characterDraft,
+                   let answer = findAgentEventEntity(event.id) {
+                    CharacterDraftWidget(draft: draft, answer: answer, created: p.createdCharacterID != nil)
+                }
                 // 来源详情
                 if showSources, let details, !citedSources.isEmpty || (details.usedWebSearch && !rows.includesSourceIndex) {
                     MessageWebSources(details: details, isComplete: p.status == .completed,

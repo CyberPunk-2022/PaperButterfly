@@ -1,6 +1,7 @@
 package com.xhyyxl.paperbutterfly.data.repository
 
 import android.content.Context
+import com.xhyyxl.paperbutterfly.localization.appText
 import androidx.room.withTransaction
 import com.xhyyxl.paperbutterfly.data.database.toEventRows
 import com.xhyyxl.paperbutterfly.domain.UserAttachmentPayload
@@ -122,6 +123,23 @@ class ConversationRepository(private val database: AppDatabase) {
             }
         } finally {
             releaseCharacterActivity(characterId)
+        }
+    }
+
+    // The answer is the durable receipt. A repeat tap, retry or replay cannot insert a second role.
+    suspend fun confirmCharacterDraft(chatId: String, answerId: String, profile: CharacterProfileEntity) {
+        database.withTransaction {
+            val row = turnEventDao.event(answerId)
+            val message = row?.takeIf { it.conversationId == chatId && it.kindRawValue == TurnEventKind.agentMessage.name }
+                ?.let { eventJson.decodeFromString<AgentMessagePayload>(it.payloadJson) }
+            check(message != null && message.isFinalAnswer && message.status == TurnMessageStatus.completed &&
+                message.characterDraft != null && message.createdCharacterId == null) {
+                appText("这份角色草稿已失效或已创建。")
+            }
+            val receipt = message.copy(createdCharacterId = profile.id,
+                text = appText("已创建角色「${profile.name}」。", "Created “${profile.name}”."))
+            conversationDao.insertCharacter(profile)
+            turnEventDao.insert(row.copy(payloadJson = eventJson.encodeToString(receipt)))
         }
     }
 

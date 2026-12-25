@@ -15,6 +15,54 @@ class AgentLoopTest {
     private var firstIntent: String? = null
     private var saved: String? = null
     private class Disconnect : Exception()
+
+    private fun guide(language: String) = checkNotNull(BundledSkill.parse(
+        checkNotNull(javaClass.getResource("/$language/paperbutterfly-docs/SKILL.md")).readText()
+    ))
+
+    @Test fun guideTopicsMatchAcrossLanguagesAndRejectUnknownInput() {
+        val zh = guide("zh-Hans")
+        val en = guide("en")
+        assertEquals(zh.topics.keys, en.topics.keys)
+        assertTrue(zh.topics.getValue("image_search").contains("保存博查 API Key"))
+        assertTrue(en.topics.getValue("image_search").contains("Save Bocha API Key"))
+        for (input in listOf("""{"name":"paperbutterfly-docs","topic":"../../key"}""",
+            """{"name":"other","topic":"cards"}""",
+            """{"name":"paperbutterfly-docs","topic":"cards","path":"x"}""", "invalid")) {
+            assertEquals("""{"error":"invalid_skill_or_topic"}""", zh.read(input))
+        }
+    }
+
+    @Test fun guideCheckpointResumesPendingReadAndPreservesOldToolSet() = runBlocking {
+        fun checkpoint() = AgentCheckpoint("answer", model, provider, saved, 0) { saved = Json.encodeToString(it) }
+        val client = ModelClient { step ->
+            assertEquals(2, step.transcript.size)
+            assertFalse(step.hasRemoteTools)
+            ModelReply("done")
+        }
+        val store = checkpoint()
+        val initial = ChatRequest(provider, model, null, emptyList())
+        val original = ToolRegistry(client, initial, null)
+        assertTrue(original.toolNames.isEmpty())
+        store.commit(AgentState(3), original)
+        val creator = checkNotNull(BundledSkill.parse(
+            checkNotNull(javaClass.getResource("/en/character-creator/SKILL.md")).readText(), "character-creator"))
+        val request = initial.copy(appGuide = guide("en"), characterCreator = creator, agentCheckpoint = checkpoint())
+        assertTrue(ToolRegistry(client, request, null).toolNames.isEmpty())
+
+        val fresh = request.copy(agentCheckpoint = store)
+        val state = AgentState(3)
+        val call = AgentToolCall("help", "read_skill", """{"name":"paperbutterfly-docs","topic":"cards"}""")
+        state.accept(ModelReply("", calls = listOf(call)), fresh)
+        store.commit(state, ToolRegistry(client, fresh, null))
+        AgentLoop(client).run(request.copy(agentCheckpoint = checkpoint()))
+        val resumed = checkNotNull(checkpoint().restored)
+        assertEquals(2, resumed.state.remaining)
+        val result = resumed.state.messages.last() as AgentMessage.Result
+        assertEquals("help", result.id)
+        assertTrue(result.output.contains("PaperButterfly (Android) · cards"))
+    }
+
     private val loop = AgentLoop(ModelClient { step ->
         if (step.transcript.isEmpty()) ModelReply("", calls = listOf(
             AgentToolCall("one", "generate_image", """{"prompt":"blue"}"""),

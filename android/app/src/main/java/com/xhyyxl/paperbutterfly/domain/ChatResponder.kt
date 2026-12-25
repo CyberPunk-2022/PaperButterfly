@@ -25,6 +25,8 @@ data class ChatRequest(
     val disableThinking: Boolean = false,
     val reasoningPreference: ReasoningPreference = ReasoningPreference.PROVIDER_DEFAULT,
     val agentCheckpoint: AgentCheckpoint? = null,
+    val appGuide: BundledSkill? = null,
+    val characterCreator: BundledSkill? = null,
 )
 
 /** A turn-scoped responder. Only ordinary chat runs tools and card completion. */

@@ -355,7 +355,7 @@ class OpenAICompatibleProvider(
             }
         }
         try {
-            if (step.tools.isNotEmpty()) withTimeoutOrNull(90_000) { send() } ?: error("模型查证请求超时。")
+            if (step.hasRemoteTools) withTimeoutOrNull(90_000) { send() } ?: error("模型查证请求超时。")
             else send()
         } catch (error: ModelHttpError) {
             if (draft.content.isNotEmpty() || draft.calls.isNotEmpty() || usedWebTools) throw error
@@ -373,7 +373,7 @@ class OpenAICompatibleProvider(
         val calls = draft.calls.toSortedMap().values.toList()
         require(calls.size <= 8 && calls.map { it.id }.distinct().size == calls.size && calls.all {
             it.type == "function" && it.id.isNotEmpty() && it.id.encodeToByteArray().size <= 128 &&
-                it.function.arguments.encodeToByteArray().size <= 2_048 && it.function.name.encodeToByteArray().size <= 64
+                it.function.arguments.encodeToByteArray().size <= CharacterDraft.argumentLimit(it.function.name) && it.function.name.encodeToByteArray().size <= 64
         }) { appText("模型返回了无效的工具请求。") }
         val answer = draft.content.toString()
         val malformed = step.tools.isNotEmpty() && calls.isEmpty() && request.provider?.isOfficialDeepSeek() == true &&
@@ -433,11 +433,12 @@ class OpenAICompatibleProvider(
                 val existing = calls[index]
                 val function = fragment.obj("function")
                 val arguments = existing?.function?.arguments.orEmpty() + function?.string("arguments").orEmpty()
-                require(arguments.encodeToByteArray().size <= 2_048) { "模型返回的工具参数过长。" }
+                val name = function?.string("name") ?: existing?.function?.name.orEmpty()
+                require(arguments.encodeToByteArray().size <= CharacterDraft.argumentLimit(name)) { "模型返回的工具参数过长。" }
                 calls[index] = FunctionCall(
                     id = fragment.string("id") ?: existing?.id.orEmpty(),
                     type = fragment.string("type") ?: existing?.type ?: "function",
-                    function = FunctionCall.Function(function?.string("name") ?: existing?.function?.name.orEmpty(), arguments)
+                    function = FunctionCall.Function(name, arguments)
                 )
             }
             val text = message?.string("content") ?: choice.string("text").orEmpty()

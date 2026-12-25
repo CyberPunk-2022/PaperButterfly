@@ -111,7 +111,7 @@ struct ToolCallDraft {
             if let type = fragment.type { call.type = type }
             if let name = fragment.function?.name, !name.isEmpty { call.function.name = name }
             call.function.arguments += fragment.function?.arguments ?? ""
-            guard call.function.arguments.utf8.count <= 2_048 else {
+            guard call.function.arguments.utf8.count <= CharacterDraft.argumentLimit(call.function.name) else {
                 throw ProviderError.decoding("模型返回的工具参数过长。")
             }
             calls[index] = call

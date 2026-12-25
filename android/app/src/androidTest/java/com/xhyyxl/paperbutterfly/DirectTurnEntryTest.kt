@@ -222,6 +222,8 @@ class DirectTurnEntryTest {
                     vm.isSending.first { !it }
                     val request = sent.last()
                     assertFalse(request.allowsGenerativeUI)
+                    assertNull(request.appGuide)
+                    assertNull(request.characterCreator)
                     assertNull(request.turnContext?.cardPrompt)
                     val system = request.history.first().text
                     assertTrue(system.contains(character.systemPrompt))
@@ -310,10 +312,17 @@ class DirectTurnEntryTest {
         var expectedImageSearchNotice: String? = null
         var imageCandidates = emptyList<ChatWebImage>()
         val liveSearches = mutableListOf<List<Pair<ActivityKind, ActivityState>>>()
+        val helpQuestion = "为什么我在纸蝴蝶里能查网页，却搜不到图片？"
         val responder = ChatResponder { request ->
             val tools = request.creationTools
             val expectedNotice = expectedImageSearchNotice
-            if (expectedNotice != null) {
+            if (request.history.last().text == helpQuestion) {
+                assertNotNull(request.appGuide)
+                assertNotNull(request.characterCreator)
+                assertNotNull(request.webResearch?.searchImages)
+                assertNull(request.turnContext?.imageSearchNotice)
+                "help"
+            } else if (expectedNotice != null) {
                 assertTrue(request.turnContext?.imageSearchNotice?.contains(expectedNotice) == true)
                 assertNotNull(request.webResearch?.searchImages)
                 "这次没搜到可展示的角色图。"
@@ -378,6 +387,14 @@ class DirectTurnEntryTest {
                 val saved = messages.getMessagesByConversation(name).last()
                 assertEquals(MessageEntity.STATUS_COMPLETED, saved.status)
                 assertEquals("准备创作。", saved.text)
+                assertTrue(liveSearches.isEmpty())
+
+                withContext(Dispatchers.Main) {
+                    vm.updateDraft(helpQuestion)
+                    vm.send()
+                }
+                vm.isSending.first { !it }
+                assertEquals("help", messages.getMessagesByConversation(name).last().text)
                 assertTrue(liveSearches.isEmpty())
 
                 val searchCases = listOf(

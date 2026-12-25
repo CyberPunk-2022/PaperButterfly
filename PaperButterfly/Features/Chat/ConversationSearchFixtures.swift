@@ -81,6 +81,21 @@ enum ConversationSearchFixtures {
 
         context.insert(provider)
         context.insert(model)
+        if ProcessInfo.processInfo.arguments.contains("-character-draft-fixture") {
+            let demo = ConversationEntity(title: "深夜书店", modelProfileID: model.id)
+            context.insert(demo)
+            var seq: Int64 = 0
+            try appendUser("帮我新建一个角色，叫林晚，是深夜书店的店主。", conversationID: demo.id, context: context, seq: &seq)
+            var reply = AgentMessagePayload(text: "已拟好角色草稿，可以预览并修改。", phase: .finalAnswer, status: .completed)
+            reply.characterDraft = CharacterDraft(arguments: #"""
+            {"name":"林晚","setting":"你在旧城区经营一家只在夜里开门的书店。你说话温和，习惯用一本书回应陌生人的心事。",
+             "greeting":"雨还没停。进来坐会儿吧，窗边那盏灯是给你留的。","scene":"深秋的雨夜，旧城区的书店。",
+             "behaviorGuidelines":"不替读者决定行动。","storyOutline":"一起寻找旧书里的手写信。"}
+            """#)
+            try appendEvent(.agentMessage, payload: reply, conversationID: demo.id, context: context, seq: &seq)
+            try context.save()
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("-conversation-search-process") {
             let demo = ConversationEntity(title: "周末书展", modelProfileID: model.id)
             context.insert(demo)

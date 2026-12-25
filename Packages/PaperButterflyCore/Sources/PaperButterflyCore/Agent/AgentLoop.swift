@@ -71,11 +71,22 @@ public struct AgentLoop: Sendable {
                     }
                     return reply
                 }
+                // A preview is a terminal text-only action. Never dispatch sibling media calls.
+                if let draft = reply.calls.first(where: { $0.name == CharacterDraft.toolName }),
+                   registry.toolNames.contains(CharacterDraft.toolName) {
+                    reply.calls = [draft]
+                }
                 try state.accept(reply, native: route.webSearchEnabled, emit: emit)
             case .dispatch:
                 guard let call = state.pending.first else { throw ProviderError.emptyResponse }
                 do {
                     let output = try await registry.execute(call, state: &state, emit: emit)
+                    if let draft = registry.characterDraft {
+                        try Task.checkCancellation()
+                        emit(.characterDraft(draft))
+                        emit(.textDelta(draft.summary))
+                        return ModelReply(text: draft.summary, finishReason: "stop")
+                    }
                     state.record(output)
                 } catch ModelRejection.nativeSearch where route.webSearchEnabled && call.name == "use_native_web_search" {
                     // Keep this call pending. Save the new tool set before dispatching its fallback.

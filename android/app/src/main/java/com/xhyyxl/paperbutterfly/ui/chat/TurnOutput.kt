@@ -29,7 +29,10 @@ internal fun TurnView.historyMessages(): List<MessageEntity> = buildList {
     val answer = finalAnswer?.toMessageEntity() ?: return@buildList
     if (answer.status != MessageEntity.STATUS_COMPLETED) return@buildList
     val details = rebuildChatResponseDetails(agentEvents)
+    val payload = (finalAnswer?.payload as? TurnEventPayload.AgentMessage)?.payload
+    val draft = payload?.characterDraft?.takeIf { payload.createdCharacterId == null }
     add(answer.copy(
+        text = answer.text + draft?.historyText.orEmpty(),
         clientRequestId = answer.clientRequestId.takeUnless { isOpening },
         responseDetailsJson = details.takeIf { it.hasSavedDetails }?.let { Json.encodeToString(it) }
     ))
@@ -53,6 +56,7 @@ internal class TurnOutput(
     val restoredDetails = rebuildChatResponseDetails(previousEvents)
     private var lastWrite = 0L
     private var references = original.references
+    var characterDraft: CharacterDraft? = null
 
     suspend fun collectWhile(progress: TurnProgress, run: suspend () -> Unit) = coroutineScope {
         for (event in previousEvents) {
@@ -126,7 +130,8 @@ internal class TurnOutput(
 
     private suspend fun writeAnswer(text: String, status: TurnMessageStatus) {
         currentCoroutineContext().ensureActive()
-        val payload = original.copy(text = text, status = status, errorMessage = null, references = references)
+        val payload = original.copy(text = text, status = status, errorMessage = null, references = references,
+            characterDraft = characterDraft.takeIf { status == TurnMessageStatus.completed })
         val current = checkNotNull(repository.event(answer.id))
         val row = current.copy(payloadJson = Json.encodeToString(payload))
         if (status == TurnMessageStatus.completed) repository.finishAnswer(row)

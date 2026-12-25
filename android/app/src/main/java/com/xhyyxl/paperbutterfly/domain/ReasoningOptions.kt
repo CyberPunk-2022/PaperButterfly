@@ -110,7 +110,7 @@ internal data class ReasoningOptions(
                 "api.moonshot.cn", "api.moonshot.ai" -> {
                     if (matches("kimi-k2.5", "kimi-k2.6")) return disabled
                 }
-                "api.x.ai" -> {
+                "api.x.ai", "api.grok.com" -> {
                     if (matches("grok-4.3")) return ReasoningOptions(reasoningEffort = "none")
                     if (matches("grok-4.5", "grok-4.6", "grok-4.7")) return ReasoningOptions(reasoningEffort = "low")
                 }

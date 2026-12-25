@@ -14,6 +14,9 @@ public struct ModelStep: Sendable {
     public var previousTrim = 0
     public var lookup = false
 
+    // Local help and draft tools must not shorten a normal chat's generation timeout.
+    var hasRemoteTools: Bool { tools.contains { $0.function?.name != BundledSkill.toolName && $0.function?.name != CharacterDraft.toolName } }
+
     public var instructions: [String] {
         let finalToolAnswer = (!transcript.isEmpty || evidence != nil) && tools.isEmpty && !request.webSearchEnabled
         let hasCreationTools = tools.contains { tool in

@@ -3,7 +3,7 @@ import SwiftUI
 import PaperButterflyCore
 
 enum ProviderPreset: String, CaseIterable, Identifiable {
-    case volcengine, deepseek, zhipu, bailian, qianfan, openai, anthropic, custom
+    case volcengine, deepseek, zhipu, bailian, qianfan, openai, anthropic, grok, custom
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum ProviderPreset: String, CaseIterable, Identifiable {
         case .qianfan: "百度智能云 · 千帆"
         case .openai: "OpenAI"
         case .anthropic: "Anthropic"
+        case .grok: "Grok"
         case .custom: "自定义"
         }
     }
@@ -29,6 +30,7 @@ enum ProviderPreset: String, CaseIterable, Identifiable {
         case .qianfan: "https://qianfan.baidubce.com/v2"
         case .openai: "https://api.openai.com/v1"
         case .anthropic: "https://api.anthropic.com/v1"
+        case .grok: "https://api.grok.com/v1"
         case .custom: ""
         }
     }
@@ -37,6 +39,7 @@ enum ProviderPreset: String, CaseIterable, Identifiable {
         let normalized = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
         if normalized == "https://api.deepseek.com/v1" { return .deepseek }
+        if normalized == "https://api.x.ai/v1" { return .grok }
         return allCases.first { $0.baseURL == normalized } ?? .custom
     }
 }

@@ -8,6 +8,47 @@ import XCTest
 
 @MainActor
 final class ChatTurnExecutionTests: XCTestCase {
+    func testDraftConfirmationWritesEditedCharacterAndReceiptOnlyOnce() async throws {
+        let call = AgentToolCall(id: "draft", name: "create_character",
+                                 arguments: #"{"name":"Lin","setting":"owner","greeting":"Hello"}"#)
+        let registry = ProviderRegistry(factories: [EchoProvider(call: call)])
+        let (store, controller) = try makeSession(executor: DirectTurnExecutor(), registry: registry)
+        let context = store.mainContext
+        controller.draft = "Create a character for my bookshop"
+        controller.send(turns: [])
+        try await waitUntilIdle(controller)
+        let answer = try XCTUnwrap(context.fetch(FetchDescriptor<TurnEventEntity>()).first { $0.kind == .agentMessage })
+        let turn = try latestTurn(in: ModelContext(store), conversationID: answer.conversationID)
+        let payload = try agentMessage(in: turn)
+        XCTAssertEqual(payload.status, .completed)
+        XCTAssertEqual(payload.characterDraft?.name, "Lin")
+        func history(_ turn: TurnView) -> String {
+            controller.makeHistoryMessages(turns: [turn], currentUser: turn.userEvent, currentAttachments: [])
+                .filter { $0.role == .assistant }.flatMap(\.content)
+                .compactMap { if case .text(let text) = $0 { text } else { nil } }.joined()
+        }
+        XCTAssertTrue(history(turn).contains("owner"))
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<CharacterProfileEntity>()), 0)
+        let edited = CharacterProfileEntity(name: "Lin", setting: "bookseller", greeting: "Welcome", scene: "night",
+            avatar: Data([3]), background: Data([7]), behaviorGuidelines: "gentle", storyOutline: "rain")
+        try CharacterDraftStore.confirm(edited, answer: answer, in: context)
+        XCTAssertThrowsError(try CharacterDraftStore.confirm(edited, answer: answer, in: context))
+        let readback = ModelContext(store)
+        let profiles = try readback.fetch(FetchDescriptor<CharacterProfileEntity>())
+        XCTAssertEqual(profiles.count, 1)
+        let profile = try XCTUnwrap(profiles.first)
+        XCTAssertEqual(profile.setting, "bookseller")
+        XCTAssertEqual(profile.behaviorGuidelines, "gentle")
+        XCTAssertEqual(profile.storyOutline, "rain")
+        XCTAssertEqual(profile.avatar, Data([3]))
+        XCTAssertEqual(profile.background, Data([7]))
+        let confirmed = try latestTurn(in: readback, conversationID: answer.conversationID)
+        let receipt = try agentMessage(in: confirmed)
+        XCTAssertFalse(history(confirmed).contains("owner"))
+        XCTAssertFalse(history(confirmed).contains("bookseller"))
+        XCTAssertEqual(receipt.createdCharacterID, profile.id)
+    }
+
     func testDraftConversationIsSavedWithItsFirstTurn() async throws {
         let executor = RecordingExecutor()
         let (store, controller) = try makeSession(executor: executor, isDraft: true)
@@ -361,6 +402,8 @@ final class ChatTurnExecutionTests: XCTestCase {
             XCTAssertTrue(observed.system.contains("先敲门，再寻找地图。"))
             XCTAssertTrue(observed.system.contains("括号内的动作、神态和心理描写使用第一人称"))
             XCTAssertEqual(observed.firstDialogueRole, "user")
+            XCTAssertFalse(observed.tools.contains("read_skill"))
+            XCTAssertFalse(observed.tools.contains("create_character"))
             XCTAssertFalse(observed.assistantHistory.contains(profile.greeting))
             XCTAssertEqual(observed.assistantHistory.count, enabled ? 1 : 0)
             let turn = try latestTurn(in: ModelContext(store), conversationID: address)
@@ -402,6 +445,7 @@ final class ChatTurnExecutionTests: XCTestCase {
         }
 
         let cases = [
+            (question: "为什么我在纸蝴蝶里能查网页，却搜不到图片？", enabled: false, search: false, match: false),
             (question: "雾原真是谁", enabled: true, search: true, match: true),
             (question: "介绍一下雾原真", enabled: true, search: true, match: false),
             (question: "介绍一下雾原真，不要图片", enabled: true, search: false, match: false),
@@ -429,6 +473,9 @@ final class ChatTurnExecutionTests: XCTestCase {
             let expectedQuery = example.match ? "Kirihara Makoto 人物图片" : "雾原真 人物图片"
             XCTAssertEqual(observed.queries, example.search ? ["雾原真 百科", expectedQuery] : [])
             XCTAssertEqual(observed.usedProfilePrompt, example.enabled)
+            XCTAssertTrue(observed.tools.contains("read_skill"))
+            XCTAssertTrue(observed.tools.contains("create_character"))
+            if example.question.contains("搜不到") { XCTAssertTrue(observed.tools.contains("search_images")) }
             XCTAssertFalse(observed.offeredPortrait)
             XCTAssertEqual(observed.downloadedPaths.sorted(), example.match ?
                            ["/Kirihara.Makoto.full.123.png", "/Makoto.Kirihara.official.png"] : [])
@@ -1463,6 +1510,7 @@ private final class ProfileReplyHTTPFixture: URLProtocol, @unchecked Sendable {
         var queries: [String] = []
         var downloadedPaths: [String] = []
         var usedProfilePrompt = false
+        var tools = Set<String>()
         var offeredPortrait = false
         var forcesCard = false
         var system = ""
@@ -1512,6 +1560,8 @@ private final class ProfileReplyHTTPFixture: URLProtocol, @unchecked Sendable {
                 let outgoingAssistants = messages.filter { $0["role"] as? String == "assistant" }.compactMap { $0["content"] as? String }
                 let firstDialogueRole = messages.compactMap { $0["role"] as? String }.first { $0 != "system" }
                 let forcesCard = Self.state.withLock {
+                    let definitions = body["tools"] as? [[String: Any]] ?? []
+                    $0.tools.formUnion(definitions.compactMap { ($0["function"] as? [String: Any])?["name"] as? String })
                     $0.system = system.joined(separator: "\n")
                     $0.firstDialogueRole = firstDialogueRole
                     $0.assistantHistory = outgoingAssistants
@@ -1948,6 +1998,7 @@ private final class RetryCreationTransport: URLProtocol, @unchecked Sendable {
 }
 
 private struct EchoProvider: LLMProviderFactory, LLMProvider {
+    var call: AgentToolCall?
     let providerType: ProviderType = .openAICompatible
 
     func makeProvider(configuration: ProviderConfiguration, credentialProvider: any ProviderCredentialProviding) throws -> any LLMProvider { self }
@@ -1956,6 +2007,9 @@ private struct EchoProvider: LLMProviderFactory, LLMProvider {
 
     func sample(_ step: ModelStep, emit: (ChatStreamEvent) -> Void) async throws -> ModelReply {
         guard case let .text(question) = step.request.messages.last?.content.first else { return ModelReply() }
+        if let call, step.tools.contains(where: { $0.function?.name == call.name }) {
+            return ModelReply(calls: [call])
+        }
         emit(.textDelta("收到："))
         emit(.textDelta(question))
         return ModelReply(text: "收到：" + question)

@@ -259,6 +259,8 @@ struct CharacterEditorView: View {
     @Environment(\.modelContext) private var context
     @EnvironmentObject private var container: AppContainer
     let character: CharacterProfileEntity?
+    let draft: CharacterDraft?
+    let confirmDraft: ((CharacterProfileEntity) throws -> Void)?
     let conversation: ConversationEntity?
     let models: [ModelProfileEntity]
     let providers: [ProviderProfileEntity]
@@ -282,21 +284,24 @@ struct CharacterEditorView: View {
 
     init(character: CharacterProfileEntity? = nil, conversation: ConversationEntity? = nil,
          models: [ModelProfileEntity], providers: [ProviderProfileEntity],
+         draft: CharacterDraft? = nil, confirmDraft: ((CharacterProfileEntity) throws -> Void)? = nil,
          onSaved: ((ModelProfileEntity, ProviderProfileEntity) -> Void)? = nil,
          onDeleted: (() -> Void)? = nil) {
         self.character = character
+        self.draft = draft
+        self.confirmDraft = confirmDraft
         self.conversation = conversation
         let availableModels = models.filter { model in providers.contains { $0.id == model.providerID } }
         self.models = availableModels
         self.providers = providers
         self.onSaved = onSaved
         self.onDeleted = onDeleted
-        _name = State(initialValue: character?.name ?? "")
-        _setting = State(initialValue: character?.setting ?? "")
-        _greeting = State(initialValue: character?.greeting ?? "")
-        _scene = State(initialValue: character?.scene ?? "")
-        _behaviorGuidelines = State(initialValue: character?.behaviorGuidelines ?? "")
-        _storyOutline = State(initialValue: character?.storyOutline ?? "")
+        _name = State(initialValue: character?.name ?? draft?.name ?? "")
+        _setting = State(initialValue: character?.setting ?? draft?.setting ?? "")
+        _greeting = State(initialValue: character?.greeting ?? draft?.greeting ?? "")
+        _scene = State(initialValue: character?.scene ?? draft?.scene ?? "")
+        _behaviorGuidelines = State(initialValue: character?.behaviorGuidelines ?? draft?.behaviorGuidelines ?? "")
+        _storyOutline = State(initialValue: character?.storyOutline ?? draft?.storyOutline ?? "")
         _avatar = State(initialValue: character?.avatar)
         _background = State(initialValue: character?.background)
         let boundModel = character?.modelProfileID ?? conversation?.modelProfileID
@@ -308,6 +313,7 @@ struct CharacterEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if draft != nil { photoSection }
                 Section("角色") {
                     TextField("角色名", text: $name)
                         .accessibilityIdentifier("character.editor.name")
@@ -354,43 +360,19 @@ struct CharacterEditorView: View {
                 } footer: {
                     if models.isEmpty { Text("在设置中添加模型后，就可以继续角色对话。") }
                 }
-                Section("照片") {
-                    PhotosPicker(selection: $avatarPicker, matching: .images) {
-                        Label {
-                            Text(avatar == nil ? "上传头像" : "更换头像")
-                        } icon: {
-                            CharacterAvatar(name: name, data: avatar, size: 34)
-                        }
-                    }
-                    PhotosPicker(selection: $backgroundPicker, matching: .images) {
-                        Label(background == nil ? "上传聊天背景" : "更换聊天背景", systemImage: "photo")
-                    }
-                    if avatar != nil {
-                        Button("移除头像", role: .destructive) { avatar = nil }
-                    }
-                    if let background, let image = UIImage(data: background) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(height: 108)
-                            .frame(maxWidth: .infinity)
-                            .clipped()
-                            .accessibilityLabel("聊天背景预览")
-                        Button("移除背景", role: .destructive) { self.background = nil }
-                    }
-                }
+                if draft == nil { photoSection }
                 if character != nil {
                     Section {
                         Button("删除角色", role: .destructive) { showsDeleteConfirmation = true }
                     }
                 }
             }
-            .navigationTitle(character == nil ? "新增角色" : "编辑角色")
+            .navigationTitle(AppLocalization.text(draft != nil ? "角色预览" : (character == nil ? "新增角色" : "编辑角色")))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save)
+                    Button(AppLocalization.text(draft == nil ? "保存" : "创建角色"), action: save)
                         .disabled(clean(name).isEmpty || clean(setting).isEmpty || clean(greeting).isEmpty ||
                                   (!models.isEmpty && selectedModel == nil) ||
                                   avatarPicker != nil || backgroundPicker != nil)
@@ -435,6 +417,34 @@ struct CharacterEditorView: View {
         }
     }
 
+    private var photoSection: some View {
+        Section(AppLocalization.text(draft == nil ? "照片" : "照片（选填）")) {
+            PhotosPicker(selection: $avatarPicker, matching: .images) {
+                Label {
+                    Text(avatar == nil ? "上传头像" : "更换头像")
+                } icon: {
+                    CharacterAvatar(name: name, data: avatar, size: 34)
+                }
+            }
+            PhotosPicker(selection: $backgroundPicker, matching: .images) {
+                Label(background == nil ? "上传聊天背景" : "更换聊天背景", systemImage: "photo")
+            }
+            if avatar != nil {
+                Button("移除头像", role: .destructive) { avatar = nil }
+            }
+            if let background, let image = UIImage(data: background) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(height: 108)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
+                    .accessibilityLabel("聊天背景预览")
+                Button("移除背景", role: .destructive) { self.background = nil }
+            }
+        }
+    }
+
     private func clean(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -447,7 +457,6 @@ struct CharacterEditorView: View {
             avatar: avatar, background: background
         )
         do {
-            if character == nil { context.insert(profile) }
             profile.name = clean(name)
             profile.setting = clean(setting)
             profile.greeting = clean(greeting)
@@ -458,8 +467,13 @@ struct CharacterEditorView: View {
             profile.background = background
             profile.modelProfileID = modelID
             profile.visionModelProfileID = visionModelID
-            if let conversation { try profile.updateConversation(conversation, in: context) }
-            try context.save()
+            if let confirmDraft {
+                try confirmDraft(profile)
+            } else {
+                if character == nil { context.insert(profile) }
+                if let conversation { try profile.updateConversation(conversation, in: context) }
+                try context.save()
+            }
             if let model = selectedModel, let provider = providers.first(where: { $0.id == model.providerID }) {
                 onSaved?(model, provider)
             }

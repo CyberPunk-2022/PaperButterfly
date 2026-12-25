@@ -81,9 +81,10 @@ internal data class WebResearchTool(val type: String, val function: Function? = 
     data class Property(val type: String, val description: String)
 
     companion object {
-        fun function(name: String, description: String, fields: Map<String, String>) = WebResearchTool(
+        fun function(name: String, description: String, fields: Map<String, String>,
+                     required: List<String> = fields.keys.sorted()) = WebResearchTool(
             "function", Function(name, description,
-                Parameters("object", fields.mapValues { Property("string", it.value) }, fields.keys.sorted(), false))
+                Parameters("object", fields.mapValues { Property("string", it.value) }, required, false))
         )
     }
 }
@@ -109,7 +110,7 @@ internal class WebResearchSession(
                 mapOf("url" to appText("已读取的网页 URL"), "pattern" to appText("字面关键词或短语"))))
         }
         if (options.searchImages != null) add(WebResearchTool.function(IMAGE_SEARCH_TOOL,
-            appText("上一次没有可展示图片时，用同一主体的另一组具体搜索词重试。具名人物或角色优先组合原文名或别名、所属作品或领域，以及所需图像类型。例如角色剧照可用原名、作品名和 anime screenshot。若仍无法加载，可以试另一种明确指向同一主体的写法。仅展示工具返回的可展示结果。"),
+            appText("用户明确要求查找并展示网上已有的图片时调用。询问本应用的搜图设置或故障时查阅内置指南。没有可展示图片时，用同一主体的其他具体搜索词重试。具名人物或角色优先组合原文名或别名、所属作品或领域，以及所需图像类型。例如角色剧照可用原名、作品名和 anime screenshot。若仍无法加载，可以试另一种明确指向同一主体的写法。仅展示工具返回的可展示结果。"),
             mapOf("query" to appText("保留主体的具体图片搜索词，避免仅增删“图片”二字或搜索宽泛的作品名"))))
     }
 

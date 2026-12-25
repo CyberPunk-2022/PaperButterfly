@@ -152,6 +152,7 @@ import com.xhyyxl.paperbutterfly.domain.SearchProcess
 import com.xhyyxl.paperbutterfly.domain.processRows
 import com.xhyyxl.paperbutterfly.domain.rebuildChatResponseDetails
 import com.xhyyxl.paperbutterfly.data.entity.ModelProfileEntity
+import com.xhyyxl.paperbutterfly.data.entity.ProviderProfileEntity
 import com.xhyyxl.paperbutterfly.domain.ActivityKind
 import com.xhyyxl.paperbutterfly.domain.CreatedMedia
 import com.xhyyxl.paperbutterfly.domain.ActivityState
@@ -172,6 +173,7 @@ import com.xhyyxl.paperbutterfly.openui.replyTextEnd
 import com.xhyyxl.paperbutterfly.data.entity.CharacterProfileEntity
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterAvatar
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterEditor
+import com.xhyyxl.paperbutterfly.ui.characters.CharacterDraftWidget
 import com.xhyyxl.paperbutterfly.ui.characters.CharacterPhoto
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlock
 import com.xhyyxl.paperbutterfly.ui.chat.markdown.MarkdownBlockParser
@@ -562,6 +564,9 @@ fun ChatScreen(
                         items(items = turns, key = { it.userEvent.id.toString() }) { turnView ->
                             TurnBubbleGroup(
                                 turnView = turnView,
+                                models = uiState.availableModels,
+                                providers = uiState.availableProviders,
+                                onCreateCharacter = viewModel::confirmCharacterDraft,
                                 character = character,
                                 allowsCardMarkup = allowsCardMarkup,
                                 liveDetails = liveResponse?.takeIf {
@@ -818,6 +823,9 @@ private fun ChatNavigationBar(
 @Composable
 private fun TurnBubbleGroup(
     turnView: TurnView,
+    models: List<ModelProfileEntity>,
+    providers: List<ProviderProfileEntity>,
+    onCreateCharacter: suspend (String, CharacterProfileEntity) -> Unit,
     character: CharacterProfileEntity?,
     allowsCardMarkup: Boolean,
     liveDetails: ChatResponseDetails?,
@@ -897,6 +905,15 @@ private fun TurnBubbleGroup(
         val isCurrentTurn = finalAnswer.id.toString() == currentAssistantId
         MessageBubble(
             message = agentMsg,
+            draftContent = {
+                val answer = (finalAnswer.payload as? TurnEventPayload.AgentMessage)?.payload
+                if (character == null && answer?.status == TurnMessageStatus.completed && answer.characterDraft != null) {
+                    CharacterDraftWidget(answer.characterDraft, answer.createdCharacterId != null,
+                        models, providers) { profile ->
+                        onCreateCharacter(finalAnswer.id, profile)
+                    }
+                }
+            },
             isOpening = turnView.isOpening,
             character = character,
             allowsCardMarkup = allowsCardMarkup,
@@ -982,7 +999,8 @@ private fun MessageBubble(
     onResumeVideo: () -> Unit,
     isOpening: Boolean = false,
     processRows: List<TurnProcessRow> = emptyList(),
-    onRetryInterrupted: () -> Unit = {}
+    onRetryInterrupted: () -> Unit = {},
+    draftContent: (@Composable () -> Unit)? = null
 ) {
     val colors = MaterialTheme.colorScheme
     val isUser = message.role == MessageEntity.ROLE_USER
@@ -1124,6 +1142,7 @@ private fun MessageBubble(
                     }
                 }
 
+                draftContent?.invoke()
                 if (showSources && details != null && (citedSources.isNotEmpty() || (details.usedWebSearch && !includesSourceIndex))) {
                     MessageWebSources(details, message.status == MessageEntity.STATUS_COMPLETED, citedSources, visibleSourceCount)
                 }

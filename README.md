@@ -34,6 +34,7 @@ One chat model is enough to get started. You can configure additional services a
 
 | What you want to do | Where to start |
 | --- | --- |
+| [Draft a character in chat](docs/features/F_19_character-draft.md) | Ask a model that supports tools to “Create a character who runs a midnight bookshop.” Tap **Review & Edit** to change the profile, opening line, or roleplay instructions and optionally choose photos from your library. **Create Now** saves the original draft without photos. |
 | Chat with a custom character | Open **Characters** (**角色**) in the bottom bar and tap **Add character** (**新增角色**) in the top right. Set the persona and opening line, then pick a chat model. |
 | Research the web or find images | Use a supported model's native search for web research. Enter a Bocha API key in **Settings → Multi-step research** (**设置 → 多步查证**) to use Bocha web and image search. |
 | Ask about a photo | Mark an image-capable model in **Model management** (**模型管理**). If your primary model takes text inputs, select a vision assistant in the conversation. |

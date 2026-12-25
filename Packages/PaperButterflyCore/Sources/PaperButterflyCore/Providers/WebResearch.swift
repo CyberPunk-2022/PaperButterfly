@@ -84,9 +84,9 @@ public struct WebResearchTool: Encodable, Sendable {
         self.function = function
     }
 
-    static func function(_ name: String, _ description: String, _ fields: [String: String]) -> Self {
+    static func function(_ name: String, _ description: String, _ fields: [String: String], required: [String]? = nil) -> Self {
         Self(type: "function", function: Function(name: name, description: description,
-            parameters: Parameters(properties: fields.mapValues { Property(description: $0) }, required: fields.keys.sorted())))
+            parameters: Parameters(properties: fields.mapValues { Property(description: $0) }, required: required ?? fields.keys.sorted())))
     }
 }
 
@@ -127,7 +127,7 @@ struct WebResearchSession {
             tools.append(.function("find_in_page", AppLocalization.text("在本轮已读取的网页全文中查找关键词并返回相邻文字。"), ["url": AppLocalization.text("已读取的网页 URL"), "pattern": AppLocalization.text("字面关键词或短语")]))
         }
         if options.searchImages != nil {
-            tools.append(.function(Self.imageSearchToolName, AppLocalization.text("上一次没有可展示图片时，用同一主体的另一组具体搜索词重试。具名人物或角色优先组合原文名或别名、所属作品或领域，以及所需图像类型。例如角色剧照可用原名、作品名和 anime screenshot。若仍无法加载，可以试另一种明确指向同一主体的写法。仅展示工具返回的可展示结果。"),
+            tools.append(.function(Self.imageSearchToolName, AppLocalization.text("用户明确要求查找并展示网上已有的图片时调用。询问本应用的搜图设置或故障时查阅内置指南。没有可展示图片时，用同一主体的其他具体搜索词重试。具名人物或角色优先组合原文名或别名、所属作品或领域，以及所需图像类型。例如角色剧照可用原名、作品名和 anime screenshot。若仍无法加载，可以试另一种明确指向同一主体的写法。仅展示工具返回的可展示结果。"),
                                    ["query": AppLocalization.text("保留主体的具体图片搜索词，避免仅增删“图片”二字或搜索宽泛的作品名")]))
         }
         self.tools = tools

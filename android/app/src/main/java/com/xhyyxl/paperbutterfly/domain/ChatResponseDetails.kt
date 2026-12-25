@@ -343,6 +343,7 @@ sealed interface ChatResponseEvent {
     data object Answer : ChatResponseEvent
     /** 模型调用 report_progress 工具时发出。客户端写入一条进度消息后继续循环。 */
     data class ProgressReport(val text: String) : ChatResponseEvent
+    data class CharacterPreview(val draft: CharacterDraft) : ChatResponseEvent
 }
 
 enum class SearchPhase { STARTED, FINISHED, SUMMARY }

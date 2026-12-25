@@ -201,6 +201,9 @@ class ChatViewModel internal constructor(
         updateModelSelection(conversation.copy(modelProfileId = model.id), "切换模型失败")
     }
 
+    suspend fun confirmCharacterDraft(answerId: String, profile: CharacterProfileEntity) =
+        conversationRepository.confirmCharacterDraft(conversationId, answerId, profile)
+
     suspend fun saveCharacter(character: CharacterProfileEntity) {
         check(!_isSending.value) { "正在生成中，请先停止再编辑角色。" }
         conversationRepository.updateCharacter(character, conversationId)

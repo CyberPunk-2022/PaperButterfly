@@ -35,7 +35,9 @@ data class AgentMessagePayload(
     val clientRequestId: String? = null,
     val executionMode: String? = null,
     val parentMessageId: String? = null,
-    val references: ChatResponseDetails? = null
+    val references: ChatResponseDetails? = null,
+    val characterDraft: CharacterDraft? = null,
+    val createdCharacterId: String? = null
 ) {
     val isFinalAnswer: Boolean get() = phase == TurnMessagePhase.finalAnswer
     val isProgressMessage: Boolean get() = phase == TurnMessagePhase.commentary

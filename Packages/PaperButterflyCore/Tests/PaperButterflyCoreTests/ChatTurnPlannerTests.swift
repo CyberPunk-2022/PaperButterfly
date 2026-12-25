@@ -3,6 +3,15 @@ import XCTest
 
 final class ChatTurnPlannerTests: XCTestCase {
 
+    func testEmbeddedImageSearchQuestionWaitsForToolChoice() throws {
+        for text in ["为什么我在纸蝴蝶里能查网页，却搜不到图片？", "How does image search work in this app?"] {
+            XCTAssertTrue(try XCTUnwrap(ChatWebImage.lookup(in: text)).deferToAgent)
+        }
+        for text in ["帮我找两张鸟的照片", "Find pictures of birds", "把刚才搜到的图展示出来"] {
+            XCTAssertFalse(try XCTUnwrap(ChatWebImage.lookup(in: text)).deferToAgent)
+        }
+    }
+
     // ── 意图路由改为模型驱动后，plan() 只返回 .reply 或 .mediaAvailability ──
 
     func testAllIntentsNowReturnReplyForModelToDecide() {

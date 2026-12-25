@@ -352,6 +352,17 @@ iOS 模拟器 Release 的常规用例与真实联调均通过。iPhone 实体机
 
 Swift 配置协议单测 5 项、Android JVM 127 项通过。Android Debug 双包构建通过，Android 14 模拟器的存储回归与 iPhone 17 模拟器的跨端导入验证通过。此次验证覆盖配置传输和持久化。
 
+### Grok 官方预设
+
+2026-12-19。基于 `22af444` 的当前工作区，使用 iPhone 17（iOS 27.0）和 Android 14 模拟器。[服务商配置](F_01_provider-model-settings.md) · [配置传输](F_02_config-transfer.md)
+
+| 验证项 | 结果 |
+| --- | --- |
+| 预设与表单 | 两端从「添加服务商 → Base URL → Grok」选择后，回填 `Grok` 和 `https://api.grok.com/v1`。对照预设列表和表单截图，核对同一图标、字段顺序及测试连接入口。两端手动添加 `grok-4.7` 后保存。 |
+| 双向互导 | Android 在设置页导入 iOS 导出的实际 v1 文本，并重新读取 Room。另导入旧式 v1 载荷，省略 `providerType`，仍按 OpenAI 兼容格式保存旧官方地址。iOS 通过设置存储入口导入 Android 导出的实际 v1 文本，并重新打开 SwiftData。核对名称、API 格式、新旧 Base URL 和模型 ID，原 Grok 服务商 ID 在合并后保留。iOS 自动化剪贴板读入未通过，导入验收覆盖设置存储及读回。 |
+| 单测与构建 | `swift test --package-path Packages/PaperButterflyCore` 通过 125 项，Android `:app:testDebugUnitTest` 通过 157 项。iOS 模拟器构建、Android `:app:assembleDebug` 与 `:app:assembleDebugAndroidTest` 通过。双端请求用例核对两个官方域名下的默认请求和显式最低思考档位。 |
+| 真实服务 | 双端模拟器用生产适配器和已保存的 Grok 预设地址直连官方服务，读取到 12 个模型条目，`grok-4.7` 流式回答 19 + 23 得到 42。测试 Key 从 Mac 登录钥匙串的 `xai` 账户按需读取，经管道传入。 |
+
 ## 模式 A 储蓄程序 iOS 隔离探针
 
 2026-12-03。macOS arm64、Node.js 20.20.2、npm 10.8.2、Xcode 27.2（27B52），iPhone 17 模拟器运行 iOS 27.0。以独立锁文件从干净临时目录构建 `lang-core 1.2.0` 探针，使用 `swiftc -O` 编译模拟器可执行文件。以下命令在 npm 缓存齐全时通过，实际 JSON 与已归档预期逐字段相同。[复跑说明](../../Tools/openui-probe/README.md) · [预期输出](../../Tools/openui-probe/expected.json)
@@ -988,3 +999,33 @@ Android 14 隔离模拟器，各组先安装对应版本的已发布 APK，运�
 - [iOS 聊天控制器](../../PaperButterflyTests/ChatTurnExecutionTests.swift) 覆盖数据容器变化后读取上传、生成图作为离线参考输入、缺一张图片时保留草稿和历史、回溯仅清理目标轮次及之后的文件。[Android 角色聊天](../../android/app/src/androidTest/java/com/xhyyxl/paperbutterfly/CharacterOpeningTest.kt) 覆盖缺图时拒绝回溯、恢复文件后从界面回溯到开场白并检查图片字节。
 - Android Debug、Release 与测试 APK 构建通过。JVM 151 项，Android 14 仪器测试 31 项通过，包含上述 11 项。Swift 核心库 119 项、iOS 应用 54 项及角色开场回溯和聊天搜索定位两项界面测试通过。生成式界面类型检查及 32 项测试通过。
 - 本轮未读取真实用户数据库，未用物理手机做覆盖安装或重新调用付费服务。未模拟磁盘不足和数据库文件本身损坏。旧表已被更早的开发构建删除时，此迁移无法重建消失的数据。
+
+## 纸蝴蝶内置使用指南
+
+2026-12-15，基于 main 的 `22af444` 加本次工作区改动。[F_18 说明与限制](F_18_app-guide.md) · [F_06 搜图](F_06_image-gallery.md)
+
+| 环境与命令 | 结果和范围 |
+| --- | --- |
+| 两份 SKILL.md 分别运行 skill-creator 的 `quick_validate.py` | 两种语言均通过，均有 12 个主题。解包后逐字节对比 iOS 模拟器 App、Android Debug APK 和源码中的指南，内容一致。 |
+| macOS 上执行 `swift test --package-path Packages/PaperButterflyCore`，Android 执行 `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest` | Swift 124 项、Android 156 项单测全部通过。两个 Provider 测试套件均拦截最终 HTTP 请求，验证只提供指南时无搜索工具，首个请求不带正文，第二次只包含指定章节及指引，工具被拒后恢复无工具问答。AgentLoop 测试覆盖参数校验、恢复旧工具集和执行待处理的章节读取。 |
+| iOS 26.5 模拟器，`xcodebuild test` 运行 PaperButterflyTests | 54 项通过。ChatTurnExecutionTests 在普通对话检查实际发送的工具名，搜图排障问题未提前发给博查。开启或关闭生成式界面时，角色请求均没有 read_skill。 |
+| Android API 36 隔离模拟器，安装两个 Debug APK 并运行 DirectTurnEntryTest | 7 项通过。核对普通对话加载指南、保留按需搜图回调、没有提前查询，角色对话未加载指南。覆盖中断重试、停止与搜图回归。两端发送入口测试使用受控服务响应。 |
+| macOS 临时驱动调用 Swift Core 的 AgentLoop、OpenAICompatibleProvider、真实 DeepSeek V4 Flash 和博查 | “为什么我在纸蝴蝶里能查网页，却搜不到图片？”和“How does image search work in this app?”同时提供搜图、原生搜索和指南，模型只读本地章节。英文交互图表问题读到 cards 并解释普通与角色对话的差别。禁止联网搜索的换机问题读到 transfer 和 history，说明导出不含聊天。17 加 26 直接答 43，没有调用工具。 |
+| 真实搜图对照 | “我想看看，能给我找两张滕王阁的照片吗？”触发 search_images。一次收到两张候选。追加下载校验的另一次收到三张候选，临时驱动通过 HTTPS 下载并用 ImageIO 解码成功一张，模型据实提示不足两张。此项只核对工具选择、实际检索和下载解码，未验收图库 UI 或画面相关性。 |
+
+真实服务只通过 Swift Core 调用。未在实体设备、Android 真实模型或全部兼容服务商逐章验收，未触发付费媒体生成。多主题问题可能占用多次工具额度，达到本轮上限后由模型依据已有章节收尾。
+
+## 对话中新建角色
+
+2026-12-15，`main` 的 `22af444` 工作区，包含 [F_18](F_18_app-guide.md) 和 [F_19](F_19_character-draft.md)。iOS 26.5 iPhone 17 模拟器和 Android API 36 arm64 模拟器使用相同的「深夜书店」场景，角色名为林晚。
+
+| 验证项 | 实际结果 |
+| --- | --- |
+| `swift test --package-path Packages/PaperButterflyCore` 和 Android `./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest` | Swift Core 125 项、Android JVM 157 项通过。双端请求测试核对 `create_character` 实际出站字段以及超出 2 KiB 的角色设定。拒绝图片参数和空开场白。在同批回复中先给出生图调用再给出草稿，只有草稿返回。旧检查点仍用原工具集。 |
+| 技能文件与打包 | 中英文两个 Skill 的四份文件均通过 `quick_validate.py`。检查模拟器 App 的 Core 资源包和 Debug APK 的 assets，两种语言均含 `character-creator/SKILL.md`。 |
+| iOS `xcodebuild test`，PaperButterflyTests 和 CharacterChatsTests/testDraftReviewAndDirectCreate | 55 项 App 测试和 1 项 UI 测试通过。测试从发送入口接收受控工具调用，再用独立 ModelContext 读回角色和确认记录。UI 分别走预览改设定和取消后直接创建，进入「角色 → 编辑角色」复核设定。 |
+| Android 安装两个 Debug APK，运行 CharacterDraftTest、DirectTurnEntryTest、CharacterEditorTest、ProgressTurnTest | 17 项通过。覆盖普通发送和旧会话重开、取消、确认、默认模型、重复提交、长文本编辑和工具范围。Room 重读核对角色字段和创建记录。一次回归中切换模型后选中项不可见，改为打开菜单时清除输入焦点，再单独连续运行长文本切换用例 3 次均通过。 |
+| 两端界面和本地照片 | 对照姓名、设定节选、开场白、按钮和预览顺序。另用临时自动化在隔离模拟器中，通过系统相册选择项目图标作为头像与聊天背景，使用头像裁剪器、编辑设定并保存。iOS 核对照片预览和角色列表，Android 另从 Room 读回两个非空图片字段。两端保留各自原生相册。 |
+| 真实模型 | 在 Mac 用临时 Swift 驱动执行 AgentLoop 和 OpenAICompatibleProvider，直连 DeepSeek V4 Flash。中文新建书店店主、追改名字和白猫开场、英文新建天文学家均返回有效草稿。算术题未调用工具。另向模型提供媒体工具定义并禁用实际媒体执行，中英文新建只调用角色工具。一次英文调用漏填名字，校验失败后模型补齐重试，最终返回一份草稿。中文询问如何创建角色和上传头像时只读取指南的 `characters` 章节。 |
+
+服务验证与模拟器 UI 分开执行。模拟器使用固定数据或受控模型响应。此次没有实体手机、Android 直连真实模型或其他厂商的验证，没有运行图片和视频生成，也没有测试云端相册。

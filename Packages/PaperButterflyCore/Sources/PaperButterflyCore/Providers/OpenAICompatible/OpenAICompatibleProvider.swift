@@ -92,7 +92,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
                                                searchEvidence: step.evidence, reasoning: reasoning, instructions: step.instructions)
         if omitted > step.previousTrim { emit(.contextTrimmed(omittedMessages: omitted)) }
         let outgoing = try await makeURLRequest(path: completionPath, method: "POST", body: body,
-                                                timeoutInterval: step.tools.isEmpty && !step.lookup ? .chatGeneration : .webResearch)
+                                                timeoutInterval: step.hasRemoteTools || step.lookup ? .webResearch : .chatGeneration)
         var draft = ToolCallDraft()
         var usedWebTools = false
         var withheld = ""
@@ -150,7 +150,7 @@ public struct OpenAICompatibleProvider: LLMProvider {
         let calls = draft.calls.keys.sorted().compactMap { draft.calls[$0] }
         guard calls.count <= 8, Set(calls.map(\.id)).count == calls.count,
               calls.allSatisfy({ $0.type == "function" && !$0.id.isEmpty && $0.id.utf8.count <= 128 &&
-                  $0.function.arguments.utf8.count <= 2_048 && $0.function.name.utf8.count <= 64 }) else {
+                  $0.function.arguments.utf8.count <= CharacterDraft.argumentLimit($0.function.name) && $0.function.name.utf8.count <= 64 }) else {
             throw ProviderError.decoding(AppLocalization.text("模型返回了无效的工具请求。"))
         }
         if step.tools.isEmpty && !step.lookup && draft.content.isEmpty { throw ProviderError.emptyResponse }

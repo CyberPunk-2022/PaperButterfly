@@ -2,6 +2,55 @@ import XCTest
 
 final class CharacterChatsTests: XCTestCase {
     @MainActor
+    func testDraftReviewAndDirectCreate() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-conversation-search-fixture", "-character-draft-fixture", "-application.language", "zh-Hans"]
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        for review in [true, false] {
+            app.launch()
+            let chat = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "深夜书店")).firstMatch
+            XCTAssertTrue(chat.waitForExistence(timeout: 5))
+            chat.tap()
+            let preview = app.buttons["character.draft.preview"]
+            XCTAssertTrue(preview.waitForExistence(timeout: 5))
+            if review {
+                capture("ios-draft")
+                preview.tap()
+                let name = app.textFields["character.editor.name"]
+                XCTAssertTrue(name.waitForExistence(timeout: 4))
+                XCTAssertEqual(name.value as? String, "林晚")
+                capture("ios-edit")
+                let setting = app.textViews["character.editor.setting"]
+                XCTAssertTrue((setting.value as? String)?.contains("旧城区") == true)
+                setting.tap()
+                setting.typeText("A")
+                app.buttons["创建角色"].firstMatch.tap()
+            } else {
+                preview.tap()
+                app.buttons["取消"].firstMatch.tap()
+                app.buttons["character.draft.create"].tap()
+            }
+            let receipt = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "已创建，可在")).firstMatch
+            XCTAssertTrue(receipt.waitForExistence(timeout: 5))
+            XCTAssertFalse(preview.exists)
+            app.tabBars.buttons["角色"].tap()
+            let role = app.staticTexts["林晚"].firstMatch
+            XCTAssertTrue(role.waitForExistence(timeout: 5))
+            role.tap()
+            app.buttons["编辑角色"].tap()
+            let savedSetting = app.textViews["character.editor.setting"]
+            XCTAssertTrue(savedSetting.waitForExistence(timeout: 4))
+            XCTAssertEqual((savedSetting.value as? String)?.contains("A"), review)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testPhotoBackgroundBubbles() {
         let app = XCUIApplication()
         app.launchArguments = ["-conversation-search-fixture", "-character-backdrop-fixture", "-application.language", "zh-Hans"]

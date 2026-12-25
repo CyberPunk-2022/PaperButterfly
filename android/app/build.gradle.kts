@@ -18,6 +18,7 @@ val prepareJsc = tasks.register<Sync>("prepareJsc") {
 }
 
 val openUIAssets = layout.buildDirectory.dir("generated/openui")
+val bundledSkills = rootProject.file("../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Skills")
 val prepareOpenUI = tasks.register<Exec>("prepareOpenUI") {
     val repo = rootProject.projectDir.parentFile
     workingDir(repo)
@@ -53,6 +54,7 @@ android {
         version = "3.22.1"
     }
     sourceSets.getByName("main").assets.srcDir(openUIAssets)
+    sourceSets.getByName("main").assets.srcDir(bundledSkills)
     sourceSets.getByName("main").assets.srcDir(rootProject.file("../Packages/PaperButterflyCore/Sources/PaperButterflyCore/Resources"))
 
     buildTypes {
@@ -76,6 +78,7 @@ android {
         srcDir(rootProject.file("../contracts/openui/examples"))
     }
     sourceSets.getByName("test").resources.srcDir(rootProject.file("../contracts/v1/examples"))
+    sourceSets.getByName("test").resources.srcDir(bundledSkills)
 
     buildFeatures {
         compose = true

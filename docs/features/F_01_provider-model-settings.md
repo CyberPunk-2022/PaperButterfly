@@ -25,6 +25,8 @@
 
 Anthropic 的预设是 `https://api.anthropic.com/v1`。列模型使用 Anthropic Models API，对话通过官方 OpenAI SDK 兼容端点运行。图标取自 LobeHub Icons 的静态 PNG 2.13.0，按浅色和深色模式打包。[Anthropic 协议兼容说明](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk) · [图标许可](../third-party/lobe-icons-LICENSE.txt)
 
+Grok 的预设使用官方 `https://api.grok.com/v1`。选择后沿用 OpenAI 兼容的连接测试、模型列表和聊天入口。已有 `https://api.x.ai/v1` 配置也显示 Grok 图标，并继续使用原地址。两个地址使用同一套 Grok 最低思考档位规则，普通聊天沿用服务默认值。图标沿用 LobeHub Icons 静态 PNG 2.13.0 的浅色和深色资源。[Grok 官方接口](https://docs.grok.com/developers/rest-api-reference/inference) · [配置传输](F_02_config-transfer.md)
+
 Android 设置列表与编辑页避让屏幕切口。编辑页在自身窗口内处理系统栏和输入法遮挡，表单内容可以继续滚动。[Android 导航与编辑窗口](../../android/app/src/main/java/com/xhyyxl/paperbutterfly/ui/navigation/AppNavHost.kt) · [界面回归](VALIDATION.md#生成式界面里程碑-0)
 
 双端设置首页按「服务商与模型」「多步查证」「图片」「创作模型」等项目分组。Android 的服务商与模型编辑使用底部弹层，预设地址与远程模型列表各有独立选择页。Android 的应用更新入口位于设置底部。[双端界面验收](VALIDATION.md#android-共有界面与-ios-对照) · [Android 应用更新](F_15_android-app-updates.md)
@@ -34,4 +36,5 @@ Android 设置列表与编辑页避让屏幕切口。编辑页在自身窗口内
 - `testResolvesRegisteredFactory` 和 `testRejectsUnregisteredFactory` 检查已注册、未注册类型的解析结果。[Swift 单元测试](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/ProviderRegistryTests.swift)
 - `testImageAndVideoUseSeparateEndpointsAndCredentials` 在模拟请求中断言两种创作使用各自端点和凭证。[媒体请求测试](../../Packages/PaperButterflyCore/Tests/PaperButterflyCoreTests/MediaGenerationTests.swift)
 - 2026-12-02 验证覆盖模型列表元数据、手动窗口如何改变实际发出的聊天请求，以及旧库迁移和重新读取。[厂商与多模型配置](VALIDATION.md#厂商与多模型配置)
+- Grok 的双端预设、官方 API 和跨端配置读回见[Grok 官方预设](VALIDATION.md#grok-官方预设)。
 - 自定义网关的双格式请求、模拟器表单和数据库读回见[自定义服务商的 API 格式](VALIDATION.md#自定义服务商的-api-格式)。真机与各厂商官方账号验收另行记录。

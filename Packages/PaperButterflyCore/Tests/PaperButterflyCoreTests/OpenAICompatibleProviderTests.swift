@@ -9,6 +9,93 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         super.tearDown()
     }
 
+    func testCharacterToolReturnsOneEditableDraftAndIgnoresSiblingGeneration() async throws {
+        let creator = try AppLocalization.$turnLanguage.withValue(.english) { try XCTUnwrap(BundledSkill.characterCreator) }
+        let zh = try AppLocalization.$turnLanguage.withValue(.chinese) { try XCTUnwrap(BundledSkill.characterCreator) }
+        XCTAssertEqual(Set(zh.topics.keys), CharacterDraft.fields)
+        let setting = String(repeating: "雨", count: 850)
+        let arguments = #"{"name":"Lin","setting":"\#(setting)","greeting":"Hello"}"#
+        XCTAssertNil(CharacterDraft(arguments: #"{"name":"Lin","setting":"owner","greeting":"Hello","avatar":"URL"}"#))
+        XCTAssertNil(CharacterDraft(arguments: #"{"name":"Lin","setting":"owner","greeting":" "}"#))
+        let tools = ChatCreationTools(imageConfigured: true, videoConfigured: false, allowExecution: true) { _, _ in
+            XCTFail("A character draft must never generate media")
+            return .generated
+        }
+        MockURLProtocol.requestHandler = { request in
+            let payload = try Self.requestJSON(request)
+            let functions = try XCTUnwrap(payload["tools"] as? [[String: Any]]).compactMap { $0["function"] as? [String: Any] }
+            let tool = try XCTUnwrap(functions.first { $0["name"] as? String == "create_character" })
+            let params = try XCTUnwrap(tool["parameters"] as? [String: Any])
+            XCTAssertEqual(Set(try XCTUnwrap(params["properties"] as? [String: Any]).keys), CharacterDraft.fields)
+            XCTAssertEqual(params["required"] as? [String], CharacterDraft.required)
+            let json = String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)
+            return try Self.response(to: request, body: #"""
+            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"image","type":"function","function":{"name":"generate_image","arguments":"{\"prompt\":\"portrait\"}"}},{"index":1,"id":"role","type":"function","function":{"name":"create_character","arguments":\#(json)}}]},"finish_reason":"tool_calls"}]}
+
+            data: [DONE]
+
+            """#)
+        }
+        let events = try await streamEvents(creationTools: tools, characterCreator: creator)
+        let drafts = events.compactMap { event -> CharacterDraft? in
+            if case .characterDraft(let draft) = event { return draft }
+            return nil
+        }
+        XCTAssertEqual(drafts, [try XCTUnwrap(CharacterDraft(arguments: arguments))])
+        XCTAssertEqual(text(from: events), drafts.first?.summary)
+    }
+
+    func testOnlyRequestedGuideSectionReachesModelWithoutWebTools() async throws {
+        let guide = try AppLocalization.$turnLanguage.withValue(.english) { try XCTUnwrap(BundledSkill.paperButterflyDocs) }
+        let requests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            let turn = requests.withLock { $0 += 1; return $0 }
+            XCTAssertGreaterThan(request.timeoutInterval, 90)
+            let payload = try Self.requestJSON(request)
+            let tools = try XCTUnwrap(payload["tools"] as? [[String: Any]])
+            let functions = tools.compactMap { $0["function"] as? [String: Any] }
+            XCTAssertEqual(functions.compactMap { $0["name"] as? String }, ["read_skill"])
+            let messages = try XCTUnwrap(payload["messages"] as? [[String: Any]])
+            if turn == 1 {
+                let raw = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+                XCTAssertTrue(raw.contains("paperbutterfly-docs") && raw.contains("cards"))
+                XCTAssertFalse(raw.contains("Experimental Features"))
+                return try Self.response(to: request, body: #"""
+                data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"doc","type":"function","function":{"name":"read_skill","arguments":"{\"name\":\"paperbutterfly-docs\",\"topic\":\"cards\"}"}}]},"finish_reason":"tool_calls"}]}
+
+                data: [DONE]
+
+                """#)
+            }
+            XCTAssertEqual(messages.last?["tool_call_id"] as? String, "doc")
+            let result = try XCTUnwrap(messages.last?["content"] as? String)
+            XCTAssertTrue(result.contains("Settings → Experimental Features → Generative UI"))
+            XCTAssertFalse(result.contains("Bocha"))
+            return try Self.response(to: request)
+        }
+        let events = try await streamEvents(appGuide: guide)
+        XCTAssertEqual(text(from: events), "ok")
+        XCTAssertEqual(requests.withLock { $0 }, 2)
+        XCTAssertFalse(events.contains { if case .researchActivity = $0 { true } else { false } })
+    }
+
+    func testGuideRejectionFallsBackToOrdinaryChat() async throws {
+        let requests = Mutex(0)
+        MockURLProtocol.requestHandler = { request in
+            let payload = try Self.requestJSON(request)
+            if requests.withLock({ $0 += 1; return $0 }) == 1 {
+                XCTAssertNotNil(payload["tools"])
+                return try Self.response(to: request, status: 400, contentType: "application/json",
+                                         body: #"{"error":{"message":"tools are not supported"}}"#)
+            }
+            XCTAssertNil(payload["tools"])
+            return try Self.response(to: request)
+        }
+        let events = try await streamEvents(appGuide: BundledSkill.paperButterflyDocs)
+        XCTAssertEqual(requests.withLock { $0 }, 2)
+        XCTAssertEqual(text(from: events), "ok")
+    }
+
     func testToolSamplingDoesNotSendLowestReasoningParameters() async throws {
         MockURLProtocol.requestHandler = { request in
             let payload = try Self.requestJSON(request)
@@ -96,6 +183,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             ("generativelanguage.googleapis.com", "gemini-3-flash-preview", .openAICompatible, #"{"reasoning_effort":"minimal"}"#),
             ("api.moonshot.ai", "kimi-k2.6", .openAICompatible, #"{"thinking":{"type":"disabled"}}"#),
             ("api.x.ai", "grok-4.7", .openAICompatible, #"{"reasoning_effort":"low"}"#),
+            ("api.grok.com", "grok-4.7", .openAICompatible, #"{"reasoning_effort":"low"}"#),
             ("api.minimax.io", "MiniMax-M4", .openAICompatible, #"{"reasoning_effort":"low"}"#),
             ("api.minimax.io", "MiniMax-M4", .anthropic, #"{"output_config":{"effort":"low"}}"#),
         ]
@@ -1598,7 +1686,9 @@ final class OpenAICompatibleProviderTests: XCTestCase {
         turnContext: ChatTurnContext? = nil,
         webResearch: WebResearchOptions? = nil,
         creationTools: ChatCreationTools? = nil,
-        reasoningPreference: ReasoningPreference = .providerDefault
+        reasoningPreference: ReasoningPreference = .providerDefault,
+        appGuide: BundledSkill? = nil,
+        characterCreator: BundledSkill? = nil
     ) async throws -> [ChatStreamEvent] {
         let providerID = UUID()
         let provider = OpenAICompatibleProvider(
@@ -1611,7 +1701,7 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             credentialProvider: StubCredentialProvider(),
             session: makeSession()
         )
-        let request = ChatRequest(
+        var request = ChatRequest(
             model: ModelConfiguration(
                 providerConfigurationID: providerID,
                 displayName: "Test Model",
@@ -1628,6 +1718,8 @@ final class OpenAICompatibleProviderTests: XCTestCase {
             reasoningPreference: reasoningPreference
         )
 
+        request.appGuide = appGuide
+        request.characterCreator = characterCreator
         var events: [ChatStreamEvent] = []
         let agent = AgentLoop(client: provider, searchSession: makeSession())
         for try await event in agent.stream(request: request) {

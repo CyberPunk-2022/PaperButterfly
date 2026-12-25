@@ -76,12 +76,21 @@ internal class AgentLoop(private val client: ModelClient, private val searchClie
                         check(state.successfulCreations.isNotEmpty()) { "模型没有返回可显示的回答。" }
                         return reply.copy(text = appText("创作已完成。"))
                     }
-                    state.accept(reply, route)
+                    // A preview is a terminal text-only action. Never dispatch sibling media calls.
+                    val draft = reply.calls.firstOrNull { it.name == CharacterDraft.TOOL }
+                    state.accept(if (draft != null && CharacterDraft.TOOL in registry.toolNames)
+                        reply.copy(calls = listOf(draft)) else reply, route)
                 }
                 AgentState.Phase.DISPATCH -> {
                     val call = state.pending.first()
                     try {
-                        state.record(registry.execute(call, state))
+                        val output = registry.execute(call, state)
+                        registry.characterDraft?.let { draft ->
+                            currentCoroutineContext().ensureActive()
+                            request.onEvent(ChatResponseEvent.CharacterPreview(draft))
+                            return ModelReply(draft.summary, finishReason = "stop")
+                        }
+                        state.record(output)
                     } catch (error: ModelRejection) {
                         if (error.parameter != ModelRejection.Parameter.NATIVE_SEARCH ||
                             !route.webSearchEnabled || call.name != "use_native_web_search") throw error

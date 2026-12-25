@@ -137,14 +137,16 @@ public struct ChatWebImage: Codable, Sendable, Equatable, Identifiable {
         public let query: String
         public let count: Int
         public let imagesOnly: Bool
+        public let deferToAgent: Bool
         public var refersToPreviousSearch: Bool { query == ChatWebImage.previousSearchQuery }
 
         private static let reference = #"(?<![\p{L}\p{N}])(?:它们|他们|她们|它|他|她|那座建筑|那个地方|那个景点|这个景点|这位人物|那个人|上面提到的|刚才提到的)(?=的|照片|图片|[，,\s]|$)|\b(?:it|its|them|him|her|that place|that building)\b"#
 
-        public init(query: String, count: Int, imagesOnly: Bool) {
+        public init(query: String, count: Int, imagesOnly: Bool, deferToAgent: Bool = false) {
             self.query = query
             self.count = count
             self.imagesOnly = imagesOnly
+            self.deferToAgent = deferToAgent
         }
 
         @MainActor
@@ -179,7 +181,8 @@ public struct ChatWebImage: Codable, Sendable, Equatable, Identifiable {
         let fronted = matchedSubject(imageObject, request.trimmingCharacters(in: punctuation))
         let focused = fronted ?? matchedSubject(searchThenShow, request)
             .map { $0 + " 图片" } ?? matchedSubject(photoRequest, request)
-        guard focused != nil || request.range(of: imageRequest, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        let match = request.range(of: imageRequest, options: [.regularExpression, .caseInsensitive])
+        guard focused != nil || match != nil else { return nil }
 
         let cleaned = focused ?? request.trimmingCharacters(in: punctuation)
             .replacingOccurrences(of: searchPrefix, with: "", options: [.regularExpression, .caseInsensitive])
@@ -195,8 +198,13 @@ public struct ChatWebImage: Codable, Sendable, Equatable, Identifiable {
             || request.range(of: additionalRequest, options: [.regularExpression, .caseInsensitive]) != nil
         let hasImageEnding = request.range(of: imageOnlyEnding, options: [.regularExpression, .caseInsensitive]) != nil
         let asksToShowResults = matchedSubject(searchThenShow, request) != nil
+        // An embedded mention without an extracted subject can be a question about image search.
+        // Let the model choose a tool before sending the entire question to the search provider.
+        let deferToAgent = focused == nil && match?.lowerBound != request.startIndex
+            && query == request.trimmingCharacters(in: punctuation)
         return Lookup(query: String(query.prefix(240)), count: requestedCount(in: text),
-                      imagesOnly: !asksForDetails && (hasImageEnding || asksToShowResults || fronted != nil))
+                      imagesOnly: !asksForDetails && (hasImageEnding || asksToShowResults || fronted != nil),
+                      deferToAgent: deferToAgent)
     }
 
     private static func matchedSubject(_ pattern: String, _ text: String) -> String? {
